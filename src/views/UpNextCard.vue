@@ -354,11 +354,11 @@ function rowSub(m: MeetingListItem): string {
    padding drops it onto the same line as the sidebar's start-recording button
    (the sidebar has 12px more top padding than the detail area). */
 .greeting {
-  font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  font-family: var(--font-display);
   font-size: clamp(34px, 3.6vw, 48px);
   font-weight: 400;
   line-height: 1.05;
-  color: #1c1c1c;
+  color: var(--text);
   text-align: center;
   padding: 14px 16px 8px;
   flex-shrink: 0;
@@ -385,7 +385,7 @@ function rowSub(m: MeetingListItem): string {
 .greeting-time {
   font-size: 15px;
   line-height: 1.3;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   text-align: center;
   padding: 0 16px 10px;
   flex-shrink: 0;
@@ -419,16 +419,16 @@ function rowSub(m: MeetingListItem): string {
   margin-top: 16px; /* -10px (mark's top) + 26px (half the mark) */
 }
 .prompt-bubble {
-  background: #ecebe8;
+  background: var(--bg-subtle);
   border-radius: 8px 20px 20px 20px;
   /* Extra left padding so the text clears the mark's overlapping corner. */
   padding: 14px 20px 14px 38px;
   font-size: 15px;
   line-height: 1.4;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
-/* Primary split CTA — black "New Meeting" label + record-dot segment,
+/* Primary split CTA — dark "New Meeting" label + record-dot segment,
    overlapping the bubble's bottom-right corner. */
 .new-meeting-btn {
   align-self: flex-end;
@@ -440,21 +440,21 @@ function rowSub(m: MeetingListItem): string {
   padding: 0;
   border: none;
   border-radius: 12px;
-  background: #1c1c1c;
-  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.12);
+  background: var(--accent);
+  box-shadow: 2px 2px 0 var(--shadow-color);
   overflow: hidden;
   cursor: pointer;
   font-family: inherit;
   transition: transform 0.1s, box-shadow 0.1s;
 }
-.new-meeting-btn:hover { box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.12); transform: translate(1px, 1px); }
+.new-meeting-btn:hover { box-shadow: 1px 1px 0 var(--shadow-color); transform: translate(1px, 1px); }
 .new-meeting-label {
   display: flex;
   align-items: center;
   padding: 8px 12px 8px 16px;
   font-size: 14px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--accent-contrast);
   white-space: nowrap;
 }
 .new-meeting-icon {
@@ -462,7 +462,7 @@ function rowSub(m: MeetingListItem): string {
   align-items: center;
   justify-content: center;
   padding: 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  border-left: 1px solid var(--on-accent-divider);
 }
 .new-meeting-icon svg { width: 16px; height: 16px; display: block; }
 
@@ -484,13 +484,13 @@ function rowSub(m: MeetingListItem): string {
 .up-next-label {
   font-size: 14px;
   font-weight: 600;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 .up-next-day {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #9a9a9a;
+  color: var(--text-dim);
 }
 .up-next-nav {
   display: flex;
@@ -507,18 +507,18 @@ function rowSub(m: MeetingListItem): string {
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #8b8b8b;
+  color: var(--icon-chevron);
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
 }
-.nav-chevron:hover:not(:disabled) { background: #ecebe8; color: #1c1c1c; }
+.nav-chevron:hover:not(:disabled) { background: var(--bg-subtle); color: var(--text); }
 .nav-chevron:disabled { opacity: 0.35; cursor: default; }
 .nav-chevron svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* The card itself. */
 .card {
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 16px;
   display: flex;
   flex-direction: column;
@@ -537,7 +537,7 @@ function rowSub(m: MeetingListItem): string {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #9a9a9a;
+  color: var(--text-dim);
   padding: 0 2px 8px;
   margin-top: 18px;
   flex-shrink: 0;
@@ -548,7 +548,7 @@ function rowSub(m: MeetingListItem): string {
   flex-direction: column;
   gap: 16px;
   padding: 24px;
-  border-bottom: 1px solid #e5e6e3;
+  border-bottom: 1px solid var(--border-alt);
 }
 .head-top {
   display: flex;
@@ -564,7 +564,7 @@ function rowSub(m: MeetingListItem): string {
 }
 .head-time {
   font-size: 14px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 .head-title {
   align-self: flex-start;
@@ -575,7 +575,7 @@ function rowSub(m: MeetingListItem): string {
   font-family: inherit;
   font-size: 20px;
   font-weight: 600;
-  color: #1c1c1c;
+  color: var(--text);
   text-align: left;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -584,7 +584,7 @@ function rowSub(m: MeetingListItem): string {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.head-title:hover { color: #000000; }
+.head-title:hover { color: var(--text-emphasis); }
 
 /* Overlapping attendee avatars, mirroring MeetingDetailView. */
 .head-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -600,10 +600,10 @@ function rowSub(m: MeetingListItem): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--accent-contrast);
   font-size: 9px;
   font-weight: 600;
-  border: 2px solid #ffffff;
+  border: 2px solid var(--bg-surface);
   margin-left: -5px;
   object-fit: cover;
   overflow: hidden;
@@ -613,9 +613,9 @@ function rowSub(m: MeetingListItem): string {
 .avatar--more {
   width: 24px;
   height: 24px;
-  background: #ecebe8;
-  border: 1px solid #d6d6d6;
-  color: #6f6f6f;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
   font-size: 10px;
   font-weight: 400;
 }
@@ -629,18 +629,18 @@ function rowSub(m: MeetingListItem): string {
   display: inline-flex;
   align-items: center;
   padding: 8px 12px;
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--border-strong);
   border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 2px 2px 0 #d6d6d6;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card-strong);
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
-  color: #1a1a1a;
+  color: var(--text-strong);
   cursor: pointer;
   transition: transform 0.1s, box-shadow 0.1s;
 }
-.action-btn:hover { box-shadow: 1px 1px 0 #d6d6d6; transform: translate(1px, 1px); }
+.action-btn:hover { box-shadow: var(--shadow-card-strong-hover); transform: translate(1px, 1px); }
 
 /* Later upcoming meetings: title left, time right. */
 .meeting-row {
@@ -657,10 +657,10 @@ function rowSub(m: MeetingListItem): string {
   cursor: pointer;
   transition: background 0.12s;
 }
-.meeting-row:hover { background: rgba(0, 0, 0, 0.03); }
+.meeting-row:hover { background: var(--row-hover); }
 .row-title {
   font-size: 14px;
-  color: #1c1c1c;
+  color: var(--text);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -669,11 +669,11 @@ function rowSub(m: MeetingListItem): string {
 .row-sub {
   flex-shrink: 0;
   font-size: 14px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 .meeting-row--more {
   justify-content: center;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   cursor: default;
 }
 .meeting-row--more:hover { background: transparent; }
@@ -683,10 +683,10 @@ function rowSub(m: MeetingListItem): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 16px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
 }
 /* Compact variant shown above the next day's card when today is already done. */

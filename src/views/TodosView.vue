@@ -322,36 +322,36 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
   position: relative;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 16px;
   overflow: hidden;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
+  font-family: var(--font-ui);
 }
-.card-state { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; color: #6f6f6f; font-size: 14px; }
-.card-state--error { color: #dc2626; }
-.spinner { width: 18px; height: 18px; border: 2px solid #e5e6e3; border-bottom-color: #1c1c1c; border-radius: 50%; animation: spin 0.7s linear infinite; }
+.card-state { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; color: var(--text-secondary); font-size: 14px; }
+.card-state--error { color: var(--danger); }
+.spinner { width: 18px; height: 18px; border: 2px solid var(--border-alt); border-bottom-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
-.card-head { display: flex; align-items: center; gap: 12px; padding: 22px 24px 12px; border-bottom: 1px solid #e5e6e3; }
+.card-head { display: flex; align-items: center; gap: 12px; padding: 22px 24px 12px; border-bottom: 1px solid var(--border-alt); }
 .head-titles { flex: 1; min-width: 0; }
-.head-title { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; color: #1c1c1c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.head-sep, .head-filter { font-weight: 500; color: #535353; }
-.head-clear { display: flex; padding: 4px; border: none; border-radius: 6px; background: none; color: #6f6f6f; cursor: pointer; }
-.head-clear:hover { background: #ecebe8; color: #1c1c1c; }
-.head-count { flex-shrink: 0; font-size: 13px; font-weight: 500; color: #6f6f6f; }
+.head-title { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head-sep, .head-filter { font-weight: 500; color: var(--text-muted); }
+.head-clear { display: flex; padding: 4px; border: none; border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer; }
+.head-clear:hover { background: var(--bg-subtle); color: var(--text); }
+.head-count { flex-shrink: 0; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
 
 .todos-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 72px; }
-.todos-error { margin: 12px 0 0; font-size: 13px; color: #b91c1c; }
-.todos-empty { margin: 16px 0 0; font-size: 14px; color: #6f6f6f; }
+.todos-error { margin: 12px 0 0; font-size: 13px; color: var(--danger-text); }
+.todos-empty { margin: 16px 0 0; font-size: 14px; color: var(--text-secondary); }
 
 .todos-sec { margin-top: 18px; }
 .todos-sec-h {
   margin: 0 0 6px; display: flex; align-items: center; gap: 8px;
-  font-size: 11px; font-weight: 600; letter-spacing: 1.5px; color: #9a9a96;
+  font-size: 11px; font-weight: 600; letter-spacing: 1.5px; color: var(--text-tertiary);
 }
-.count { padding: 1px 8px; background: #ecebe8; color: #535353; font-size: 12px; font-weight: 500; letter-spacing: 0; border-radius: 999px; }
+.count { padding: 1px 8px; background: var(--bg-subtle); color: var(--text-muted); font-size: 12px; font-weight: 500; letter-spacing: 0; border-radius: 999px; }
 
 .todos-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .todo-row {
@@ -359,34 +359,34 @@ onBeforeUnmount(() => {
   padding: 8px 10px; margin: 0 -10px; border-radius: 10px;
   outline: none; transition: background 0.12s, opacity 0.12s;
 }
-.todo-row:hover { background: #f7f6f4; }
-.todo-row:focus-visible { background: #f5f4f2; box-shadow: inset 0 0 0 1px #1c1c1c; }
+.todo-row:hover { background: var(--bg-window); }
+.todo-row:focus-visible { background: var(--bg-row-focus); box-shadow: inset 0 0 0 1px var(--accent); }
 .todo-row--busy { opacity: 0.6; }
-.todo-check { margin: 3px 0 0; width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; accent-color: #1c1c1c; }
+.todo-check { margin: 3px 0 0; width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; accent-color: var(--accent); }
 .todo-check:disabled { cursor: default; }
 /* A todo with no way to tick it here (a legacy bullet) reads as inert; a row
    mid-write is already dimmed by .todo-row--busy. */
 .todo-row:not(.todo-row--busy) .todo-check:disabled { opacity: 0.35; }
 .todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.todo-text { font-size: 14px; line-height: 1.4; color: #1c1c1c; overflow-wrap: anywhere; }
-.todo-row--done .todo-text { text-decoration: line-through; color: #9a9a9a; }
-.todo-sub { font-size: 12px; color: #6f6f6f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.todo-prov { font-size: 12px; color: #9a9a9a; }
+.todo-text { font-size: 14px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.todo-row--done .todo-text { text-decoration: line-through; color: var(--text-dim); }
+.todo-sub { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-prov { font-size: 12px; color: var(--text-dim); }
 
 .todo-act {
   flex-shrink: 0; border: none; background: none; padding: 2px 8px; border-radius: 6px;
-  font-family: inherit; font-size: 12px; font-weight: 500; color: #6f6f6f; cursor: pointer;
+  font-family: inherit; font-size: 12px; font-weight: 500; color: var(--text-secondary); cursor: pointer;
   opacity: 0; transition: opacity 0.12s, background 0.12s;
 }
-.todo-act:hover { background: #ecebe8; color: #1c1c1c; }
+.todo-act:hover { background: var(--bg-subtle); color: var(--text); }
 /* Revealed on hover, and on keyboard focus so it stays reachable. */
 .todo-row:hover .todo-act, .todo-row:focus-within .todo-act { opacity: 1; }
 
 .todos-disclosure {
   display: flex; align-items: center; gap: 6px; padding: 4px 0; border: none; background: none;
-  font-family: inherit; font-size: 13px; font-weight: 500; color: #535353; cursor: pointer;
+  font-family: inherit; font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer;
 }
-.todos-disclosure:hover { color: #1c1c1c; }
+.todos-disclosure:hover { color: var(--text); }
 .chevron { width: 14px; height: 14px; transition: transform 0.15s; }
 .chevron.open { transform: rotate(90deg); }
 .todos-sec--completed .todos-list { margin-top: 6px; }
@@ -395,14 +395,14 @@ onBeforeUnmount(() => {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 14px; max-width: calc(100% - 48px);
   padding: 9px 10px 9px 16px; border-radius: 12px;
-  background: #1c1c1c; color: #ffffff; font-size: 13px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  background: var(--tooltip-bg); color: var(--accent-contrast); font-size: 13px;
+  box-shadow: 0 6px 24px var(--shadow-toast);
 }
 .todos-toast-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todos-toast-undo {
   flex-shrink: 0; border: none; border-radius: 7px; padding: 4px 10px;
-  background: rgba(255, 255, 255, 0.14); color: #ffffff;
+  background: var(--on-dark-soft); color: var(--accent-contrast);
   font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
-.todos-toast-undo:hover { background: rgba(255, 255, 255, 0.24); }
+.todos-toast-undo:hover { background: var(--on-dark-hover); }
 </style>

@@ -29,8 +29,8 @@ const title = computed(() =>
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eef2ff;
-  color: #4f46e5;
+  background: var(--tag-info-bg);
+  color: var(--tag-info-text);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -38,8 +38,8 @@ const title = computed(() =>
 /* Ari is in the meeting: green reads as "live/active" next to the indigo
    "scheduled" state, matching the canceled chip's colour-per-state pattern. */
 .ari-tag--joined {
-  background: #ecfdf5;
-  color: #047857;
+  background: var(--tag-ok-bg);
+  color: var(--tag-ok-text);
 }
 .ari-tag__icon {
   width: 12px;

@@ -51,10 +51,10 @@ const formattedTime = computed(() => {
   width: 100%;
   box-sizing: border-box;
   padding: 11px 13px;
-  border: 1px solid #e7e5e2;
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: #ffffff;
-  color: #1c1c1c;
+  background: var(--bg-surface);
+  color: var(--text);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
@@ -64,13 +64,13 @@ const formattedTime = computed(() => {
 /* Rest is flat; hover lifts the card off the backdrop so the row reads as a
    target rather than a line of text. */
 .meeting-row:not(:disabled):hover {
-  border-color: #d6d6d6;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card);
   transform: translate(-1px, -1px);
 }
 
 .meeting-row:focus-visible {
-  outline: 2px solid #1c1c1c;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -82,20 +82,20 @@ const formattedTime = computed(() => {
 /* The recommended meeting takes the primary treatment (same idiom as
    .btn-primary): filled, with the hard shadow that presses in on hover. */
 .meeting-row--featured {
-  border-color: #1c1c1c;
-  background: #1c1c1c;
-  color: #f7f6f4;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent-text);
+  box-shadow: var(--shadow-card);
 }
 
 .meeting-row--featured:not(:disabled):hover {
-  border-color: #1c1c1c;
-  box-shadow: 1px 1px 0 #e7e5e2;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 
 .meeting-row--featured:focus-visible {
-  outline-color: #6f6f6f;
+  outline-color: var(--text-secondary);
 }
 
 .meeting-badge {
@@ -106,14 +106,14 @@ const formattedTime = computed(() => {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 1.2px;
-  color: #9a9a96;
+  color: var(--text-tertiary);
 }
 
 .live-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #d96a5a;
+  background: var(--live-dot);
   animation: live-pulse 1.6s ease-in-out infinite;
 }
 
@@ -130,12 +130,12 @@ const formattedTime = computed(() => {
 
 .meeting-time {
   font-size: 12px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .meeting-row--featured .meeting-badge,
 .meeting-row--featured .meeting-time {
-  color: rgba(247, 246, 244, 0.72);
+  color: var(--on-accent-text-muted);
 }
 
 @keyframes live-pulse {

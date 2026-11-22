@@ -289,17 +289,17 @@ onMounted(async () => {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 1.5px;
-  color: #9a9a96;
+  color: var(--text-tertiary);
   padding: 14px 10px 4px;
 }
 .pending-card {
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid #dedbd6;
+  border: 1px solid var(--border-soft);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 1px 2px rgba(28, 28, 28, 0.04);
+  background: var(--bg-card-glass);
+  box-shadow: inset 0 1px 0 var(--highlight-card), 0 1px 2px var(--shadow-card-soft);
 }
 .pending-item {
   display: flex;
@@ -321,25 +321,25 @@ onMounted(async () => {
   min-width: 0;
 }
 .pending-item + .pending-item {
-  border-top: 1px solid #e5e2dd;
+  border-top: 1px solid var(--border-section);
 }
 .pi-dot {
   width: 12px;
   height: 12px;
   flex: 0 0 12px;
   border-radius: 999px;
-  background: #a19d94;
-  box-shadow: inset 0 1px 1px rgba(28, 28, 28, 0.18);
+  background: var(--bg-dot);
+  box-shadow: inset 0 1px 1px var(--shadow-dot);
 }
 .pi-wave {
   width: 20px;
   height: 24px;
   flex: 0 0 20px;
   background:
-    linear-gradient(#8f8c86, #8f8c86) 0 50% / 3px 10px no-repeat,
-    linear-gradient(#8f8c86, #8f8c86) 6px 50% / 3px 24px no-repeat,
-    linear-gradient(#8f8c86, #8f8c86) 12px 50% / 3px 17px no-repeat,
-    linear-gradient(#8f8c86, #8f8c86) 18px 50% / 3px 10px no-repeat;
+    linear-gradient(var(--text-faint), var(--text-faint)) 0 50% / 3px 10px no-repeat,
+    linear-gradient(var(--text-faint), var(--text-faint)) 6px 50% / 3px 24px no-repeat,
+    linear-gradient(var(--text-faint), var(--text-faint)) 12px 50% / 3px 17px no-repeat,
+    linear-gradient(var(--text-faint), var(--text-faint)) 18px 50% / 3px 10px no-repeat;
   border-radius: 999px;
 }
 .pi-title {
@@ -348,14 +348,14 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #1c1c1c;
+  color: var(--text);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.25;
 }
 .pi-dur {
   flex-shrink: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -385,15 +385,15 @@ onMounted(async () => {
   font-size: 13px;
   padding: 5px 10px;
   border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: #ffffff;
-  color: #1d1d1f;
+  border: 1px solid var(--border-locate);
+  background: var(--bg-surface);
+  color: var(--text-body);
   cursor: pointer;
   white-space: nowrap;
 }
 .pi-locate:hover {
-  background: #f7f6f4;
-  border-color: #bdbbb6;
+  background: var(--bg-window);
+  border-color: var(--border-control-hover);
 }
 /* Icon-only, same footprint as Locate; muted like the old "Discard" text, red
    once armed so the confirming second click reads as destructive. */
@@ -407,16 +407,16 @@ onMounted(async () => {
   height: 28px;
   padding: 0;
   border-radius: 6px;
-  border: 1px solid #d7d6d2;
-  background: #ffffff;
-  color: #6f6f6f;
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 .pi-upload:not(:disabled):hover,
 .pi-discard:not(:disabled):hover {
-  background: #f7f6f4;
-  border-color: #bdbbb6;
-  color: #1c1c1c;
+  background: var(--bg-window);
+  border-color: var(--border-control-hover);
+  color: var(--text);
 }
 .pi-upload .ic,
 .pi-discard .ic {
@@ -430,27 +430,27 @@ onMounted(async () => {
 }
 .pi-discard.armed,
 .pi-discard.armed:not(:disabled):hover {
-  border-color: #e3b1ae;
-  color: #c2413b;
+  border-color: var(--danger-border-soft);
+  color: var(--danger-text-soft);
 }
 .pi-upload:disabled,
 .pi-discard:disabled { opacity: 0.6; cursor: default; }
 .pi-spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(28, 28, 28, 0.15);
-  border-top-color: #1c1c1c;
+  border: 2px solid var(--spinner-track);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
 .pending-error {
   margin: 0 10px;
-  color: #c2413b;
+  color: var(--danger-text-soft);
   font-size: 12px;
 }
 .pending-recovery {
   margin: 2px 10px 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 11px;
 }
 .pending-actions {
@@ -460,7 +460,7 @@ onMounted(async () => {
   gap: 14px;
   min-height: 56px;
   padding: 10px 12px;
-  border-top: 1px solid #e5e2dd;
+  border-top: 1px solid var(--border-section);
   box-sizing: border-box;
 }
 .pending-btn {
@@ -480,26 +480,26 @@ onMounted(async () => {
 .pending-btn:disabled { opacity: 0.6; cursor: default; }
 .upload {
   flex: 0 1 128px;
-  background: #1c1c1c;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
-.upload:not(:disabled):hover { background: #343434; }
+.upload:not(:disabled):hover { background: var(--accent-hover); }
 .discard {
   flex: 0 1 126px;
-  background: rgba(255, 255, 255, 0.62);
-  border-color: #d7d6d2;
-  color: #6f6f6f;
+  background: var(--bg-input-glass);
+  border-color: var(--border-control);
+  color: var(--text-secondary);
 }
 .discard:not(:disabled):hover {
-  background: #ffffff;
-  border-color: #bdbbb6;
-  color: #1c1c1c;
+  background: var(--bg-surface);
+  border-color: var(--border-control-hover);
+  color: var(--text);
 }
 .spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #ffffff;
+  border: 2px solid var(--on-accent-spinner-track);
+  border-top-color: var(--bg-surface);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }

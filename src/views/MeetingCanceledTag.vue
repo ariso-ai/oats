@@ -17,8 +17,8 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--danger-bg-soft);
+  color: var(--danger-text);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
