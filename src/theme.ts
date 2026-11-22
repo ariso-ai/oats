@@ -1,4 +1,4 @@
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { load } from '@tauri-apps/plugin-store';
 import { parseTheme, type Theme } from './themeSetting';
 import { getThemeSetting } from './tauri';
@@ -15,7 +15,7 @@ const NATIVE_BACKGROUND: Record<Theme, [number, number, number, number]> = {
  *  in step with the theme. Only the settings window holds the capability. */
 export async function syncNativeBackground(t: Theme): Promise<void> {
   try {
-    const win = getCurrentWebviewWindow();
+    const win = getCurrentWindow();
     if (win.label !== 'settings') return;
     await win.setBackgroundColor(NATIVE_BACKGROUND[t]);
   } catch (e) {

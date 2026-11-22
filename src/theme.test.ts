@@ -8,12 +8,14 @@ const load = vi.hoisted(() => vi.fn());
 
 vi.mock('@tauri-apps/plugin-store', () => ({ load: (...a: unknown[]) => load(...a) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-const getCurrentWebviewWindow = vi.hoisted(() => vi.fn());
-vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow }));
+const getCurrentWindow = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 
 import { parseTheme, initTheme, applyTheme } from './theme';
 import { setThemeSetting } from './tauri';
+// @ts-expect-error -- no @types/node
+import { readFileSync } from 'node:fs';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -94,21 +96,21 @@ describe('native background sync', () => {
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
   it('sets the classic background on the settings window', async () => {
-    getCurrentWebviewWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+    getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
     applyTheme('classic');
     await flush();
     expect(setBackgroundColor).toHaveBeenCalledWith([242, 242, 242, 255]);
   });
 
   it('sets the default background on the settings window', async () => {
-    getCurrentWebviewWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+    getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
     applyTheme('default');
     await flush();
     expect(setBackgroundColor).toHaveBeenCalledWith([247, 246, 244, 255]);
   });
 
   it('leaves other windows alone', async () => {
-    getCurrentWebviewWindow.mockReturnValue({ label: 'library', setBackgroundColor });
+    getCurrentWindow.mockReturnValue({ label: 'library', setBackgroundColor });
     applyTheme('classic');
     await flush();
     expect(setBackgroundColor).not.toHaveBeenCalled();
@@ -116,7 +118,7 @@ describe('native background sync', () => {
 
   it('swallows errors', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    getCurrentWebviewWindow.mockReturnValue({
+    getCurrentWindow.mockReturnValue({
       label: 'settings',
       setBackgroundColor: vi.fn(() => Promise.reject(new Error('denied'))),
     });
@@ -131,5 +133,17 @@ describe('setThemeSetting', () => {
   it('persists the theme key', async () => {
     await setThemeSetting('classic');
     expect(storeSet).toHaveBeenCalledWith('theme', 'classic');
+  });
+});
+
+describe('settings capability', () => {
+  it('grants the window (not webview) background permission', () => {
+    const raw = (readFileSync as (path: string, enc: 'utf8') => string)(
+      'src-tauri/capabilities/settings.json', // vitest runs from the repo root
+      'utf8',
+    );
+    const perms: string[] = JSON.parse(raw).permissions;
+    expect(perms).toContain('core:window:allow-set-background-color');
+    expect(perms).not.toContain('core:webview:allow-set-webview-background-color');
   });
 });
