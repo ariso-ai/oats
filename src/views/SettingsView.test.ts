@@ -2430,6 +2430,23 @@ describe('SettingsView appearance', () => {
     expect(optionFor(wrapper, 'classic').attributes('aria-checked')).toBe('true');
   });
 
+  it('uses a roving tabindex and arrow keys to move and select', async () => {
+    const wrapper = mount(SettingsView, { attachTo: document.body });
+    await flushPromises();
+    expect(optionFor(wrapper, 'default').attributes('tabindex')).toBe('0');
+    expect(optionFor(wrapper, 'classic').attributes('tabindex')).toBe('-1');
+    await optionFor(wrapper, 'default').trigger('keydown', { key: 'ArrowRight' });
+    await flushPromises();
+    expect(setThemeSetting).toHaveBeenCalledWith('classic');
+    expect(optionFor(wrapper, 'classic').attributes('aria-checked')).toBe('true');
+    expect(optionFor(wrapper, 'classic').attributes('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(optionFor(wrapper, 'classic').element);
+    await optionFor(wrapper, 'classic').trigger('keydown', { key: 'ArrowLeft' });
+    await flushPromises();
+    expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
+    wrapper.unmount();
+  });
+
   it('reverts when persisting fails', async () => {
     setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
     const wrapper = mount(SettingsView);

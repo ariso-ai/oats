@@ -154,6 +154,7 @@
         <div class="setting-row">
           <span id="theme-label" class="setting-label">Theme</span>
           <div
+            ref="themeSelectRef"
             class="theme-select"
             data-test="theme-select"
             role="radiogroup"
@@ -168,7 +169,12 @@
               :class="{ 'theme-option--active': theme === opt.value }"
               :data-value="opt.value"
               :aria-checked="theme === opt.value"
+              :tabindex="theme === opt.value ? 0 : -1"
               @click="selectTheme(opt.value)"
+              @keydown.right.prevent="stepTheme(1)"
+              @keydown.down.prevent="stepTheme(1)"
+              @keydown.left.prevent="stepTheme(-1)"
+              @keydown.up.prevent="stepTheme(-1)"
             >
               {{ opt.label }}
             </button>
@@ -1597,6 +1603,18 @@ onMounted(async () => {
   }
 });
 
+const themeSelectRef = ref<HTMLElement | null>(null);
+
+/** ARIA radiogroup arrows: move to the neighbouring option (wrapping), select and focus it. */
+async function stepTheme(delta: number) {
+  const n = themeOptions.length;
+  const idx = themeOptions.findIndex((o) => o.value === theme.value);
+  const next = themeOptions[(idx + delta + n) % n];
+  void selectTheme(next.value);
+  await nextTick();
+  themeSelectRef.value?.querySelector<HTMLElement>(`[data-value="${next.value}"]`)?.focus();
+}
+
 async function selectTheme(next: Theme) {
   if (next === theme.value) return;
   const previous = theme.value;
@@ -2299,7 +2317,7 @@ async function refreshCalendarAccess() {
   border: 1px solid var(--border-alt);
   border-radius: 12px;
   padding: 16px;
-  box-shadow: 2px 2px 0 var(--border);
+  box-shadow: var(--shadow-card);
 }
 
 .account-info {
@@ -2786,7 +2804,7 @@ button.cell-flex {
   width: 260px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--tooltip-bg);
   color: var(--accent-contrast);
   font-size: 12px;
   line-height: 1.4;
@@ -2816,7 +2834,7 @@ button.cell-flex {
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--bg-surface);
-  box-shadow: 2px 2px 0 var(--border);
+  box-shadow: var(--shadow-card);
   color: var(--text);
   font-family: inherit;
   cursor: pointer;
@@ -2824,7 +2842,7 @@ button.cell-flex {
 }
 
 .backend-trigger:hover:not(:disabled) {
-  box-shadow: 1px 1px 0 var(--border);
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 
@@ -2864,7 +2882,7 @@ button.cell-flex {
   background: var(--bg-surface);
   border: 1px solid var(--border-alt);
   border-radius: 12px;
-  box-shadow: 2px 2px 0 var(--border);
+  box-shadow: var(--shadow-card);
 }
 
 .backend-option {
@@ -2944,7 +2962,7 @@ button.cell-flex {
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
-  box-shadow: 2px 2px 0 var(--border);
+  box-shadow: var(--shadow-card);
   color: var(--text);
   font-family: inherit;
   cursor: pointer;
@@ -2952,7 +2970,7 @@ button.cell-flex {
 }
 
 .secondary-btn:hover:not(:disabled) {
-  box-shadow: 1px 1px 0 var(--border);
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 
@@ -3045,7 +3063,7 @@ button.cell-flex {
   border-radius: 12px;
   padding: 20px;
   max-width: 360px;
-  box-shadow: 2px 2px 0 var(--border);
+  box-shadow: var(--shadow-card);
 }
 
 .download-confirm__title {
