@@ -406,7 +406,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 }
 
 .release-notes :deep(li::marker) {
-  color: var(--update-yellow);
+  color: var(--update-cta);
 }
 
 .release-notes :deep(a) {
@@ -540,7 +540,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .progress-fill {
   height: 100%;
-  background: var(--update-yellow-bright);
+  background: var(--update-cta-progress);
   transition: width 0.2s;
 }
 
@@ -586,9 +586,9 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 14px;
   padding: 12px 23px 13px;
   border-radius: 9px;
-  border: 1px solid var(--update-yellow-border);
-  background: var(--update-yellow);
-  color: var(--text);
+  border: 1px solid var(--update-cta-border);
+  background: var(--update-cta);
+  color: var(--update-cta-text);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -596,7 +596,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 }
 
 .install-btn:hover {
-  background: var(--update-yellow-hover);
+  background: var(--update-cta-hover);
 }
 
 .done-btn {
