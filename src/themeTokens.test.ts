@@ -79,12 +79,52 @@ const classicBody = blockBody(':root\\[data-theme="classic"\\]')
 const rootTokens = definedTokens(rootBody)
 const classicTokens = definedTokens(classicBody)
 
-const LITERAL_RE = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\b(?:white|black)\b/
+const LITERAL_RE = /#[0-9a-fA-F]{3,8}(?![-\w])|(?<![-\w])rgba?\(|(?<![-\w])(?:white|black)(?![-\w])/
+
+/** Declaration-value text of a style line: selectors and property names are not scanned. */
+function declarationValues(line: string): string {
+  const t = line.trim()
+  if (t.endsWith('{') || t.startsWith('}')) return ''
+  // Inline rule `.a { color: #fff; }` -> the part after `{`.
+  const body = t.includes('{') ? t.slice(t.indexOf('{') + 1) : t
+  const colon = body.indexOf(':')
+  if (colon === -1) {
+    // Continuation of a multi-line value; selector-looking lines are skipped.
+    return /^[#.[:*&>~+@]/.test(body) ? '' : body
+  }
+  return body.slice(colon + 1)
+}
+
+/** True when a style line hardcodes a color (named white/black, #hex, rgb()/rgba()). */
+export function lineHasColorLiteral(line: string): boolean {
+  if (line.includes('/* theme-fixed */')) return false
+  return LITERAL_RE.test(declarationValues(line))
+}
 
 function hasLiteral(file: string): boolean {
-  const source = sourceOf(file)
-  return styleLines(source).some((l) => !l.includes('/* theme-fixed */') && LITERAL_RE.test(l))
+  return styleLines(sourceOf(file)).some(lineHasColorLiteral)
 }
+
+describe('lineHasColorLiteral', () => {
+  it.each([
+    '  color: #fff;',
+    '  background: rgba(0,0,0,.1);',
+    '  border: 1px solid white;',
+    '  .a { color: black; }',
+    '    rgba(0, 0, 0, 0.1),',
+  ])('flags %s', (line) => expect(lineHasColorLiteral(line)).toBe(true))
+
+  it.each([
+    '  white-space: nowrap;',
+    '  #add {',
+    '  #add,',
+    '  .a #add:hover {',
+    '  background: transparent;',
+    '  color: currentColor;',
+    '  color: #fff; /* theme-fixed */',
+    '  color: var(--text);',
+  ])('does not flag %s', (line) => expect(lineHasColorLiteral(line)).toBe(false))
+})
 
 describe('theme tokens', () => {
   it('every var(--x) used in src/views/*.vue <style> is defined in main.css :root', () => {
