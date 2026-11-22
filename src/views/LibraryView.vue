@@ -1768,7 +1768,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   padding: 3px 5px 0 78px;
-  background: var(--bg-chrome);
+  background: var(--bg-titlebar);
 }
 .recording-start-error {
   position: absolute;

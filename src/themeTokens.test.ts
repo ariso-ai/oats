@@ -48,8 +48,6 @@ export const SHARED_TOKENS = [
   '--highlight-titlebar',
   '--highlight-card',
   '--spinner-track',
-  '--on-accent-text',
-  '--on-accent-text-muted',
   '--on-accent-divider',
   '--on-accent-spinner-track',
   '--on-dark-soft',

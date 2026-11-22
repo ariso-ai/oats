@@ -97,6 +97,7 @@
   --font-ui: 'Polymath', -apple-system, system-ui, sans-serif;
   --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
   --accent-hover: #343434;
+  --bg-titlebar: transparent;
   --bg-titlebar-win: rgba(247, 246, 244, 0.98);
   --bg-popover: #fbfbfa;
   --bg-row-focus: #f5f4f2;
@@ -195,6 +196,9 @@
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --accent-hover: #5555bb;
+  --bg-titlebar: linear-gradient(#f4f4f4, #e3e3e3);
+  --on-accent-text: #ffffff;
+  --on-accent-text-muted: rgba(255, 255, 255, 0.72);
   --bg-titlebar-win: rgba(242, 242, 242, 0.98);
   --bg-popover: #fafafa;
   --bg-row-focus: #e4e4f2;
