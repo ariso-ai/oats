@@ -34,7 +34,6 @@ export const SHARED_TOKENS = [
   '--err-bg',
   '--err-border',
   '--err-text',
-  '--shadow-pop',
   '--shadow-thumb',
   '--scrim',
   '--bg-input-glass',
@@ -211,5 +210,57 @@ describe('theme tokens', () => {
 
   it('PENDING_MIGRATION entries still contain literals (remove files once migrated)', () => {
     expect(PENDING_MIGRATION.filter((f) => !hasLiteral(f))).toEqual([])
+  })
+  it('PENDING_MIGRATION is empty', () => {
+    expect(PENDING_MIGRATION).toEqual([])
+  })
+
+  it('no hard offset box-shadow in Classic', () => {
+    const classicBlock = MAIN_CSS.match(/:root\[data-theme="classic"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    const rootBlock = MAIN_CSS.match(/(?:^|\n):root\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    const tokenValue = (name: string): string => {
+      const re = new RegExp(`${name}:\\s*([^;]+);`)
+      return (classicBlock.match(re) ?? rootBlock.match(re))?.[1].trim() ?? ''
+    }
+    const expand = (v: string): string =>
+      v.replace(/var\((--[\w-]+)\)/g, (_, n: string) => tokenValue(n))
+    // Split on commas outside parentheses.
+    const splitShadows = (v: string): string[] => {
+      const out: string[] = []
+      let depth = 0
+      let cur = ''
+      for (const ch of v) {
+        if (ch === '(') depth++
+        if (ch === ')') depth--
+        if (ch === ',' && depth === 0) {
+          out.push(cur)
+          cur = ''
+        } else cur += ch
+      }
+      out.push(cur)
+      return out.map((x) => x.trim()).filter(Boolean)
+    }
+    const isHardOffset = (shadow: string): boolean => {
+      // Inset 1px highlight lines are bevel details, not hard drop shadows.
+      if (/\binset\b/.test(shadow)) return false
+      const lengths = shadow
+        .replace(/rgba?\([^)]*\)/g, '')
+        .match(/-?\d*\.?\d+(?:px)?(?=\s|$)/g)
+      if (!lengths || lengths.length < 2) return false
+      const [x, y, blur = '0'] = lengths.map((n) => parseFloat(n))
+      return (x !== 0 || y !== 0) && blur === 0
+    }
+    const offenders: string[] = []
+    for (const f of viewFiles) {
+      for (const line of styleLines(sourceOf(f))) {
+        if (line.includes('/* theme-fixed */')) continue
+        for (const m of line.matchAll(/box-shadow:\s*([^;]+?)\s*(?:;|\}|$)/g)) {
+          for (const sh of splitShadows(expand(m[1]))) {
+            if (isHardOffset(sh)) offenders.push(`${f}: ${line.trim()} -> ${sh}`)
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })

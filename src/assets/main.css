@@ -81,7 +81,9 @@
   --err-bg: #f7e7e4;
   --err-border: #e0c0ba;
   --err-text: #9c3a2e;
-  --shadow-pop: rgba(0, 0, 0, 0.15);
+  --shadow-tooltip: 2px 2px 0 rgba(0, 0, 0, 0.15);
+  --shadow-cta: 2px 2px 0 rgba(0, 0, 0, 0.12);
+  --shadow-cta-hover: 1px 1px 0 rgba(0, 0, 0, 0.12);
   --shadow-thumb: rgba(0, 0, 0, 0.25);
   --scrim: rgba(0, 0, 0, 0.35);
   --scroll-thumb: #c9c9c9;
@@ -249,6 +251,9 @@
   --focus-ring: #6666cc;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
   --shadow-card-hover: 0 1px 1px rgba(0, 0, 0, 0.06);
+  --shadow-tooltip: 0 2px 8px rgba(0, 0, 0, 0.18);
+  --shadow-cta: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-cta-hover: 0 1px 1px rgba(0, 0, 0, 0.06);
   --tooltip-bg: #2c2c2e;
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;

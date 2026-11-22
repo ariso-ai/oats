@@ -2808,7 +2808,7 @@ button.cell-flex {
   color: var(--accent-contrast);
   font-size: 12px;
   line-height: 1.4;
-  box-shadow: 2px 2px 0 var(--shadow-pop);
+  box-shadow: var(--shadow-tooltip);
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.12s ease;

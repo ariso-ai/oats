@@ -441,13 +441,13 @@ function rowSub(m: MeetingListItem): string {
   border: none;
   border-radius: 12px;
   background: var(--accent);
-  box-shadow: 2px 2px 0 var(--shadow-color);
+  box-shadow: var(--shadow-cta);
   overflow: hidden;
   cursor: pointer;
   font-family: inherit;
   transition: transform 0.1s, box-shadow 0.1s;
 }
-.new-meeting-btn:hover { box-shadow: 1px 1px 0 var(--shadow-color); transform: translate(1px, 1px); }
+.new-meeting-btn:hover { box-shadow: var(--shadow-cta-hover); transform: translate(1px, 1px); }
 .new-meeting-label {
   display: flex;
   align-items: center;
