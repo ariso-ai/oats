@@ -40,9 +40,40 @@ describe('initTheme', () => {
 
   it('falls back to default when the store fails to load', async () => {
     load.mockRejectedValue(new Error('boom'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const unlisten = await initTheme();
     expect(document.documentElement.dataset.theme).toBe('default');
     expect(() => unlisten()).not.toThrow();
+  });
+
+  it('keeps the applied theme when the subscription fails', async () => {
+    storeGet.mockResolvedValue('classic');
+    onKeyChange.mockRejectedValue(new Error('nope'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unlisten = await initTheme();
+    expect(document.documentElement.dataset.theme).toBe('classic');
+    expect(() => unlisten()).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('does not block boot when the store hangs, and applies the theme once it resolves', async () => {
+    vi.useFakeTimers();
+    try {
+      let release!: (v: unknown) => void;
+      load.mockReturnValue(new Promise((r) => (release = r)));
+      const p = initTheme();
+      await vi.advanceTimersByTimeAsync(300);
+      await p;
+      expect(document.documentElement.dataset.theme).toBe('default');
+      storeGet.mockResolvedValue('classic');
+      release({ get: storeGet, set: storeSet, onKeyChange });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.documentElement.dataset.theme).toBe('classic');
+      expect(onKeyChange).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('follows live changes and sanitizes bogus values', async () => {
