@@ -39,3 +39,60 @@
   font-style: normal;
   font-display: swap;
 }
+
+/* Semantic color tokens. Default values are the exact literals they replace
+   (pixel-identical); Classic Mac overrides live under data-theme="classic".
+   Tokens identical in both themes are listed in SHARED_TOKENS
+   (src/themeTokens.test.ts). --bg-chrome is a gradient in Classic: use it only
+   with the `background:` shorthand. */
+:root {
+  --bg-window: #f7f6f4;
+  --bg-chrome: #f7f6f4;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #fbfbfb;
+  --bg-subtle: #ecebe8;
+  --bg-hover: #f0eeed;
+  --border: #e7e5e2;
+  --border-alt: #e5e6e3;
+  --border-strong: #d6d6d6;
+  --text: #1c1c1c;
+  --text-strong: #1a1a1a;
+  --text-muted: #535353;
+  --text-secondary: #6f6f6f;
+  --text-tertiary: #9a9a96;
+  --text-faint: #8f8c86;
+  --accent: #1c1c1c;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(28, 28, 28, 0.12);
+  --brand: #6c63c0;
+  --brand-soft: rgba(108, 99, 192, 0.1);
+  --toggle-off: #d6d6d6;
+  --shadow-color: rgba(0, 0, 0, 0.12);
+  --danger: #dc2626;
+  --font-ui: 'Polymath', -apple-system, system-ui, sans-serif;
+  --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+}
+
+:root[data-theme="classic"] {
+  --bg-window: #f2f2f2;
+  --bg-chrome: linear-gradient(#f4f4f4, #e3e3e3);
+  --bg-surface-alt: #f7f7f7;
+  --bg-subtle: #e6e6e6;
+  --bg-hover: #e9e9f3;
+  --border: #d6d6d6;
+  --border-alt: #d6d6d6;
+  --border-strong: #bcbcbc;
+  --text: #1d1d1f;
+  --text-strong: #1d1d1f;
+  --text-muted: #4a4a4f;
+  --text-secondary: #6e6e73;
+  --text-tertiary: #8e8e93;
+  --text-faint: #8e8e93;
+  --accent: #6666cc;
+  --accent-soft: rgba(102, 102, 204, 0.18);
+  --brand: #6666cc;
+  --brand-soft: rgba(102, 102, 204, 0.12);
+  --toggle-off: #cccccc;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+}
