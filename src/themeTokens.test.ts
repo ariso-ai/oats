@@ -80,6 +80,7 @@ export const SHARED_TOKENS = [
   '--amber-text',
   '--amber-bg-soft',
   '--amber-bullet',
+  '--shadow-menu',
   '--shadow-prompt',
   '--shadow-dismiss',
   '--shadow-btn-soft',
@@ -100,7 +101,6 @@ export const SHARED_TOKENS = [
  * Task 7 asserts the list is empty.
  */
 export const PENDING_MIGRATION: string[] = [
-  'ArisoActionItems.vue',
 ]
 
 const sourceOf = (file: string) => viewSources[`./views/${file}`]

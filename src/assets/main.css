@@ -203,6 +203,7 @@
   --success-update: #14a34a;
   --danger-update: #b42318;
   --font-system: -apple-system, system-ui, sans-serif;
+  --shadow-menu: 0 4px 20px rgba(100, 100, 100, 0.3);
   --border-input-focus: #9a9a96;
   --border-chip: #e0dedb;
   --text-chip: #4a4a4a;

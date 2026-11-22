@@ -245,7 +245,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 <style scoped>
 .update-window {
   /* Keep the update dialog on the same type and color tokens as Settings. */
-  background: var(--bg-chrome);
+  background: var(--bg-window);
   position: relative;
   padding: 0;
   box-sizing: border-box;
