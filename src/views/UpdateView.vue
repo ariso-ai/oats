@@ -245,18 +245,18 @@ function isBrowserPreviewError(error: unknown): boolean {
 <style scoped>
 .update-window {
   /* Keep the update dialog on the same type and color tokens as Settings. */
-  background: #f7f6f4;
+  background: var(--bg-chrome);
   position: relative;
   padding: 0;
   box-sizing: border-box;
   width: 100%;
   height: 100vh;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
+  font-family: var(--font-ui);
   min-height: 100vh;
   max-height: 100vh;
   display: flex;
   flex-direction: column;
-  color: #1c1c1c;
+  color: var(--text);
   overflow: hidden;
 }
 
@@ -296,7 +296,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 24px;
   line-height: 1.12;
   font-weight: 700;
-  color: #1c1c1c;
+  color: var(--text);
   margin: 0 0 8px 0;
   letter-spacing: 0;
 }
@@ -306,7 +306,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 15px;
   line-height: 1.35;
   font-weight: 400;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .version-number {
@@ -319,7 +319,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   width: calc(100% - 72px);
   max-width: 448px;
   margin: 0 auto;
-  border-top: 1px solid #d6d6d6;
+  border-top: 1px solid var(--border-strong);
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -345,19 +345,19 @@ function isBrowserPreviewError(error: unknown): boolean {
 }
 
 .release-notes-section::-webkit-scrollbar-thumb {
-  background: #d6d6d6;
+  background: var(--border-strong);
   border-radius: 999px;
 }
 
 .release-notes-section::-webkit-scrollbar-thumb:hover {
-  background: #c4c4bf;
+  background: var(--border-thumb-hover);
 }
 
 .release-notes {
   font-size: 15px;
   line-height: 1.35;
   font-weight: 400;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .release-notes :deep(h1),
@@ -367,7 +367,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 .release-notes :deep(h5),
 .release-notes :deep(h6) {
   margin: 0 0 14px;
-  color: #1c1c1c;
+  color: var(--text);
   font-weight: 600;
   line-height: 1.2;
 }
@@ -381,7 +381,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .release-notes :deep(p) {
   margin: 0 0 12px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .release-notes :deep(ul),
@@ -406,18 +406,18 @@ function isBrowserPreviewError(error: unknown): boolean {
 }
 
 .release-notes :deep(li::marker) {
-  color: #ffc20a;
+  color: var(--update-yellow);
 }
 
 .release-notes :deep(a) {
   color: inherit;
   text-decoration: underline;
-  text-decoration-color: #c7c7c2;
+  text-decoration-color: var(--border-link);
   text-underline-offset: 2px;
 }
 
 .release-notes :deep(code) {
-  background: #f0eeed;
+  background: var(--bg-hover);
   border-radius: 4px;
   padding: 1px 5px;
   font-size: 0.9em;
@@ -429,7 +429,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .notes-empty {
   margin: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
   font-weight: 400;
   line-height: 1.35;
@@ -440,7 +440,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   grid-template-columns: 46px 1fr;
   gap: 18px;
   align-items: center;
-  border-top: 1px solid #d6d6d6;
+  border-top: 1px solid var(--border-strong);
   flex: 0 0 auto;
   padding: 18px 10px 16px;
 }
@@ -456,7 +456,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .current-section p {
   margin: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.35;
   font-weight: 400;
@@ -467,13 +467,13 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 18px;
   line-height: 1.2;
   font-weight: 700;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .status-icon {
   width: 36px;
   height: 36px;
-  color: #14a34a;
+  color: var(--success-update);
   stroke-width: 1.9;
 }
 
@@ -481,7 +481,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   width: 36px;
   height: 36px;
   fill: none;
-  stroke: #6f6f6f;
+  stroke: var(--text-secondary);
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -489,7 +489,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .benefit-section p {
   margin: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.35;
   font-weight: 400;
@@ -498,7 +498,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 .error-line {
   margin: 12px 48px 0;
   font-size: 12px;
-  color: #b42318;
+  color: var(--danger-update);
   text-align: center;
   font-weight: 500;
 }
@@ -509,8 +509,8 @@ function isBrowserPreviewError(error: unknown): boolean {
   flex: 0 0 auto;
   min-height: 78px;
   padding: 16px 36px 17px;
-  background: rgba(247, 246, 244, 0.96);
-  border-top: 1px solid #d6d6d6;
+  background: var(--bg-window-glass);
+  border-top: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -527,20 +527,20 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 14px;
   line-height: 1.2;
   font-weight: 600;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .progress-track {
   width: 100%;
   height: 8px;
-  background: #e4e0da;
+  background: var(--bg-progress-track);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: #ffcb14;
+  background: var(--update-yellow-bright);
   transition: width 0.2s;
 }
 
@@ -556,8 +556,8 @@ function isBrowserPreviewError(error: unknown): boolean {
   flex: 0 0 auto;
   min-height: 78px;
   padding: 0 32px 0 36px;
-  background: rgba(247, 246, 244, 0.96);
-  border-top: 1px solid #d6d6d6;
+  background: var(--bg-window-glass);
+  border-top: 1px solid var(--border-strong);
 }
 
 .left-actions {
@@ -569,13 +569,13 @@ function isBrowserPreviewError(error: unknown): boolean {
 .link-action {
   font-size: 14px;
   font-weight: 500;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   text-decoration: none;
   cursor: pointer;
 }
 
 .link-action:hover {
-  color: #1d1d1f;
+  color: var(--text-body);
 }
 
 .install-btn,
@@ -586,17 +586,17 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 14px;
   padding: 12px 23px 13px;
   border-radius: 9px;
-  border: 1px solid #f7b800;
-  background: #ffc20a;
-  color: #1c1c1c;
+  border: 1px solid var(--update-yellow-border);
+  background: var(--update-yellow);
+  color: var(--text);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 1px 1px rgba(120, 86, 0, 0.18);
+  box-shadow: var(--shadow-update);
 }
 
 .install-btn:hover {
-  background: #f5b900;
+  background: var(--update-yellow-hover);
 }
 
 .done-btn {

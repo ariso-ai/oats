@@ -176,8 +176,8 @@ async function handleCancelSignIn() {
   padding: 32px 28px;
   min-height: 100vh;
   box-sizing: border-box;
-  font-family: -apple-system, system-ui, sans-serif;
-  background: #f5f5f7;
+  font-family: var(--font-system);
+  background: var(--bg-onboarding);
 }
 
 .logo {
@@ -190,13 +190,13 @@ async function handleCancelSignIn() {
 .heading {
   font-size: 22px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--text-body);
   margin: 0;
 }
 
 .subheading {
   font-size: 14px;
-  color: #6b7280;
+  color: var(--text-gray);
   margin: 0 0 12px;
   max-width: 320px;
 }
@@ -210,20 +210,20 @@ async function handleCancelSignIn() {
   justify-content: center;
   gap: 12px;
   padding: 10px 16px;
-  background: white;
-  border: 1px solid #d1d5db;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-locate);
   border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-btn-soft);
   font-size: 14px;
   font-weight: 500;
-  color: #374151;
+  color: var(--text-slate);
   cursor: pointer;
   transition: background 0.15s;
 }
 
 .google-btn:hover,
 .microsoft-btn:hover {
-  background: #f9fafb;
+  background: var(--bg-hover-cool);
 }
 
 .google-btn:disabled,
@@ -241,7 +241,7 @@ async function handleCancelSignIn() {
 
 .error {
   font-size: 12px;
-  color: #f87171;
+  color: var(--danger-light);
   margin: 0;
 }
 
@@ -249,14 +249,14 @@ async function handleCancelSignIn() {
   margin-top: 4px;
   font-size: 13px;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--text-gray);
   background: none;
   border: none;
   cursor: pointer;
 }
 
 .skip-btn:hover {
-  color: #1d1d1f;
+  color: var(--text-body);
   text-decoration: underline;
 }
 

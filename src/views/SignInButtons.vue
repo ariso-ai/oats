@@ -76,14 +76,14 @@ defineExpose({
   justify-content: center;
   gap: 12px;
   padding: 10px 16px;
-  background: #ffffff;
-  border: 1px solid #d6d6d6;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: var(--shadow-card);
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
-  color: #1c1c1c;
+  color: var(--text);
   white-space: nowrap;
   cursor: pointer;
   transition: transform 0.1s, box-shadow 0.1s;
@@ -95,7 +95,7 @@ defineExpose({
 
 .google-btn:hover:not(:disabled),
 .microsoft-btn:hover:not(:disabled) {
-  box-shadow: 1px 1px 0 #e7e5e2;
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 
@@ -116,7 +116,7 @@ defineExpose({
   margin-top: 8px;
   font-family: inherit;
   font-size: 13px;
-  color: #f87171;
+  color: var(--danger-light);
   background: none;
   border: none;
   cursor: pointer;
@@ -130,6 +130,6 @@ defineExpose({
 .sign-in-error {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #f87171;
+  color: var(--danger-light);
 }
 </style>

@@ -36,26 +36,26 @@ defineEmits<{ (e: 'continue'): void; (e: 'new'): void; (e: 'cancel'): void }>();
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--scrim);
   padding: 24px;
 }
 .rec-choice__card {
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 12px;
   padding: 20px;
   max-width: 380px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: var(--shadow-card);
 }
 .rec-choice__title {
   font-size: 16px;
   font-weight: 700;
   margin: 0 0 8px;
-  color: #1c1c1c;
+  color: var(--text);
 }
 .rec-choice__body {
   font-size: 13px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   margin: 0 0 16px;
   line-height: 1.5;
 }
@@ -73,8 +73,8 @@ defineEmits<{ (e: 'continue'): void; (e: 'new'): void; (e: 'cancel'): void }>();
   padding: 6px 14px;
   border-radius: 999px;
   border: none;
-  background: #1c1c1c;
-  color: white;
+  background: var(--accent);
+  color: var(--accent-contrast);
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
@@ -83,16 +83,16 @@ defineEmits<{ (e: 'continue'): void; (e: 'new'): void; (e: 'cancel'): void }>();
   font-size: 13px;
   padding: 5px 14px;
   border-radius: 999px;
-  border: 1px solid #d6d6d6;
-  background: #ffffff;
-  box-shadow: 2px 2px 0 #e7e5e2;
-  color: #1c1c1c;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
   font-family: inherit;
   cursor: pointer;
   transition: transform 0.1s, box-shadow 0.1s;
 }
 .secondary-btn:hover:not(:disabled) {
-  box-shadow: 1px 1px 0 #e7e5e2;
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 .secondary-btn:disabled {

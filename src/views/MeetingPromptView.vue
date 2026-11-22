@@ -152,7 +152,7 @@ body,
   width: 100vw;
   height: 100vh;
   padding: 13px;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
+  font-family: var(--font-ui);
 }
 
 .prompt {
@@ -166,13 +166,13 @@ body,
   overflow: hidden;
   user-select: none;
   border-radius: 14px;
-  background: #f7f6f4; /* Backdrop/Primary — matches the Meetings & Settings windows */
-  color: #1c1c1c;
-  border: 1px solid #e5e6e3;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  background: var(--bg-window); /* Backdrop/Primary — matches the Meetings & Settings windows */
+  color: var(--text);
+  border: 1px solid var(--border-alt);
+  box-shadow: var(--shadow-prompt);
 }
 
-/* Dismiss: a bordered white circle straddling the card's top-left corner, on
+/* Dismiss: a bordered surface-colored circle straddling the card's top-left corner, on
    top of it (lives in the stage so it isn't clipped by the card). Always shown. */
 .dismiss {
   position: absolute;
@@ -184,19 +184,19 @@ body,
   justify-content: center;
   width: 24px;
   height: 24px;
-  border: 1px solid #e0e0dd;
+  border: 1px solid var(--border-dismiss);
   border-radius: 999px;
-  background: #ffffff;
-  color: #6f6f6f;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-dismiss);
   transition: background 0.15s, color 0.15s;
 }
 .dismiss:hover {
-  background: #f2f1ee;
-  color: #1c1c1c;
+  background: var(--bg-dismiss-hover);
+  color: var(--text);
 }
 
 /* Overlay at the very top edge so it doesn't consume layout height — keeps the
@@ -208,7 +208,7 @@ body,
   right: 0;
   z-index: 1;
   height: 3px;
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--bg-track-soft);
 }
 /* Animate `width` (not `transform`) so the bar is clipped correctly by the
    card's rounded corners — WebKit fails to clip a transformed child against a
@@ -216,7 +216,7 @@ body,
 .countdown-fill {
   height: 100%;
   width: 100%;
-  background: #1c1c1c; /* design-system accent — matches the primary button */
+  background: var(--accent); /* design-system accent — matches the primary button */
   animation-name: countdown-drain;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
@@ -255,7 +255,7 @@ body,
 .title {
   font-size: 14px;
   font-weight: 600;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .subtitle {
@@ -263,7 +263,7 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 /* Split button — "Take notes" joined to a chevron, both mirror Settings'
@@ -276,8 +276,8 @@ body,
 .primary-btn {
   font-size: 13px;
   border: none;
-  background: #1c1c1c;
-  color: white;
+  background: var(--accent);
+  color: var(--accent-contrast);
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
@@ -292,7 +292,7 @@ body,
   justify-content: center;
   padding: 0 10px 0 8px;
   border-radius: 0 8px 8px 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-left: 1px solid var(--on-accent-divider-soft);
 }
 .split-chevron svg {
   transition: transform 0.15s;
@@ -315,15 +315,15 @@ body,
   font-family: inherit;
   padding: 6px 14px;
   border-radius: 8px;
-  border: 1px solid #d6d6d6;
-  background: #ffffff;
-  box-shadow: 2px 2px 0 #e7e5e2;
-  color: #1c1c1c;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
   cursor: pointer;
   transition: transform 0.1s, box-shadow 0.1s;
 }
 .secondary-btn:hover {
-  box-shadow: 1px 1px 0 #e7e5e2;
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 </style>

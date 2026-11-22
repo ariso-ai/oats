@@ -190,6 +190,32 @@
   --bg-btn-primary: #000;
   --bg-btn-primary-hover: #1a1a1a;
   --shadow-btn: 2px 2px 0 rgba(0, 0, 0, 0.25);
+  --shadow-prompt: 0 2px 8px rgba(0, 0, 0, 0.16);
+  --shadow-dismiss: 0 1px 3px rgba(0, 0, 0, 0.12);
+  --shadow-btn-soft: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-update: 0 1px 1px rgba(120, 86, 0, 0.18);
+  --bg-track-soft: rgba(0, 0, 0, 0.08);
+  --on-accent-divider-soft: rgba(255, 255, 255, 0.18);
+  --update-yellow: #ffc20a;
+  --update-yellow-bright: #ffcb14;
+  --update-yellow-border: #f7b800;
+  --update-yellow-hover: #f5b900;
+  --success-update: #14a34a;
+  --danger-update: #b42318;
+  --font-system: -apple-system, system-ui, sans-serif;
+  --border-input-focus: #9a9a96;
+  --border-chip: #e0dedb;
+  --text-chip: #4a4a4a;
+  --border-dismiss: #e0e0dd;
+  --bg-dismiss-hover: #f2f1ee;
+  --bg-onboarding: #f5f5f7;
+  --text-gray: #6b7280;
+  --text-slate: #374151;
+  --bg-hover-cool: #f9fafb;
+  --border-thumb-hover: #c4c4bf;
+  --border-link: #c7c7c2;
+  --bg-progress-track: #e4e0da;
+  --bg-window-glass: rgba(247, 246, 244, 0.96);
 }
 
 :root[data-theme="classic"] {
@@ -275,4 +301,17 @@
   --bg-btn-primary: #6666cc;
   --bg-btn-primary-hover: #5555bb;
   --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --border-input-focus: #8e8e93;
+  --border-chip: #d6d6d6;
+  --text-chip: #4a4a4f;
+  --border-dismiss: #d6d6d6;
+  --bg-dismiss-hover: #e6e6e6;
+  --bg-onboarding: #f2f2f2;
+  --text-gray: #6e6e73;
+  --text-slate: #3a3a3c;
+  --bg-hover-cool: #f7f7f7;
+  --border-thumb-hover: #a8a8a8;
+  --border-link: #c7c7cc;
+  --bg-progress-track: #dcdcdc;
+  --bg-window-glass: rgba(242, 242, 242, 0.96);
 }

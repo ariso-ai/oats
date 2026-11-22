@@ -80,6 +80,19 @@ export const SHARED_TOKENS = [
   '--amber-text',
   '--amber-bg-soft',
   '--amber-bullet',
+  '--shadow-prompt',
+  '--shadow-dismiss',
+  '--shadow-btn-soft',
+  '--shadow-update',
+  '--bg-track-soft',
+  '--on-accent-divider-soft',
+  '--update-yellow',
+  '--update-yellow-bright',
+  '--update-yellow-border',
+  '--update-yellow-hover',
+  '--success-update',
+  '--danger-update',
+  '--font-system',
 ]
 
 /**
@@ -88,13 +101,6 @@ export const SHARED_TOKENS = [
  */
 export const PENDING_MIGRATION: string[] = [
   'ArisoActionItems.vue',
-  'MeetingPickerView.vue',
-  'MeetingPromptView.vue',
-  'OnboardingView.vue',
-  'RecordingStartChoiceDialog.vue',
-  'SignInButtons.vue',
-  'SilencePromptView.vue',
-  'UpdateView.vue',
 ]
 
 const sourceOf = (file: string) => viewSources[`./views/${file}`]
