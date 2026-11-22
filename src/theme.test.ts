@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const storeGet = vi.fn();
 const storeSet = vi.fn(() => Promise.resolve());
@@ -126,6 +126,46 @@ describe('native background sync', () => {
     await flush();
     expect(document.documentElement.dataset.theme).toBe('classic');
     warn.mockRestore();
+  });
+});
+
+describe('applyTheme style recalc', () => {
+  let reads: string[];
+  beforeEach(() => {
+    reads = [];
+    getCurrentWindow.mockReturnValue({ label: 'library', setBackgroundColor: vi.fn() });
+    document.documentElement.style.display = '';
+    Object.defineProperty(document.documentElement, 'offsetHeight', {
+      configurable: true,
+      get: () => {
+        reads.push(document.documentElement.style.display);
+        return 0;
+      },
+    });
+  });
+  afterEach(() => {
+    delete (document.documentElement as unknown as Record<string, unknown>).offsetHeight;
+    document.documentElement.style.display = '';
+  });
+
+  it('forces a reflow while hidden when the theme changes', () => {
+    applyTheme('classic');
+    expect(reads).toEqual(['none']);
+    expect(document.documentElement.style.display).toBe('');
+  });
+
+  it('does not reflow when the theme is unchanged', () => {
+    applyTheme('classic');
+    reads.length = 0;
+    applyTheme('classic');
+    expect(reads).toEqual([]);
+  });
+
+  it('restores a prior inline display value', () => {
+    document.documentElement.style.display = 'block';
+    applyTheme('classic');
+    expect(reads).toEqual(['none']);
+    expect(document.documentElement.style.display).toBe('block');
   });
 });
 

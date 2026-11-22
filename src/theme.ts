@@ -24,7 +24,18 @@ export async function syncNativeBackground(t: Theme): Promise<void> {
 }
 
 export function applyTheme(t: Theme): void {
-  document.documentElement.dataset.theme = t;
+  const root = document.documentElement;
+  if (root.dataset.theme !== t) {
+    root.dataset.theme = t;
+    // WebKit (WKWebView) fails to invalidate some rules, notably sibling
+    // combinators like `.toggle-input:checked + .toggle-track`, when a custom
+    // property changes at runtime. Hide/reflow/restore forces a full style
+    // recalc; it is synchronous within one task, so nothing paints in between.
+    const prior = root.style.display;
+    root.style.display = 'none';
+    void root.offsetHeight;
+    root.style.display = prior;
+  }
   void syncNativeBackground(t);
 }
 
