@@ -161,6 +161,32 @@
   --tag-info-text: #4f46e5;
   --tag-ok-bg: #ecfdf5;
   --tag-ok-text: #047857;
+  --text-hint: #9b9b9b;
+  --text-name: #1f1f1f;
+  --text-placeholder-cool: #9ca3af;
+  --text-quote: #4b5563;
+  --text-ghost: #c4c4c0;
+  --text-disabled: #b6b5b1;
+  --bg-pill-hover: #e5e3e0;
+  --bg-popover-alt: #faf9f7;
+  --bg-ghost-hover: rgba(0, 0, 0, 0.04);
+  --border-pill: #d2d2d2;
+  --border-list-row: #f0eeed;
+  --brand-border: rgba(108, 99, 192, 0.25);
+  --brand-soft-hover: rgba(108, 99, 192, 0.18);
+  --brand-tint-start: rgba(108, 99, 192, 0.05);
+  --brand-line: rgba(108, 99, 192, 0.2);
+  --danger-border-pale: #fecaca;
+  --danger-border-mid: #fca5a5;
+  --danger-bright: #ef4444;
+  --success-bright: #22c55e;
+  --success-text: #15803d;
+  --success-check: #16a34a;
+  --success-bg-soft: #f0fdf4;
+  --success-bg-hover: #dcfce7;
+  --amber-text: #b45309;
+  --amber-bg-soft: #fffbeb;
+  --amber-bullet: #f59e0b;
 }
 
 :root[data-theme="classic"] {
@@ -228,4 +254,19 @@
   --shadow-card-pressed: 0 0 0 rgba(0, 0, 0, 0);
   --shadow-card-strong: 0 1px 2px rgba(0, 0, 0, 0.12);
   --shadow-card-strong-hover: 0 1px 1px rgba(0, 0, 0, 0.12);
+  --text-hint: #8e8e93;
+  --text-name: #1d1d1f;
+  --text-placeholder-cool: #8e8e93;
+  --text-quote: #4a4a4f;
+  --text-ghost: #c7c7cc;
+  --text-disabled: #c7c7cc;
+  --bg-pill-hover: #dcdcdc;
+  --bg-popover-alt: #f7f7f7;
+  --bg-ghost-hover: rgba(102, 102, 204, 0.08);
+  --border-pill: #d6d6d6;
+  --border-list-row: #e6e6e6;
+  --brand-border: rgba(102, 102, 204, 0.3);
+  --brand-soft-hover: rgba(102, 102, 204, 0.2);
+  --brand-tint-start: rgba(102, 102, 204, 0.06);
+  --brand-line: rgba(102, 102, 204, 0.25);
 }

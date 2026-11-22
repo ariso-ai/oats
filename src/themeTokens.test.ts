@@ -69,6 +69,17 @@ export const SHARED_TOKENS = [
   '--tag-info-text',
   '--tag-ok-bg',
   '--tag-ok-text',
+  '--danger-border-pale',
+  '--danger-border-mid',
+  '--danger-bright',
+  '--success-bright',
+  '--success-text',
+  '--success-check',
+  '--success-bg-soft',
+  '--success-bg-hover',
+  '--amber-text',
+  '--amber-bg-soft',
+  '--amber-bullet',
 ]
 
 /**
@@ -76,21 +87,13 @@ export const SHARED_TOKENS = [
  * Task 7 asserts the list is empty.
  */
 export const PENDING_MIGRATION: string[] = [
-  'AriJoinConfirmDialog.vue',
   'ArisoActionItems.vue',
-  'LocalSpeakerRenamePopover.vue',
-  'MeetingDetailView.vue',
-  'MeetingNotesEditor.vue',
   'MeetingPickerView.vue',
   'MeetingPromptView.vue',
   'OnboardingView.vue',
-  'RecordingAudioPlayer.vue',
-  'RecordingDeleteConfirmDialog.vue',
   'RecordingStartChoiceDialog.vue',
-  'ShareMeetingPopover.vue',
   'SignInButtons.vue',
   'SilencePromptView.vue',
-  'SpeakerAssignPopover.vue',
   'UpdateView.vue',
 ]
 

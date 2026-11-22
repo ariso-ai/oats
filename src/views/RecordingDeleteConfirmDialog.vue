@@ -38,26 +38,26 @@ defineEmits<{ (e: 'confirm'): void; (e: 'cancel'): void }>();
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--scrim);
   padding: 24px;
 }
 .rec-del__card {
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 12px;
   padding: 20px;
   max-width: 360px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: var(--shadow-card);
 }
 .rec-del__title {
   font-size: 16px;
   font-weight: 700;
   margin: 0 0 8px;
-  color: #1c1c1c;
+  color: var(--text);
 }
 .rec-del__body {
   font-size: 13px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   margin: 0 0 16px;
   line-height: 1.5;
 }
@@ -70,9 +70,9 @@ defineEmits<{ (e: 'confirm'): void; (e: 'cancel'): void }>();
   font-size: 13px;
   padding: 6px 14px;
   border-radius: 6px;
-  border: 1px solid #fca5a5;
-  background: #dc2626;
-  color: #ffffff;
+  border: 1px solid var(--danger-border-mid);
+  background: var(--danger);
+  color: var(--accent-contrast);
   cursor: pointer;
 }
 </style>

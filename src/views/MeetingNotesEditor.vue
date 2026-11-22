@@ -96,12 +96,12 @@ onBeforeUnmount(() => {
   outline: none;
   padding: 18px 0 44px;
   font: 15px/1.58 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  color: #1d1d1f;
+  color: var(--text-body);
 }
 
 .meeting-notes-editor :deep(.meeting-notes-prosemirror p.is-editor-empty:first-child::before) {
   content: attr(data-placeholder);
-  color: #9ca3af;
+  color: var(--text-placeholder-cool);
   float: left;
   height: 0;
   pointer-events: none;
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
 .meeting-notes-editor :deep(.meeting-notes-prosemirror blockquote) {
   margin: 12px 0;
   padding-left: 12px;
-  border-left: 3px solid #d1d5db;
-  color: #4b5563;
+  border-left: 3px solid var(--border-locate);
+  color: var(--text-quote);
 }
 </style>

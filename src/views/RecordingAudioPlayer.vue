@@ -87,9 +87,9 @@ onBeforeUnmount(() => {
   font-size: 13px;
   padding: 5px 14px;
   border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: white;
-  color: #1d1d1f;
+  border: 1px solid var(--border-locate);
+  background: var(--bg-surface);
+  color: var(--text-body);
   cursor: pointer;
   flex-shrink: 0;
   white-space: nowrap;
@@ -99,8 +99,8 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 .play-btn--error {
-  color: #dc2626;
-  border-color: #fca5a5;
+  color: var(--danger);
+  border-color: var(--danger-border-mid);
 }
 /* Flex to fill the remaining row width beside the Note/Transcript buttons;
    min-width: 0 lets it shrink instead of pushing the buttons off the line. */
