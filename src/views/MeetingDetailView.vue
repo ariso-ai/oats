@@ -2214,11 +2214,11 @@ const durationLabel = computed<string | null>(() => {
 .btn-chat {
   margin-left: auto;
   height: 32px; padding: 0 14px;
-  background: var(--text-emphasis); color: var(--accent-contrast); border: none; border-radius: 8px;
-  box-shadow: 2px 2px 0 var(--shadow-thumb);
+  background: var(--bg-btn-primary); color: var(--accent-contrast); border: none; border-radius: 8px;
+  box-shadow: var(--shadow-btn);
   font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
 }
-.btn-chat:hover { background: var(--text-strong); }
+.btn-chat:hover { background: var(--bg-btn-primary-hover); }
 .tab-status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
 .tab-status-label { white-space: nowrap; }
 .tab-status-label--err { color: var(--danger); }
