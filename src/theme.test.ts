@@ -8,10 +8,11 @@ const load = vi.hoisted(() => vi.fn());
 
 vi.mock('@tauri-apps/plugin-store', () => ({ load: (...a: unknown[]) => load(...a) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn() }));
+const getCurrentWebviewWindow = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 
-import { parseTheme, initTheme } from './theme';
+import { parseTheme, initTheme, applyTheme } from './theme';
 import { setThemeSetting } from './tauri';
 
 beforeEach(() => {
@@ -85,6 +86,44 @@ describe('initTheme', () => {
     expect(document.documentElement.dataset.theme).toBe('classic');
     cb('bogus');
     expect(document.documentElement.dataset.theme).toBe('default');
+  });
+});
+
+describe('native background sync', () => {
+  const setBackgroundColor = vi.fn(() => Promise.resolve());
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('sets the classic background on the settings window', async () => {
+    getCurrentWebviewWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+    applyTheme('classic');
+    await flush();
+    expect(setBackgroundColor).toHaveBeenCalledWith([242, 242, 242, 255]);
+  });
+
+  it('sets the default background on the settings window', async () => {
+    getCurrentWebviewWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+    applyTheme('default');
+    await flush();
+    expect(setBackgroundColor).toHaveBeenCalledWith([247, 246, 244, 255]);
+  });
+
+  it('leaves other windows alone', async () => {
+    getCurrentWebviewWindow.mockReturnValue({ label: 'library', setBackgroundColor });
+    applyTheme('classic');
+    await flush();
+    expect(setBackgroundColor).not.toHaveBeenCalled();
+  });
+
+  it('swallows errors', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    getCurrentWebviewWindow.mockReturnValue({
+      label: 'settings',
+      setBackgroundColor: vi.fn(() => Promise.reject(new Error('denied'))),
+    });
+    applyTheme('classic');
+    await flush();
+    expect(document.documentElement.dataset.theme).toBe('classic');
+    warn.mockRestore();
   });
 });
 

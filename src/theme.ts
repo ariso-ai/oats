@@ -1,11 +1,27 @@
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { load } from '@tauri-apps/plugin-store';
 import { parseTheme, type Theme } from './themeSetting';
 import { getThemeSetting } from './tauri';
 
 export { parseTheme, type Theme };
 
-/** Placeholder; a later task syncs the native window background with the theme. */
-export async function syncNativeBackground(_t: Theme): Promise<void> {}
+/** Native window backgrounds, matching `--bg-window` (and Rust `settings_background`). */
+const NATIVE_BACKGROUND: Record<Theme, [number, number, number, number]> = {
+  default: [247, 246, 244, 255],
+  classic: [242, 242, 242, 255],
+};
+
+/** Keeps the Settings window's native background (visible on resize/overscroll)
+ *  in step with the theme. Only the settings window holds the capability. */
+export async function syncNativeBackground(t: Theme): Promise<void> {
+  try {
+    const win = getCurrentWebviewWindow();
+    if (win.label !== 'settings') return;
+    await win.setBackgroundColor(NATIVE_BACKGROUND[t]);
+  } catch (e) {
+    console.warn('theme: failed to sync native background', e);
+  }
+}
 
 export function applyTheme(t: Theme): void {
   document.documentElement.dataset.theme = t;

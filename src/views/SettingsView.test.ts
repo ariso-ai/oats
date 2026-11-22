@@ -8,6 +8,9 @@ const getBackendSetting = vi.fn(
   (): Promise<'ariso' | 'local'> => Promise.resolve('ariso')
 );
 const setBackendSetting = vi.fn((_b: unknown) => Promise.resolve());
+const getThemeSetting = vi.fn((): Promise<'default' | 'classic'> => Promise.resolve('default'));
+const setThemeSetting = vi.fn((_t: unknown) => Promise.resolve());
+const applyTheme = vi.fn((_t: unknown) => {});
 const hasPromptedLocalModels = vi.fn(() => Promise.resolve(false));
 const setPromptedLocalModels = vi.fn((_v: unknown) => Promise.resolve());
 type ModelStatusShape = {
@@ -110,6 +113,8 @@ vi.mock('../tauri', () => ({
     check: vi.fn(),
     setAutoCheck: vi.fn(),
   },
+  getThemeSetting: () => getThemeSetting(),
+  setThemeSetting: (t: unknown) => setThemeSetting(t),
   getBackendSetting: () => getBackendSetting(),
   setBackendSetting: (b: unknown) => setBackendSetting(b),
   hasPromptedLocalModels: () => hasPromptedLocalModels(),
@@ -204,6 +209,8 @@ vi.mock('../composables/useDiagnostics', () => ({
   setDiagnosticsEnabled: (v: unknown) => setDiagnosticsEnabled(v),
 }));
 
+vi.mock('../theme', () => ({ applyTheme: (t: unknown) => applyTheme(t) }));
+
 import SettingsView from './SettingsView.vue';
 
 // Remove each component's window 'focus' listener between tests.
@@ -219,6 +226,8 @@ beforeEach(() => {
     Promise.resolve({ status: 200, data: {} })
   );
   getBackendSetting.mockResolvedValue('ariso');
+  getThemeSetting.mockResolvedValue('default');
+  setThemeSetting.mockResolvedValue(undefined);
   getNotesModelSetting.mockResolvedValue({ kind: 'local', id: 'gemma-3-1b-it-qat-4bit' });
   modelStatus.mockResolvedValue({ state: 'not_downloaded' });
   modelSizes.mockResolvedValue({ notes: null, speech: {} });
@@ -2386,5 +2395,48 @@ describe('SettingsView Qwen3-ASR speech row', () => {
     await flushPromises();
 
     expect(downloadStt).toHaveBeenCalledWith('qwen3-asr-0.6b-4bit');
+  });
+});
+
+describe('SettingsView appearance', () => {
+  const optionFor = (wrapper: ReturnType<typeof mount>, value: string) =>
+    wrapper.find(`[data-test="theme-select"] [data-value="${value}"]`);
+
+  it('renders an Appearance section with Default and Classic Mac options', async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(wrapper.findAll('h2.section-title').map((h) => h.text())).toContain('Appearance');
+    const select = wrapper.find('[data-test="theme-select"]');
+    expect(select.exists()).toBe(true);
+    expect(select.text()).toContain('Default');
+    expect(select.text()).toContain('Classic Mac');
+  });
+
+  it('selects the stored theme', async () => {
+    getThemeSetting.mockResolvedValue('classic');
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(optionFor(wrapper, 'classic').attributes('aria-checked')).toBe('true');
+    expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('false');
+  });
+
+  it('persists and applies the chosen theme', async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await optionFor(wrapper, 'classic').trigger('click');
+    await flushPromises();
+    expect(setThemeSetting).toHaveBeenCalledWith('classic');
+    expect(applyTheme).toHaveBeenCalledWith('classic');
+    expect(optionFor(wrapper, 'classic').attributes('aria-checked')).toBe('true');
+  });
+
+  it('reverts when persisting fails', async () => {
+    setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await optionFor(wrapper, 'classic').trigger('click');
+    await flushPromises();
+    expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
+    expect(applyTheme).toHaveBeenLastCalledWith('default');
   });
 });

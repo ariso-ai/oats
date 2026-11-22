@@ -16,7 +16,28 @@ const MAIN_CSS: string = (readFileSync as (url: URL, enc: 'utf8') => string)(
 )
 
 /** Tokens intentionally identical in both themes (no Classic override needed). */
-export const SHARED_TOKENS = ['--bg-surface', '--accent-contrast', '--shadow-color', '--danger']
+export const SHARED_TOKENS = [
+  '--bg-surface',
+  '--accent-contrast',
+  '--shadow-color',
+  '--danger',
+  // Semantic status colors keep their meaning in both themes.
+  '--danger-light',
+  '--danger-strong',
+  '--success',
+  '--warn-bg',
+  '--warn-border',
+  '--warn-text',
+  '--ok-bg',
+  '--ok-border',
+  '--ok-text',
+  '--err-bg',
+  '--err-border',
+  '--err-text',
+  '--shadow-pop',
+  '--shadow-thumb',
+  '--scrim',
+]
 
 /**
  * View files not yet migrated onto the tokens. Tasks 3-6 remove their files;
@@ -41,7 +62,6 @@ export const PENDING_MIGRATION: string[] = [
   'RecordingAudioPlayer.vue',
   'RecordingDeleteConfirmDialog.vue',
   'RecordingStartChoiceDialog.vue',
-  'SettingsView.vue',
   'ShareMeetingPopover.vue',
   'SignInButtons.vue',
   'SilencePromptView.vue',

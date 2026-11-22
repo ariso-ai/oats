@@ -147,6 +147,36 @@
       </div>
     </section>
 
+    <!-- Appearance Section -->
+    <section class="section">
+      <h2 class="section-title">Appearance</h2>
+      <div class="card">
+        <div class="setting-row">
+          <span id="theme-label" class="setting-label">Theme</span>
+          <div
+            class="theme-select"
+            data-test="theme-select"
+            role="radiogroup"
+            aria-labelledby="theme-label"
+          >
+            <button
+              v-for="opt in themeOptions"
+              :key="opt.value"
+              type="button"
+              role="radio"
+              class="theme-option"
+              :class="{ 'theme-option--active': theme === opt.value }"
+              :data-value="opt.value"
+              :aria-checked="theme === opt.value"
+              @click="selectTheme(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- AI models -->
     <section v-if="backend === 'local'" class="section" data-test="models-section">
       <h2 class="section-title">AI Models</h2>
@@ -848,9 +878,11 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { applyTheme } from '../theme';
+import type { Theme } from '../themeSetting';
 import { BACKEND_CHANGED_EVENT } from '../composables/useBackend';
 import { getAllWebviewWindows } from '@tauri-apps/api/webviewWindow';
-import { AUTH_CHANGED_EVENT, auth, updater, getBackendSetting, setBackendSetting, hasPromptedLocalModels, setPromptedLocalModels, getNotesModelSetting, setNotesModelSetting, getSpeechModelSetting, setSpeechModelSetting, local, llmKeys, customEndpoint, customLlmKey, testCustomNotesEndpoint, getVaultDir, setVaultDir, pickVaultFolder, type ModelStatus, type ModelSizes, type LocalModelKind, type SpeechModelId, type SttProgress, type CustomEndpoint } from '../tauri';
+import { AUTH_CHANGED_EVENT, auth, updater, getThemeSetting, setThemeSetting, getBackendSetting, setBackendSetting, hasPromptedLocalModels, setPromptedLocalModels, getNotesModelSetting, setNotesModelSetting, getSpeechModelSetting, setSpeechModelSetting, local, llmKeys, customEndpoint, customLlmKey, testCustomNotesEndpoint, getVaultDir, setVaultDir, pickVaultFolder, type ModelStatus, type ModelSizes, type LocalModelKind, type SpeechModelId, type SttProgress, type CustomEndpoint } from '../tauri';
 import { DEFAULT_NOTES_MODEL, notesModelKey, remoteProviderLabel, type NotesModelId, type RemoteProvider } from '../notesModels';
 import { modelCatalog, formatModelSize, speechModelIdFromKey, DEFAULT_SPEECH_MODEL_KEY, type CatalogModel } from '../modelCatalog';
 import { thumbGeometry, scrollTopForDrag, type ScrollMetrics } from './modelListScrollbar';
@@ -1551,6 +1583,34 @@ async function onRowClick(row: CatalogModel) {
   }
 }
 
+const themeOptions = [
+  { value: 'default', label: 'Default' },
+  { value: 'classic', label: 'Classic Mac' },
+] as const;
+const theme = ref<Theme>('default');
+
+onMounted(async () => {
+  try {
+    theme.value = await getThemeSetting();
+  } catch (e) {
+    console.warn('Failed to read theme setting', e);
+  }
+});
+
+async function selectTheme(next: Theme) {
+  if (next === theme.value) return;
+  const previous = theme.value;
+  theme.value = next;
+  applyTheme(next);
+  try {
+    await setThemeSetting(next);
+  } catch (e) {
+    console.error('Failed to save theme setting', e);
+    theme.value = previous;
+    applyTheme(previous);
+  }
+}
+
 const backendOptions = [
   { value: 'ariso', label: 'ariso.ai' },
   { value: 'local', label: 'Local' },
@@ -2163,9 +2223,9 @@ async function refreshCalendarAccess() {
 <style scoped>
 .settings {
   padding: 24px;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
-  background: #f7f6f4;
-  color: #1c1c1c;
+  font-family: var(--font-ui);
+  background: var(--bg-window);
+  color: var(--text);
   /* Own the full window height and scroll internally so a tall settings stack
      (Local models + Account + Recording + Notifications + About) is reachable
      on short windows instead of being clipped. */
@@ -2187,13 +2247,13 @@ async function refreshCalendarAccess() {
   font-size: 20px;
   font-weight: 700;
   margin-bottom: 24px;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .signin-banner {
-  background: #f7efdc;
-  border: 1px solid #e3d3a8;
-  color: #7a5c1e;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
   font-size: 13px;
   font-weight: 500;
   padding: 10px 14px;
@@ -2210,15 +2270,15 @@ async function refreshCalendarAccess() {
 }
 
 .notif-status--ok {
-  background: #e6f2ea;
-  border: 1px solid #bfe0cc;
-  color: #226741;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+  color: var(--ok-text);
 }
 
 .notif-status--err {
-  background: #f7e7e4;
-  border: 1px solid #e0c0ba;
-  color: #9c3a2e;
+  background: var(--err-bg);
+  border: 1px solid var(--err-border);
+  color: var(--err-text);
 }
 
 .section {
@@ -2228,18 +2288,18 @@ async function refreshCalendarAccess() {
 .section-title {
   font-size: 11px;
   font-weight: 600;
-  color: #9a9a96;
+  color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 1.5px;
   margin-bottom: 8px;
 }
 
 .card {
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 12px;
   padding: 16px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: 2px 2px 0 var(--border);
 }
 
 .account-info {
@@ -2252,13 +2312,13 @@ async function refreshCalendarAccess() {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: #1c1c1c;
+  background: var(--accent);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 13px;
   font-weight: 600;
-  color: white;
+  color: var(--accent-contrast);
   flex-shrink: 0;
   object-fit: cover;
 }
@@ -2272,17 +2332,17 @@ async function refreshCalendarAccess() {
 .account-name {
   font-size: 14px;
   font-weight: 500;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .account-email {
   font-size: 12px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .sign-out-btn {
   font-size: 13px;
-  color: #f87171;
+  color: var(--danger-light);
   background: none;
   border: none;
   cursor: pointer;
@@ -2305,14 +2365,14 @@ async function refreshCalendarAccess() {
   font-size: 12px;
   /* The file's muted 12px colour (.account-email, .setting-hint): 5.0:1 on the
      white card, where #9ca3af managed only 2.5:1 — under the WCAG AA floor. */
-  color: #6f6f6f;
+  color: var(--text-secondary);
   margin: 0;
 }
 
 .error {
   margin-top: 8px;
   font-size: 12px;
-  color: #f87171;
+  color: var(--danger-light);
 }
 
 .setting-row {
@@ -2323,7 +2383,7 @@ async function refreshCalendarAccess() {
 
 .setting-label {
   font-size: 14px;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 /* `table-layout: fixed` so the column widths below are binding. Under the
@@ -2389,7 +2449,7 @@ async function refreshCalendarAccess() {
 .model-scrollbar__thumb {
   width: 100%;
   border-radius: 3px;
-  background: #c9c9c9;
+  background: var(--scroll-thumb);
   pointer-events: auto;
   cursor: default;
   /* A drag that wanders off the thumb must not select the rows behind it. */
@@ -2398,7 +2458,7 @@ async function refreshCalendarAccess() {
 }
 
 .model-scrollbar__thumb:hover {
-  background: #b0b0b0;
+  background: var(--scroll-thumb-hover);
 }
 
 .model-table {
@@ -2412,20 +2472,20 @@ async function refreshCalendarAccess() {
   text-align: left;
   font-weight: 500;
   font-size: 12px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   padding: 0 8px 8px;
-  border-bottom: 1px solid #e5e6e3;
+  border-bottom: 1px solid var(--border-alt);
   /* Stays put while the rows scroll under it. Opaque, or rows show through. */
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #ffffff;
+  background: var(--bg-surface);
 }
 
 .model-table td {
   padding: 10px 8px;
-  border-bottom: 1px solid #f1f1ef;
-  color: #1c1c1c;
+  border-bottom: 1px solid var(--border-row);
+  color: var(--text);
   vertical-align: middle;
 }
 
@@ -2438,11 +2498,11 @@ async function refreshCalendarAccess() {
 }
 
 .model-row--selectable:hover td {
-  background: rgba(0, 0, 0, 0.03);
+  background: var(--row-hover);
 }
 
 .model-row--active td {
-  background: #f5f5f7;
+  background: var(--bg-active);
 }
 
 /* The cells stay real table-cells — `display: flex` on a <td> drops it out of
@@ -2527,11 +2587,11 @@ button.cell-flex {
   display: inline-block;
   flex-shrink: 0;
   margin-left: auto;
-  color: #2e8b4f;
+  color: var(--success);
 }
 
 .model-type {
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .model-type-icon {
@@ -2577,10 +2637,10 @@ button.cell-flex {
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: #ffffff;
-  color: #6f6f6f;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: color 0.1s, border-color 0.1s;
 }
@@ -2592,8 +2652,8 @@ button.cell-flex {
 
 .icon-btn:hover:not(:disabled),
 .icon-btn:focus-visible:not(:disabled) {
-  border-color: #c0392b;
-  color: #c0392b;
+  border-color: var(--danger-strong);
+  color: var(--danger-strong);
 }
 
 .icon-btn:disabled {
@@ -2604,8 +2664,8 @@ button.cell-flex {
 /* Install is not destructive, so it does not take the delete button's red. */
 .icon-btn--install:hover:not(:disabled),
 .icon-btn--install:focus-visible:not(:disabled) {
-  border-color: #1c1c1c;
-  color: #1c1c1c;
+  border-color: var(--text);
+  color: var(--text);
 }
 
 .model-runtime {
@@ -2613,7 +2673,7 @@ button.cell-flex {
 }
 
 .model-size {
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2634,7 +2694,7 @@ button.cell-flex {
   text-align: right;
   white-space: normal;
   font-size: 13px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2642,7 +2702,7 @@ button.cell-flex {
 .key-prompt {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #ececec;
+  border-top: 1px solid var(--border-faint);
 }
 
 .key-prompt__row {
@@ -2656,16 +2716,16 @@ button.cell-flex {
   flex: 1;
   min-width: 0;
   padding: 6px 8px;
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--bg-surface);
   font-family: inherit;
   font-size: 13px;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .model-ready {
-  color: #2e8b4f;
+  color: var(--success);
   font-size: 16px;
   font-weight: 700;
   line-height: 1;
@@ -2677,7 +2737,7 @@ button.cell-flex {
 .vault-path {
   white-space: nowrap;
   font-size: 14px;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .label-with-help {
@@ -2695,10 +2755,10 @@ button.cell-flex {
   width: 16px;
   height: 16px;
   padding: 0;
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--border-strong);
   border-radius: 50%;
-  background: #ffffff;
-  color: #6f6f6f;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   font-size: 11px;
   line-height: 1;
   font-family: inherit;
@@ -2710,8 +2770,8 @@ button.cell-flex {
 
 .help-btn:hover,
 .help-btn:focus-visible {
-  border-color: #1c1c1c;
-  color: #1c1c1c;
+  border-color: var(--text);
+  color: var(--text);
 }
 
 /* Description is revealed only when the "?" is hovered or keyboard-focused. */
@@ -2726,11 +2786,11 @@ button.cell-flex {
   width: 260px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #1c1c1c;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
   font-size: 12px;
   line-height: 1.4;
-  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.15);
+  box-shadow: 2px 2px 0 var(--shadow-pop);
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.12s ease;
@@ -2753,18 +2813,18 @@ button.cell-flex {
   gap: 8px;
   font-size: 13px;
   padding: 5px 12px;
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 2px 2px 0 #e7e5e2;
-  color: #1c1c1c;
+  background: var(--bg-surface);
+  box-shadow: 2px 2px 0 var(--border);
+  color: var(--text);
   font-family: inherit;
   cursor: pointer;
   transition: transform 0.1s, box-shadow 0.1s;
 }
 
 .backend-trigger:hover:not(:disabled) {
-  box-shadow: 1px 1px 0 #e7e5e2;
+  box-shadow: 1px 1px 0 var(--border);
   transform: translate(1px, 1px);
 }
 
@@ -2776,7 +2836,7 @@ button.cell-flex {
 .setting-hint {
   margin-top: 8px;
   font-size: 12px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .backend-icon {
@@ -2789,7 +2849,7 @@ button.cell-flex {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
-  color: #9a9a96;
+  color: var(--text-tertiary);
 }
 
 .backend-menu {
@@ -2801,10 +2861,10 @@ button.cell-flex {
   margin: 0;
   padding: 4px;
   list-style: none;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 12px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: 2px 2px 0 var(--border);
 }
 
 .backend-option {
@@ -2815,30 +2875,30 @@ button.cell-flex {
   padding: 6px 10px;
   border-radius: 999px;
   font-size: 13px;
-  color: #1c1c1c;
+  color: var(--text);
   white-space: nowrap;
   cursor: pointer;
 }
 
 .backend-option:hover {
-  background: rgba(0, 0, 0, 0.03);
+  background: var(--row-hover);
 }
 
 .backend-option:focus-visible {
-  background: #f5f5f7;
-  outline: 2px solid #6366f1;
+  background: var(--bg-active);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
 .backend-option--active {
-  background: #1c1c1c;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .backend-option--active:hover,
 .backend-option--active:focus-visible {
-  background: #1c1c1c;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .about-header {
@@ -2851,16 +2911,16 @@ button.cell-flex {
 .version-text {
   font-size: 14px;
   font-weight: 500;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .status-line {
   font-size: 12px;
 }
 
-.status-ok       { color: #2e8b4f; }
-.status-checking { color: #6f6f6f; }
-.status-available { color: #1c1c1c; font-weight: 500; }
+.status-ok       { color: var(--success); }
+.status-checking { color: var(--text-secondary); }
+.status-available { color: var(--text); font-weight: 500; }
 
 .update-controls {
   margin-bottom: 12px;
@@ -2871,8 +2931,8 @@ button.cell-flex {
   padding: 6px 14px;
   border-radius: 999px;
   border: none;
-  background: #1c1c1c;
-  color: white;
+  background: var(--accent);
+  color: var(--accent-contrast);
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
@@ -2882,17 +2942,17 @@ button.cell-flex {
   font-size: 13px;
   padding: 5px 14px;
   border-radius: 999px;
-  border: 1px solid #d6d6d6;
-  background: #ffffff;
-  box-shadow: 2px 2px 0 #e7e5e2;
-  color: #1c1c1c;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: 2px 2px 0 var(--border);
+  color: var(--text);
   font-family: inherit;
   cursor: pointer;
   transition: transform 0.1s, box-shadow 0.1s;
 }
 
 .secondary-btn:hover:not(:disabled) {
-  box-shadow: 1px 1px 0 #e7e5e2;
+  box-shadow: 1px 1px 0 var(--border);
   transform: translate(1px, 1px);
 }
 
@@ -2906,7 +2966,7 @@ button.cell-flex {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: #1c1c1c;
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -2933,7 +2993,7 @@ button.cell-flex {
   padding: 2px;
   box-sizing: border-box;
   border-radius: 12px;
-  background: #d6d6d6;
+  background: var(--toggle-off);
   transition: background 0.2s ease;
 }
 
@@ -2941,13 +3001,13 @@ button.cell-flex {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: white;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px var(--shadow-thumb);
   transition: transform 0.2s ease;
 }
 
 .toggle-input:checked + .toggle-track {
-  background: #1c1c1c;
+  background: var(--accent);
 }
 
 .toggle-input:checked + .toggle-track .toggle-thumb {
@@ -2955,7 +3015,7 @@ button.cell-flex {
 }
 
 .toggle-input:focus-visible + .toggle-track {
-  outline: 2px solid #1c1c1c;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -2975,29 +3035,29 @@ button.cell-flex {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--scrim);
   padding: 24px;
 }
 
 .download-confirm__card {
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 12px;
   padding: 20px;
   max-width: 360px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: 2px 2px 0 var(--border);
 }
 
 .download-confirm__title {
   font-size: 16px;
   font-weight: 700;
   margin: 0 0 8px;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .download-confirm__body {
   font-size: 13px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   margin: 0 0 16px;
   line-height: 1.5;
 }
@@ -3006,5 +3066,40 @@ button.cell-flex {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.theme-select {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.theme-option {
+  font-size: 13px;
+  font-family: inherit;
+  padding: 6px 12px;
+  border: none;
+  background: var(--bg-surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.theme-option + .theme-option {
+  border-left: 1px solid var(--border-strong);
+}
+
+.theme-option:hover:not(.theme-option--active) {
+  background: var(--row-hover);
+}
+
+.theme-option--active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.theme-option:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 </style>

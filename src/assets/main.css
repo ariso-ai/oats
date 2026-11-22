@@ -69,6 +69,28 @@
   --toggle-off: #d6d6d6;
   --shadow-color: rgba(0, 0, 0, 0.12);
   --danger: #dc2626;
+  --danger-light: #f87171;
+  --danger-strong: #c0392b;
+  --success: #2e8b4f;
+  --warn-bg: #f7efdc;
+  --warn-border: #e3d3a8;
+  --warn-text: #7a5c1e;
+  --ok-bg: #e6f2ea;
+  --ok-border: #bfe0cc;
+  --ok-text: #226741;
+  --err-bg: #f7e7e4;
+  --err-border: #e0c0ba;
+  --err-text: #9c3a2e;
+  --shadow-pop: rgba(0, 0, 0, 0.15);
+  --shadow-thumb: rgba(0, 0, 0, 0.25);
+  --scrim: rgba(0, 0, 0, 0.35);
+  --scroll-thumb: #c9c9c9;
+  --scroll-thumb-hover: #b0b0b0;
+  --border-row: #f1f1ef;
+  --border-faint: #ececec;
+  --row-hover: rgba(0, 0, 0, 0.03);
+  --bg-active: #f5f5f7;
+  --focus-ring: #6366f1;
   --font-ui: 'Polymath', -apple-system, system-ui, sans-serif;
   --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
 }
@@ -93,6 +115,13 @@
   --brand: #6666cc;
   --brand-soft: rgba(102, 102, 204, 0.12);
   --toggle-off: #cccccc;
+  --scroll-thumb: #c4c4c4;
+  --scroll-thumb-hover: #a8a8a8;
+  --border-row: #e6e6e6;
+  --border-faint: #e0e0e0;
+  --row-hover: rgba(102, 102, 204, 0.08);
+  --bg-active: #e4e4f2;
+  --focus-ring: #6666cc;
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
 }
