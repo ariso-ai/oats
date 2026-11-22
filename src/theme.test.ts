@@ -79,6 +79,26 @@ describe('initTheme', () => {
     }
   });
 
+  it('keeps the persisted theme when the read is fast but the subscription never settles', async () => {
+    vi.useFakeTimers();
+    try {
+      const setBackgroundColor = vi.fn(() => Promise.resolve());
+      getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+      storeGet.mockResolvedValue('classic');
+      // First load() serves the read; the second (subscription) never settles.
+      load
+        .mockResolvedValueOnce({ get: storeGet, set: storeSet, onKeyChange })
+        .mockReturnValueOnce(new Promise(() => {}));
+      const p = initTheme();
+      await vi.advanceTimersByTimeAsync(300);
+      await p;
+      expect(document.documentElement.dataset.theme).toBe('classic');
+      expect(setBackgroundColor).not.toHaveBeenCalledWith([247, 246, 244, 255]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('follows live changes and sanitizes bogus values', async () => {
     storeGet.mockResolvedValue('default');
     await initTheme();

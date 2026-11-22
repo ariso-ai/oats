@@ -43,11 +43,9 @@
 /* Semantic color tokens. Default values are the exact literals they replace
    (pixel-identical); Classic Mac overrides live under data-theme="classic".
    Tokens identical in both themes are listed in SHARED_TOKENS
-   (src/themeTokens.test.ts). --bg-chrome is a gradient in Classic: use it only
-   with the `background:` shorthand. */
+   (src/themeTokens.test.ts). */
 :root {
   --bg-window: #f7f6f4;
-  --bg-chrome: #f7f6f4;
   --bg-surface: #ffffff;
   --bg-surface-alt: #fbfbfb;
   --bg-subtle: #ecebe8;
@@ -224,7 +222,6 @@
 
 :root[data-theme="classic"] {
   --bg-window: #f2f2f2;
-  --bg-chrome: linear-gradient(#f4f4f4, #e3e3e3);
   --bg-surface-alt: #f7f7f7;
   --bg-subtle: #e6e6e6;
   --bg-hover: #e9e9f3;
@@ -275,7 +272,6 @@
   --border-control-hover: #bcbcbc;
   --border-section: #e0e0e0;
   --border-locate: #d6d6d6;
-  --text-body: #1d1d1f;
   --text-titlebar: #1d1d1f;
   --text-window-control: #3a3a3c;
   --text-snippet: #6e6e73;

@@ -177,3 +177,9 @@ Reference mockup: `.superpowers/brainstorm/*/content/platinum-direction.html`, c
 - Native-background mechanism.
 - Ordering of the view-by-view migration (suggest: Settings first to validate tokens, then
   Library/MeetingDetail, then small views and prompts).
+
+## Deviations from the design
+
+- The Update window has no header strip, so its whole-window fill uses `--bg-window`.
+  Only Library's transparent title strip uses `--bg-titlebar` (a gradient in Classic).
+- `--bg-chrome` (named in the Token layer above) was dropped as unused.

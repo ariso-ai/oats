@@ -88,6 +88,7 @@ export const SHARED_TOKENS = [
   '--success-update',
   '--danger-update',
   '--font-system',
+  '--text-body',
 ]
 
 /**
@@ -172,6 +173,26 @@ describe('lineHasColorLiteral', () => {
   ])('does not flag %s', (line) => expect(lineHasColorLiteral(line)).toBe(false))
 })
 
+export const isHardOffset = (shadow: string): boolean => {
+  // Inset 1px highlight lines are bevel details, not hard drop shadows.
+  if (/\binset\b/.test(shadow)) return false
+  const lengths = shadow
+    .replace(/rgba?\([^)]*\)/g, '')
+    .match(/-?\d*\.?\d+(?:px)?(?=\s|$)/g)
+  if (!lengths || lengths.length < 2) return false
+  const [x, y, blur = 0] = lengths.map((n) => parseFloat(n))
+  return (x !== 0 || y !== 0) && blur === 0
+}
+
+describe('isHardOffset', () => {
+  it.each(['2px 2px var(--c)', '1px 1px 0 #000', '0 2px 0px rgba(0,0,0,.2)'])('flags %s', (v) =>
+    expect(isHardOffset(v)).toBe(true))
+  it.each(['0 1px 3px rgba(0,0,0,.2)', 'inset 0 1px 0 #fff', '0 0 0 2px #000', '0 0'])(
+    'does not flag %s',
+    (v) => expect(isHardOffset(v)).toBe(false),
+  )
+})
+
 describe('theme tokens', () => {
   it('every var(--x) used in src/views/*.vue <style> is defined in main.css :root', () => {
     const missing: string[] = []
@@ -240,27 +261,35 @@ describe('theme tokens', () => {
       out.push(cur)
       return out.map((x) => x.trim()).filter(Boolean)
     }
-    const isHardOffset = (shadow: string): boolean => {
-      // Inset 1px highlight lines are bevel details, not hard drop shadows.
-      if (/\binset\b/.test(shadow)) return false
-      const lengths = shadow
-        .replace(/rgba?\([^)]*\)/g, '')
-        .match(/-?\d*\.?\d+(?:px)?(?=\s|$)/g)
-      if (!lengths || lengths.length < 2) return false
-      const [x, y, blur = '0'] = lengths.map((n) => parseFloat(n))
-      return (x !== 0 || y !== 0) && blur === 0
-    }
     const offenders: string[] = []
     for (const f of viewFiles) {
-      for (const line of styleLines(sourceOf(f))) {
-        if (line.includes('/* theme-fixed */')) continue
-        for (const m of line.matchAll(/box-shadow:\s*([^;]+?)\s*(?:;|\}|$)/g)) {
-          for (const sh of splitShadows(expand(m[1]))) {
-            if (isHardOffset(sh)) offenders.push(`${f}: ${line.trim()} -> ${sh}`)
-          }
+      // Drop prose comments (they may mention box-shadow); keep theme-fixed markers.
+      const text = styleLines(sourceOf(f))
+        .join('\n')
+        .replace(/\/\*(?!\s*theme-fixed\s*\*\/)[\s\S]*?\*\//g, '')
+      for (const m of text.matchAll(/box-shadow\s*:\s*([\s\S]+?);/g)) {
+        const lineEnd = text.indexOf('\n', m.index! + m[0].length)
+        const tail = text.slice(m.index! + m[0].length, lineEnd === -1 ? undefined : lineEnd)
+        if (m[0].includes('/* theme-fixed */') || tail.includes('/* theme-fixed */')) continue
+        for (const sh of splitShadows(expand(m[1]))) {
+          if (isHardOffset(sh)) offenders.push(`${f}: ${m[0].replace(/\s+/g, ' ')} -> ${sh}`)
         }
       }
     }
     expect(offenders).toEqual([])
+  })
+
+  it('no SHARED_TOKENS entry is overridden in the Classic block, and Classic only overrides :root tokens', () => {
+    expect(SHARED_TOKENS.filter((t) => classicTokens.includes(t))).toEqual([])
+    expect(classicTokens.filter((t) => !rootTokens.includes(t))).toEqual([])
+  })
+
+  it('every :root token is used in src/views/*.vue or src/assets/main.css (outside its own definition)', () => {
+    const haystack = [...Object.values(viewSources), MAIN_CSS].join('\n')
+    const unused = rootTokens.filter((t) => {
+      const uses = haystack.match(new RegExp(`var\\(\\s*${t}(?![\\w-])`, 'g'))
+      return !uses
+    })
+    expect(unused).toEqual([])
   })
 })

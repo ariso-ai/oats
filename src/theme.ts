@@ -50,10 +50,13 @@ export async function initTheme(): Promise<() => void> {
   let unlisten: () => void = () => {};
   let disposed = false;
 
+  let settled = false;
   const work = (async () => {
     try {
       applyTheme(await getThemeSetting());
+      settled = true;
     } catch (e) {
+      settled = true;
       console.warn('theme: failed to read setting', e);
       applyTheme('default');
       return;
@@ -71,7 +74,7 @@ export async function initTheme(): Promise<() => void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<void>((resolve) => {
     timer = setTimeout(() => {
-      applyTheme('default');
+      if (!settled) applyTheme('default');
       resolve();
     }, BOOT_TIMEOUT_MS);
   });

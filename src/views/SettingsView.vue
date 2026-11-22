@@ -2682,7 +2682,7 @@ button.cell-flex {
 /* Install is not destructive, so it does not take the delete button's red. */
 .icon-btn--install:hover:not(:disabled),
 .icon-btn--install:focus-visible:not(:disabled) {
-  border-color: var(--text);
+  border-color: var(--accent);
   color: var(--text);
 }
 
@@ -2788,7 +2788,7 @@ button.cell-flex {
 
 .help-btn:hover,
 .help-btn:focus-visible {
-  border-color: var(--text);
+  border-color: var(--accent);
   color: var(--text);
 }
 
