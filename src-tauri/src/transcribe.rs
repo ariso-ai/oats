@@ -1040,6 +1040,17 @@ async fn append_recording_core(
 ) -> Result<(FinalizeResult, JoinHandle<()>), String> {
     let dir = storage::recordings_dir(root).join(target_id);
 
+    // A previous clip is still being merged into this target in the
+    // background, holding its lock for that clip's whole transcription. Don't
+    // wait on it: that would keep the recorder pill up and block the next
+    // recording (issue #521). Reached only by an explicit `append_to`; the
+    // auto-append path already skips such a target in
+    // `storage::most_recent_appendable`. Same fallback as an unsuitable target
+    // below: a fresh recording, audio never lost.
+    if storage::append_in_flight(target_id) {
+        return fresh_recording_core(root, audio, title, created_at, duration_seconds).await;
+    }
+
     // Serialize concurrent appends to the same target recording so two
     // simultaneous finalize calls cannot both see Done status and race on
     // writing audio/segments/meta.
@@ -1089,9 +1100,12 @@ async fn append_recording_core(
     // (synchronously here) would risk stranding the target in `Transcribing`
     // forever if the clip's STT then fails.
     let result_title = meta.title.clone();
+    // Marked before this returns (and while still holding the lock), so the
+    // next recording's start-time resolve already sees the append in flight.
+    let in_flight = storage::AppendInFlight::mark(target_id);
     let handle = tokio::spawn(finish_append_recording(
         root.to_path_buf(), dir.clone(), target_id.to_string(), audio, title, created_at, duration_seconds,
-        meta, existing, time_offset, clip_path, append_guard,
+        meta, existing, time_offset, clip_path, append_guard, in_flight,
     ));
     Ok((
         FinalizeResult {
@@ -1137,6 +1151,8 @@ async fn finish_append_recording(
     time_offset: f64,
     clip_path: PathBuf,
     _guard: tokio::sync::OwnedMutexGuard<()>,
+    // Dropped together with `_guard`, on every exit path.
+    in_flight: storage::AppendInFlight,
 ) {
     let models_root = match storage::ariso_root() {
         Ok(r) => r,
@@ -1240,7 +1256,9 @@ async fn finish_append_recording(
     // The `Done` write above is the last mutation that needed this guard's
     // protection. Drop it before running notes: `process_notes` takes the
     // same per-recording lock itself, and this task still holding it would
-    // deadlock against itself.
+    // deadlock against itself. The merge is committed, so the target is an
+    // append target again: clear the in-flight mark first.
+    drop(in_flight);
     drop(_guard);
 
     // Run notes generation inline: it's best-effort and writes its outcome
@@ -1941,6 +1959,102 @@ mod tests {
 
         let meta = read_meta(&storage::recordings_dir(&root).join(&r1.id)).unwrap();
         assert_eq!(meta.status, RecordingStatus::Done);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    /// Sets up the chained-append case from #521: recording A is `Done`, clip B
+    /// has auto-appended into it and B's clip transcription is parked on the
+    /// STT gate. During that window A still reads `Done` on disk (the flip to
+    /// `Transcribing` only happens once B's STT succeeds) while B's background
+    /// task holds A's recording lock.
+    async fn park_an_append_into<'a>(root: &'a Path) -> (String, JoinHandle<()>, SttGateGuard<'a>) {
+        let stub = clip_stub(root);
+        unsafe { std::env::set_var("ARISO_STT_BIN", &stub); }
+        let (a, h1) = finalize_core(
+            root, b"aaa".to_vec(), "A".into(), "2026-06-02T10:00:00.000Z".into(), 30,
+        ).await.unwrap();
+        h1.await.unwrap();
+        let json = r#"{"language":"en","durationSeconds":3.0,"segments":[{"speaker":"model-speaker-0","text":"clip","start":0.0,"end":3.0}]}"#;
+        let gated = write_stub(root, StubBehavior::transcribe_success(json).gating_transcribe());
+        unsafe { std::env::set_var("ARISO_STT_BIN", &gated); }
+        let gate = SttGateGuard::new(root);
+        let (b, hb) = finalize_core(
+            root, b"bbb".to_vec(), "B".into(), "2026-06-02T10:01:00.000Z".into(), 15,
+        ).await.unwrap();
+        assert_eq!(b.id, a.id, "B auto-appends into A");
+        wait_for_stt_start(root).await;
+        (a.id, hb, gate)
+    }
+
+    /// Issue #521, chained appends: a third clip C landing in A's append window
+    /// while B's append into A is still transcribing must not wait on A's lock
+    /// (that would keep the recorder pill up and block the next recording
+    /// again). Start-time resolve and finalize must agree that C is a fresh
+    /// recording.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auto_append_skips_a_target_whose_append_is_still_transcribing() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = tmp.path().to_path_buf();
+        let (a_id, hb, gate) = park_an_append_into(&root).await;
+
+        let c_start = "2026-06-02T10:02:00.000Z";
+        let c_id = storage::sanitize_iso_to_id(c_start);
+        assert_eq!(
+            storage::resolve_local_recording_id(&root, c_start).unwrap(),
+            c_id,
+            "start-time resolve must not dock C to A while B's append is in flight"
+        );
+        let (c, hc) = tokio::time::timeout(
+            Duration::from_secs(5),
+            finalize_core(&root, b"ccc".to_vec(), "C".into(), c_start.into(), 15),
+        )
+        .await
+        .expect("C's finalize must not wait on B's in-flight append into A")
+        .unwrap();
+        assert_eq!(c.id, c_id, "C finalizes into the id it resolved at start");
+
+        gate.release();
+        hb.await.unwrap();
+        hc.await.unwrap();
+        unsafe { std::env::remove_var("ARISO_STT_BIN"); }
+        let rec = storage::recordings_dir(&root);
+        assert_eq!(read_meta(&rec.join(&a_id)).unwrap().status, RecordingStatus::Done);
+        assert_eq!(read_meta(&rec.join(&c_id)).unwrap().status, RecordingStatus::Done);
+        // Once B's append has committed, A is no longer marked in flight.
+        assert!(!storage::append_in_flight(&a_id));
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    /// An explicit "continue this meeting" (`append_to`) into a target whose
+    /// previous append is still transcribing takes the existing fall-back-to-
+    /// fresh path instead of blocking finalize on that append's lock.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn explicit_append_to_a_target_mid_append_falls_back_without_blocking() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = tmp.path().to_path_buf();
+        let (a_id, hb, gate) = park_an_append_into(&root).await;
+
+        let c_start = "2026-06-02T10:30:00.000Z";
+        let (c, hc) = tokio::time::timeout(
+            Duration::from_secs(5),
+            finalize_core_with_target(
+                &root, b"ccc".to_vec(), "C".into(), c_start.into(), 15, Some(a_id.clone()), false,
+            ),
+        )
+        .await
+        .expect("an explicit append must not wait on the target's in-flight append")
+        .unwrap();
+        assert_eq!(c.id, storage::sanitize_iso_to_id(c_start), "fell back to a fresh recording");
+
+        gate.release();
+        hb.await.unwrap();
+        hc.await.unwrap();
+        unsafe { std::env::remove_var("ARISO_STT_BIN"); }
+        assert_eq!(read_meta(&storage::recordings_dir(&root).join(&a_id)).unwrap().status, RecordingStatus::Done);
+        // The in-flight marker is gone once B committed: A is appendable again.
+        assert!(!storage::append_in_flight(&a_id));
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
