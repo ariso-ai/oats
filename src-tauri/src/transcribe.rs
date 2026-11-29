@@ -853,8 +853,16 @@ fn save_failed_clip(
 /// Persist a clip that was not transcribed as its own recording with `status`
 /// (`Failed` or `PendingModels`), without running STT. The audio prefers the
 /// vault and falls back to the legacy local `recording.mp3` when the vault is
-/// unavailable, so the clip is never lost. Returns the new recording's id;
-/// errors only if the recording dir itself can't be created.
+/// unavailable, so the clip is never lost. Returns the new recording's id.
+///
+/// Never overwrites an existing recording: the id derives from `created_at` to
+/// the second, so it can collide with another recording (e.g. an append target
+/// started in the same second). Only this clip's own capture-start stub
+/// (`status: Recording`, no audio yet) may be replaced. On a collision the
+/// existing `meta.json` and audio are left untouched, the clip's audio is still
+/// saved under a fresh, non-colliding name, and an error is returned. A
+/// suffixed recording id is not an option: `retry_transcription_core` requires
+/// the id to match `created_at`, so such a recording could never resume.
 fn save_untranscribed_clip(
     root: &Path,
     audio: &[u8],
@@ -870,6 +878,14 @@ fn save_untranscribed_clip(
     // notes auto-retitle still applies. Failed clips keep their prior marker.
     let title_is_default = status == RecordingStatus::PendingModels;
     let dir = storage::create_recording_dir(root, &id)?;
+    let collides = dir.join("meta.json").exists()
+        && !matches!(
+            storage::read_meta(&dir),
+            Ok(m) if m.status == RecordingStatus::Recording && m.audio_file.is_none()
+        );
+    if collides {
+        return Err(save_colliding_clip_audio(&dir, audio, title, created_at, &id));
+    }
     // Persist the audio, preferring the vault. If the vault is unavailable (or
     // the write into it fails), fall back to the legacy local `recording.mp3`
     // (`audio_file: None`) so the clip stays recoverable and — crucially — the
@@ -925,6 +941,59 @@ fn save_untranscribed_clip(
     };
     let _ = storage::write_meta(&dir, &meta);
     Ok(id)
+}
+
+/// Collision branch of [`save_untranscribed_clip`]: `dir` already holds another
+/// recording, so neither its `meta.json` nor its audio (vault attachment or
+/// legacy `recording.mp3`) may be touched. Keep the clip's audio anyway — in
+/// the vault under a unique name, else in a fresh `unsaved-clip*.mp3` file in
+/// `dir` — and return the error message describing where it went.
+fn save_colliding_clip_audio(
+    dir: &Path,
+    audio: &[u8],
+    title: &str,
+    created_at: &str,
+    id: &str,
+) -> String {
+    let saved = match crate::vault::ensure_vault() {
+        Ok(vault_root) => {
+            let name = format!(
+                "{}.mp3",
+                crate::vault::unique_basename(
+                    &vault_root,
+                    &crate::vault::note_basename(created_at, title, id),
+                )
+            );
+            crate::vault::write_audio(&name, audio)
+                .map(|()| format!("vault attachment {name}"))
+        }
+        Err(e) => Err(e),
+    };
+    let saved = saved.or_else(|e| {
+        eprintln!("save colliding clip audio: {e}; falling back to local dir");
+        let mut n = 1;
+        let path = loop {
+            let name = if n == 1 {
+                "unsaved-clip.mp3".to_string()
+            } else {
+                format!("unsaved-clip-{n}.mp3")
+            };
+            let p = dir.join(name);
+            if !p.exists() {
+                break p;
+            }
+            n += 1;
+        };
+        std::fs::write(&path, audio)
+            .map(|()| path.display().to_string())
+            .map_err(|e| format!("save clip audio (fallback): {e}"))
+    });
+    match saved {
+        Ok(at) => format!(
+            "recording {id} already exists; clip not saved as a recording (audio kept at {at})"
+        ),
+        Err(e) => format!("recording {id} already exists; clip audio could not be saved: {e}"),
+    }
 }
 
 /// Append a clip to existing recording `target_id`: transcribe just the clip,
@@ -1013,8 +1082,18 @@ async fn append_recording_core(
             // mean rewriting a meeting (and deleting a recording) the user may
             // have edited in the meantime; the old Failed-clip path split the
             // meeting the same way.
+            //
+            // Keep `append_guard` held while persisting, and also lock the
+            // clip's own id (as `fresh_recording_core` does) so nothing else
+            // can write that recording mid-save. The lock is not reentrant:
+            // take it only when the clip id differs from the target.
+            let clip_id = storage::sanitize_iso_to_id(&created_at);
+            let _clip_guard = if clip_id != target_id {
+                Some(get_recording_lock(&clip_id).lock_owned().await)
+            } else {
+                None
+            };
             if !crate::model_manager::is_ready(&ariso_root) {
-                drop(append_guard);
                 let id = save_untranscribed_clip(
                     root, &audio, &title, &created_at, duration_seconds,
                     RecordingStatus::PendingModels, None,
@@ -3023,6 +3102,51 @@ mod tests {
         assert_eq!(meta2.status, RecordingStatus::PendingModels);
         assert!(meta2.audio_file.is_none(), "vault-less clip must use legacy audio path");
         assert_eq!(std::fs::read(dir2.join("recording.mp3")).unwrap(), b"bbb");
+
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    /// An explicit append whose target id equals the clip's own id (both start
+    /// in the same second), with the model missing, must not overwrite the
+    /// target: its `meta.json` and audio stay exactly as they were, and the
+    /// clip's audio is still kept somewhere new.
+    #[tokio::test]
+    async fn append_with_missing_model_never_overwrites_same_id_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok_stub = clip_stub(tmp.path());
+        unsafe { std::env::set_var("ARISO_STT_BIN", &ok_stub); }
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let (r1, h1) = finalize_core(
+            tmp.path(), b"aaa".to_vec(), "T".into(), "2026-06-02T10:00:00.000Z".into(), 30,
+        ).await.unwrap();
+        h1.await.unwrap();
+        let dir1 = crate::storage::recordings_dir(tmp.path()).join(&r1.id);
+        let meta_before = std::fs::read(dir1.join("meta.json")).unwrap();
+        let target_audio = crate::storage::read_meta(&dir1).unwrap().audio_file.unwrap();
+
+        let fail_stub = write_stub(tmp.path(), StubBehavior::transcribe_failure("model not found"));
+        unsafe { std::env::set_var("ARISO_STT_BIN", &fail_stub); }
+        let clip_created_at = "2026-06-02T10:00:00.500Z";
+        assert_eq!(crate::storage::sanitize_iso_to_id(clip_created_at), r1.id);
+        let res = finalize_core_with_target(
+            tmp.path(), b"bbb".to_vec(), "T2".into(), clip_created_at.into(), 15,
+            Some(r1.id.clone()), false,
+        ).await;
+        unsafe { std::env::remove_var("ARISO_STT_BIN"); }
+        assert!(res.is_err(), "colliding clip must not be reported as a saved recording");
+
+        // Target untouched: same meta bytes, same audio file and contents.
+        assert_eq!(std::fs::read(dir1.join("meta.json")).unwrap(), meta_before);
+        assert_eq!(crate::vault::read_audio(&target_audio).unwrap(), b"aaa");
+
+        // The clip's audio survives under a new vault attachment.
+        let attachments = crate::vault::attachments_dir(&crate::vault::vault_root().unwrap());
+        let kept = std::fs::read_dir(&attachments).unwrap().any(|e| {
+            let p = e.unwrap().path();
+            p.file_name().and_then(|n| n.to_str()) != Some(target_audio.as_str())
+                && std::fs::read(&p).map(|b| b == b"bbb").unwrap_or(false)
+        });
+        assert!(kept, "clip audio must be kept in the vault");
 
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
