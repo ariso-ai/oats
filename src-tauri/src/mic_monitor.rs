@@ -584,7 +584,7 @@ mod windows_audio {
     fn query_external_input_pids(our_pid: i32) -> Result<HashSet<i32>, String> {
         let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
         let device = enumerator
-            .get_default_device(&Direction::Capture)
+            .get_default_device(Direction::Capture)
             .map_err(|e| e.to_string())?;
         let manager = device
             .get_iaudiosessionmanager()
@@ -633,7 +633,7 @@ mod windows_audio {
     fn query_output_active(excluded: &HashSet<u32>) -> Result<bool, String> {
         let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
         let device = enumerator
-            .get_default_device(&Direction::Render)
+            .get_default_device(Direction::Render)
             .map_err(|e| e.to_string())?;
         let manager = device
             .get_iaudiosessionmanager()
