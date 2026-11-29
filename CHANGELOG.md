@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.29.0](https://github.com/ariso-ai/oats/compare/v0.28.0...v0.29.0) (2026-11-29)
+
+
+### Features
+
+* add Open in Ariso button to meeting notes page ([54e9e2f](https://github.com/ariso-ai/oats/commit/54e9e2fab76769f6724ef300ed833e4f015750c7))
+* add Open in Ariso button to the meeting notes page ([53e29b3](https://github.com/ariso-ai/oats/commit/53e29b3ed467da4f9f1a48889f84442ce5de64c0))
+* skip the record countdown when Ari is joining or in the meeting ([691eccd](https://github.com/ariso-ai/oats/commit/691eccd659854ba01cff8477f6511c728d68c938))
+* skip the record countdown when Ari is joining or in the meeting ([6eb9401](https://github.com/ariso-ai/oats/commit/6eb9401f590b08f47746d342c33eace291f873a3))
+
+
+### Bug Fixes
+
+* add a Windows system-audio signal for auto-detection ([b8ffe35](https://github.com/ariso-ai/oats/commit/b8ffe35c6b3be4f8028f138a87208dd95a206c1c))
+* background local transcription for append recordings ([#521](https://github.com/ariso-ai/oats/issues/521)) ([7ddbba1](https://github.com/ariso-ai/oats/commit/7ddbba1d0f4521bf984187c6f043bee749fe0fb7))
+* background local transcription for fresh recordings ([#521](https://github.com/ariso-ai/oats/issues/521)) ([56320a5](https://github.com/ariso-ai/oats/commit/56320a5a9edc7756d2d17fc7124253a6525318e1))
+* background local transcription so the next recording isn't blocked ([82b0a87](https://github.com/ariso-ai/oats/commit/82b0a877442627efb022963aecd7fcad9815fceb))
+* don't block finalize on a target's in-flight background append ([#521](https://github.com/ariso-ai/oats/issues/521)) ([e96d89a](https://github.com/ariso-ai/oats/commit/e96d89a0eef5b00957ae494677e313d6eb30d677))
+* keep the Ari notice from letting a stale prompt record ([469f7ec](https://github.com/ariso-ai/oats/commit/469f7ec8700d02e63557be8b31eb4cb130a2100c))
+* only close the meeting-prompt window the closer still owns ([332b64c](https://github.com/ariso-ai/oats/commit/332b64c6c28b043854bc0cc135b365dcdbba79e8))
+* open Ariso meeting notes by short code and surface open failures ([533d3f5](https://github.com/ariso-ai/oats/commit/533d3f50c6723d29488b91c008fe1ab4fce3c932))
+* **transcribe:** auto-resume an append clip when the local model is missing ([dc4e556](https://github.com/ariso-ai/oats/commit/dc4e5560e0f3b156ffa236781a7fbfdd951b01eb))
+* **windows:** pass Direction::Render by value for wasapi 0.27 ([9abb858](https://github.com/ariso-ai/oats/commit/9abb85896d0265b246732e78833120198c57a85b))
+* **windows:** pass wasapi enums by value for 0.27 API ([39a8b33](https://github.com/ariso-ai/oats/commit/39a8b335ac59f317196373b29a5938a4a02324b7))
+
 ## [0.28.0](https://github.com/ariso-ai/oats/compare/v0.27.0...v0.28.0) (2026-11-10)
 
 
