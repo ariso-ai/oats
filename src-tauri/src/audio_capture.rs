@@ -174,7 +174,7 @@ mod imp {
         let format = WaveFormat::new(
             32,
             32,
-            &SampleType::Float,
+            SampleType::Float,
             source_rate as usize,
             channels,
             None,
