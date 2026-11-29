@@ -843,68 +843,98 @@ fn save_failed_clip(
     duration_seconds: u64,
     err: &str,
 ) {
+    if let Err(e) = save_untranscribed_clip(
+        root, audio, title, created_at, duration_seconds, RecordingStatus::Failed, Some(err),
+    ) {
+        eprintln!("save failed clip dir: {e}");
+    }
+}
+
+/// Persist a clip that was not transcribed as its own recording with `status`
+/// (`Failed` or `PendingModels`), without running STT. The audio prefers the
+/// vault and falls back to the legacy local `recording.mp3` when the vault is
+/// unavailable, so the clip is never lost. Returns the new recording's id;
+/// errors only if the recording dir itself can't be created.
+fn save_untranscribed_clip(
+    root: &Path,
+    audio: &[u8],
+    title: &str,
+    created_at: &str,
+    duration_seconds: u64,
+    status: RecordingStatus,
+    err: Option<&str>,
+) -> Result<String, String> {
     let id = storage::sanitize_iso_to_id(created_at);
-    match storage::create_recording_dir(root, &id) {
-        Ok(dir) => {
-            // Persist the audio, preferring the vault. If the vault is
-            // unavailable, fall back to the legacy local `recording.mp3`
-            // (`audio_file: None`) so the clip stays recoverable and — crucially
-            // — the `Failed` record below is still written. Bailing here would
-            // drop the whole record, defeating this function's "never lost"
-            // guarantee. Audio resolution in commands.rs reads `recording.mp3`
-            // when `audio_file` is `None`.
-            let audio_file = match crate::vault::ensure_vault() {
-                Ok(vault_root) => {
-                    let name = format!(
-                        "{}.mp3",
-                        crate::vault::unique_basename(
-                            &vault_root,
-                            &crate::vault::note_basename(created_at, title, &id),
-                        )
-                    );
-                    if let Err(e) = crate::vault::write_audio(&name, audio) {
-                        eprintln!("save failed clip audio: {e}");
-                    }
-                    Some(name)
-                }
+    // A pending clip is re-finalized in place on resume; mark its frontend
+    // timestamp title as the default (as `fresh_recording_core` does) so the
+    // notes auto-retitle still applies. Failed clips keep their prior marker.
+    let title_is_default = status == RecordingStatus::PendingModels;
+    let dir = storage::create_recording_dir(root, &id)?;
+    // Persist the audio, preferring the vault. If the vault is unavailable (or
+    // the write into it fails), fall back to the legacy local `recording.mp3`
+    // (`audio_file: None`) so the clip stays recoverable and — crucially — the
+    // record below is still written. Bailing here would drop the whole record,
+    // defeating this function's "never lost" guarantee. Audio resolution in
+    // commands.rs and `retry_transcription_core` read `recording.mp3` when
+    // `audio_file` is `None`.
+    let vault_name = match crate::vault::ensure_vault() {
+        Ok(vault_root) => {
+            let name = format!(
+                "{}.mp3",
+                crate::vault::unique_basename(
+                    &vault_root,
+                    &crate::vault::note_basename(created_at, title, &id),
+                )
+            );
+            match crate::vault::write_audio(&name, audio) {
+                Ok(()) => Some(name),
                 Err(e) => {
-                    eprintln!("save failed clip: ensure vault: {e}; falling back to local dir");
-                    if let Err(e) = std::fs::write(dir.join("recording.mp3"), audio) {
-                        eprintln!("save failed clip audio (fallback): {e}");
-                    }
+                    eprintln!("save clip audio: {e}; falling back to local dir");
                     None
                 }
-            };
-            let meta = RecordingMeta {
-                id: id.clone(),
-                title: title.to_string(),
-                created_at: created_at.to_string(),
-                duration_seconds,
-                status: RecordingStatus::Failed,
-                language: None,
-                participants: vec![],
-                model_version: None,
-                error: Some(err.to_string()),
-                notes_error: None,
-                last_clip_end_at: None,
-                audio_file,
-                notes_written: None,
-                notes_in_progress: false,
-                title_is_default: false,
-                preview: None,
-            notes_model: None,
-            };
-            let _ = storage::write_meta(&dir, &meta);
+            }
         }
-        Err(e) => eprintln!("save failed clip dir: {e}"),
+        Err(e) => {
+            eprintln!("save clip: ensure vault: {e}; falling back to local dir");
+            None
+        }
+    };
+    if vault_name.is_none() {
+        if let Err(e) = std::fs::write(dir.join("recording.mp3"), audio) {
+            eprintln!("save clip audio (fallback): {e}");
+        }
     }
+    let meta = RecordingMeta {
+        id: id.clone(),
+        title: title.to_string(),
+        created_at: created_at.to_string(),
+        duration_seconds,
+        status,
+        language: None,
+        participants: vec![],
+        model_version: None,
+        error: err.map(str::to_string),
+        notes_error: None,
+        last_clip_end_at: None,
+        audio_file: vault_name,
+        notes_written: None,
+        notes_in_progress: false,
+        title_is_default,
+        preview: None,
+        notes_model: None,
+    };
+    let _ = storage::write_meta(&dir, &meta);
+    Ok(id)
 }
 
 /// Append a clip to existing recording `target_id`: transcribe just the clip,
 /// offset it past the existing content, stitch into `segments.json`, concatenate
 /// the audio, update meta, re-render `transcript.md`, and regenerate notes. On
-/// STT failure the clip is saved as its own `Failed` recording via
-/// [`save_failed_clip`] (no re-transcribe; target untouched). If the target
+/// STT failure the target is left untouched and the clip is never
+/// re-transcribed: if the on-device STT model is missing, the clip is saved as
+/// its own `PendingModels` recording that auto-resumes once the model downloads
+/// (see [`retry_recordings_pending_stt`]); any other STT error saves it as its
+/// own `Failed` recording via [`save_failed_clip`]. If the target
 /// lacks `segments.json` (pre-feature recording), fall back to a fresh
 /// recording rather than corrupt it.
 ///
@@ -968,16 +998,36 @@ async fn append_recording_core(
         Err(e) => {
             let _ = std::fs::remove_file(&clip_path);
             // A model the user removed mid-use can't transcribe this clip and
-            // never will on its own. Route it through the fresh path instead
-            // of `save_failed_clip` so it becomes `PendingModels` and
-            // auto-resumes once `download_local_stt` finishes (mirrors
-            // `fresh_recording_core`'s STT-failure branch), rather than a
-            // `Failed` recording that needs a manual Retry. The fresh path
-            // takes its own (non-reentrant) lock on the id it derives, so
-            // release this one first.
+            // never will on its own. Save it as its own `PendingModels`
+            // recording so it auto-resumes once `download_local_stt` finishes
+            // (mirrors `fresh_recording_core`'s STT-failure branch), rather
+            // than a `Failed` recording that needs a manual Retry. Persist it
+            // directly — no second STT attempt (it would fail the same way,
+            // and a transient success would silently split the meeting) — with
+            // the same vault/local-dir fallback as `save_failed_clip`, so the
+            // audio survives an unavailable vault.
+            //
+            // The clip intentionally stays a separate recording, even with an
+            // explicit `append_to`: on resume, `retry_transcription_core`
+            // re-finalizes it in place. Merging it into the target later would
+            // mean rewriting a meeting (and deleting a recording) the user may
+            // have edited in the meantime; the old Failed-clip path split the
+            // meeting the same way.
             if !crate::model_manager::is_ready(&ariso_root) {
                 drop(append_guard);
-                return fresh_recording_core(root, audio, title, created_at, duration_seconds).await;
+                let id = save_untranscribed_clip(
+                    root, &audio, &title, &created_at, duration_seconds,
+                    RecordingStatus::PendingModels, None,
+                )?;
+                return Ok((
+                    FinalizeResult {
+                        backend: "local".to_string(),
+                        id,
+                        title,
+                        status: RecordingStatus::PendingModels,
+                    },
+                    tokio::spawn(async {}),
+                ));
             }
             // Save this clip as its own Failed recording (no re-transcribe: it
             // would deterministically fail again); leave the target intact.
@@ -2935,6 +2985,45 @@ mod tests {
                 assert_ne!(meta.status, RecordingStatus::Failed, "no Failed recording: {dir:?}");
             }
         }
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    /// A missing model plus an unavailable vault must still keep the append
+    /// clip's audio (legacy local `recording.mp3`) and its PendingModels record,
+    /// rather than leaving an empty recording dir.
+    #[tokio::test]
+    async fn append_with_missing_model_keeps_clip_when_vault_unavailable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok_stub = clip_stub(tmp.path());
+        unsafe { std::env::set_var("ARISO_STT_BIN", &ok_stub); }
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let (r1, h1) = finalize_core(
+            tmp.path(), b"aaa".to_vec(), "T".into(), "2026-06-02T10:00:00.000Z".into(), 30,
+        ).await.unwrap();
+        h1.await.unwrap();
+
+        // Block the vault: replace `Attachments/` with a file so ensure_vault's
+        // create_dir_all fails (the target's audio moves aside, untouched).
+        let attachments = crate::vault::attachments_dir(&crate::vault::vault_root().unwrap());
+        std::fs::rename(&attachments, tmp.path().join("attachments-aside")).unwrap();
+        std::fs::write(&attachments, b"x").unwrap();
+
+        let fail_stub = write_stub(tmp.path(), StubBehavior::transcribe_failure("model not found"));
+        unsafe { std::env::set_var("ARISO_STT_BIN", &fail_stub); }
+        let (r2, h2) = finalize_core(
+            tmp.path(), b"bbb".to_vec(), "T2".into(), "2026-06-02T10:01:00.000Z".into(), 15,
+        ).await.unwrap();
+        h2.await.unwrap();
+        unsafe { std::env::remove_var("ARISO_STT_BIN"); }
+
+        assert_ne!(r2.id, r1.id);
+        assert_eq!(r2.status, RecordingStatus::PendingModels);
+        let dir2 = crate::storage::recordings_dir(tmp.path()).join(&r2.id);
+        let meta2 = crate::storage::read_meta(&dir2).unwrap();
+        assert_eq!(meta2.status, RecordingStatus::PendingModels);
+        assert!(meta2.audio_file.is_none(), "vault-less clip must use legacy audio path");
+        assert_eq!(std::fs::read(dir2.join("recording.mp3")).unwrap(), b"bbb");
+
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
