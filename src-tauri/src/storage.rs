@@ -847,17 +847,65 @@ pub fn within_append_window(
     gap >= Duration::zero() && gap <= Duration::seconds(window_seconds)
 }
 
+/// Recordings that a clip append is still being merged into. A local append's
+/// clip transcription runs in a background task that holds the target's
+/// recording lock (issue #521), and the target still reads `Done` on disk until
+/// that clip's STT succeeds — so the status check in `most_recent_appendable`
+/// alone can't see it. Without this, a further clip would pick the same target
+/// and its finalize would wait on that lock for the whole clip transcription,
+/// keeping the recorder pill up and blocking the next recording again.
+///
+/// In memory only, on purpose: an append interrupted by a quit leaves nothing
+/// to wait on after restart.
+static APPENDS_IN_FLIGHT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn appends_in_flight() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>> {
+    APPENDS_IN_FLIGHT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether a clip append into recording `id` is still in flight.
+pub fn append_in_flight(id: &str) -> bool {
+    appends_in_flight().contains(id)
+}
+
+/// Marks recording `id` as having an append in flight until dropped. Held by the
+/// background append task alongside the target's recording lock, so it clears on
+/// every exit path, a panic included.
+#[must_use = "the append is only marked in flight while this guard is alive"]
+pub struct AppendInFlight(String);
+
+impl AppendInFlight {
+    pub fn mark(id: &str) -> Self {
+        appends_in_flight().insert(id.to_string());
+        Self(id.to_string())
+    }
+}
+
+impl Drop for AppendInFlight {
+    fn drop(&mut self) {
+        appends_in_flight().remove(&self.0);
+    }
+}
+
 /// The id of the recording a clip starting at `new_created_at` should append to,
 /// if any. Only the newest recording is eligible, and only when it is a
-/// different recording (not a same-id rewrite/retry), is `Done`, and ended
-/// within `APPEND_WINDOW_SECONDS` of the new start.
+/// different recording (not a same-id rewrite/retry), is `Done`, has no other
+/// append still in flight (see [`APPENDS_IN_FLIGHT`]), and ended within
+/// `APPEND_WINDOW_SECONDS` of the new start.
+///
+/// Both the start-time resolve (`resolve_local_recording_id`) and finalize go
+/// through here, so they agree on whether a clip appends.
 pub fn most_recent_appendable(root: &Path, new_created_at: &str) -> Result<Option<String>, String> {
     let recs = list_recordings(root)?; // newest-first
     let Some(newest) = recs.first() else { return Ok(None) };
     if newest.id == sanitize_iso_to_id(new_created_at) {
         return Ok(None); // same recording being rewritten (retry), not an append
     }
-    if newest.status != RecordingStatus::Done {
+    if newest.status != RecordingStatus::Done || append_in_flight(&newest.id) {
         return Ok(None);
     }
     // Use the stored last-clip end when available so chained appends with
