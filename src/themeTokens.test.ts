@@ -15,80 +15,34 @@ const MAIN_CSS: string = (readFileSync as (url: URL, enc: 'utf8') => string)(
   'utf8',
 )
 
-/** Tokens intentionally identical in both themes (no Classic override needed). */
+/** Tokens intentionally identical in both themes (no macOS override needed). */
 export const SHARED_TOKENS = [
-  '--bg-surface',
   '--accent-contrast',
   '--shadow-color',
-  '--danger',
-  // Semantic status colors keep their meaning in both themes.
-  '--danger-light',
-  '--danger-strong',
-  '--success',
-  '--warn-bg',
-  '--warn-border',
-  '--warn-text',
-  '--ok-bg',
-  '--ok-border',
-  '--ok-text',
-  '--err-bg',
-  '--err-border',
-  '--err-text',
   '--shadow-thumb',
   '--scrim',
-  '--bg-input-glass',
-  '--bg-card-glass',
-  '--text-emphasis',
   '--shadow-danger',
   '--shadow-modal',
   '--shadow-toast',
   '--shadow-card-soft',
   '--shadow-dot',
-  '--highlight-titlebar',
-  '--highlight-card',
-  '--spinner-track',
   '--on-accent-divider',
   '--on-accent-spinner-track',
   '--on-dark-soft',
   '--on-dark-hover',
-  '--danger-text',
-  '--danger-bg-soft',
-  '--danger-text-soft',
-  '--danger-border-soft',
-  '--danger-close',
-  '--danger-notice-bg',
-  '--danger-notice-border',
-  '--danger-notice-text',
-  '--rec-text',
-  '--rec-border',
-  '--rec-bg',
-  '--rec-dot',
-  '--live-dot',
-  '--tag-info-bg',
-  '--tag-info-text',
-  '--tag-ok-bg',
-  '--tag-ok-text',
-  '--danger-border-pale',
-  '--danger-border-mid',
-  '--danger-bright',
-  '--success-bright',
-  '--success-text',
-  '--success-check',
-  '--success-bg-soft',
-  '--success-bg-hover',
-  '--amber-text',
-  '--amber-bg-soft',
-  '--amber-bullet',
   '--shadow-menu',
   '--shadow-prompt',
   '--shadow-dismiss',
   '--shadow-btn-soft',
-  '--bg-track-soft',
   '--on-accent-divider-soft',
-  '--success-update',
-  '--danger-update',
   '--font-system',
-  '--text-body',
+]
+
+/** macOS-light tokens whose light value already works unchanged on dark. */
+export const MACOS_DARK_SHARED: string[] = [
+  '--on-accent-text',
+  '--on-accent-text-muted',
+  '--update-cta-text',
 ]
 
 /**
@@ -122,9 +76,24 @@ function definedTokens(body: string): string[] {
 }
 
 const rootBody = blockBody(':root(?!\\[)')
-const classicBody = blockBody(':root\\[data-theme="classic"\\]')
+const macosBody = blockBody(':root\\[data-theme="macos"\\]')
+
+/** Body of the first `{ … }` after `start` in `css`, brace-nesting aware. */
+function nestedBody(css: string, start: number): string {
+  const open = css.indexOf('{', start)
+  if (open === -1) return ''
+  let depth = 0
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === '{') depth++
+    else if (css[i] === '}' && --depth === 0) return css.slice(open + 1, i)
+  }
+  return ''
+}
+const darkMedia = nestedBody(MAIN_CSS, MAIN_CSS.indexOf('@media (prefers-color-scheme: dark)'))
+const macosDarkBody = darkMedia.match(/:root\[data-theme="macos"\]\s*\{([^}]*)\}/)?.[1] ?? ''
 const rootTokens = definedTokens(rootBody)
-const classicTokens = definedTokens(classicBody)
+const macosTokens = definedTokens(macosBody)
+const macosDarkTokens = definedTokens(macosDarkBody)
 
 const LITERAL_RE = /#[0-9a-fA-F]{3,8}(?![-\w])|(?<![-\w])rgba?\(|(?<![-\w])(?:white|black)(?![-\w])/
 
@@ -211,10 +180,10 @@ describe('theme tokens', () => {
     expect(missing).toEqual([])
   })
 
-  it('every :root token has a [data-theme="classic"] override unless in SHARED_TOKENS', () => {
+  it('every :root token has a [data-theme="macos"] override unless in SHARED_TOKENS', () => {
     expect(rootTokens.length).toBeGreaterThan(0)
     const missing = rootTokens.filter(
-      (t) => !SHARED_TOKENS.includes(t) && !classicTokens.includes(t),
+      (t) => !SHARED_TOKENS.includes(t) && !macosTokens.includes(t),
     )
     expect(missing).toEqual([])
   })
@@ -236,12 +205,17 @@ describe('theme tokens', () => {
     expect(PENDING_MIGRATION).toEqual([])
   })
 
-  it('no hard offset box-shadow in Classic', () => {
-    const classicBlock = MAIN_CSS.match(/:root\[data-theme="classic"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  it.each(['light', 'dark'])('no hard offset box-shadow in macOS (%s)', (mode) => {
+    const macosBlock = MAIN_CSS.match(/:root\[data-theme="macos"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
     const rootBlock = MAIN_CSS.match(/(?:^|\n):root\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
     const tokenValue = (name: string): string => {
       const re = new RegExp(`${name}:\\s*([^;]+);`)
-      return (classicBlock.match(re) ?? rootBlock.match(re))?.[1].trim() ?? ''
+      const layers = mode === 'dark' ? [macosDarkBody, macosBlock, rootBlock] : [macosBlock, rootBlock]
+      for (const l of layers) {
+        const v = l.match(re)
+        if (v) return v[1].trim()
+      }
+      return ''
     }
     const expand = (v: string): string =>
       v.replace(/var\((--[\w-]+)\)/g, (_, n: string) => tokenValue(n))
@@ -279,9 +253,35 @@ describe('theme tokens', () => {
     expect(offenders).toEqual([])
   })
 
-  it('no SHARED_TOKENS entry is overridden in the Classic block, and Classic only overrides :root tokens', () => {
-    expect(SHARED_TOKENS.filter((t) => classicTokens.includes(t))).toEqual([])
-    expect(classicTokens.filter((t) => !rootTokens.includes(t))).toEqual([])
+  it('no SHARED_TOKENS entry is overridden in the macOS block, and macOS only overrides :root tokens', () => {
+    expect(SHARED_TOKENS.filter((t) => macosTokens.includes(t))).toEqual([])
+    expect(macosTokens.filter((t) => !rootTokens.includes(t))).toEqual([])
+  })
+
+  it('the macOS dark block overrides only tokens the macOS light block defines', () => {
+    expect(macosDarkTokens.length).toBeGreaterThan(0)
+    expect(macosDarkTokens.filter((t) => !macosTokens.includes(t))).toEqual([])
+  })
+
+  it('every macOS-light color token is overridden in dark unless in MACOS_DARK_SHARED', () => {
+    const colorRe = /#[0-9a-fA-F]{3,8}\b|rgba?\(|-apple-system-control-accent/
+    const missing = macosTokens.filter((t) => {
+      const v = macosBody.match(new RegExp(`${t}\\s*:\\s*([^;]+);`))?.[1] ?? ''
+      return colorRe.test(v) && !macosDarkTokens.includes(t) && !MACOS_DARK_SHARED.includes(t)
+    })
+    expect(missing).toEqual([])
+  })
+
+  it('the macOS block declares color-scheme: light dark', () => {
+    expect(macosBody).toMatch(/color-scheme:\s*light dark\s*;/)
+  })
+
+  it('--accent is defined in the macOS light block', () => {
+    expect(macosBody).toMatch(/--accent:\s*#007aff/i)
+  })
+
+  it('no classic selector remains', () => {
+    expect(MAIN_CSS).not.toContain('data-theme="classic"')
   })
 
   it('every :root token is used in src/views/*.vue or src/assets/main.css (outside its own definition)', () => {
