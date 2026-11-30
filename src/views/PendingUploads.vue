@@ -504,4 +504,143 @@ onMounted(async () => {
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* macOS theme */
+/* Sidebar box: a sidebar group title over a hairline-bordered box of compact
+   rows with push buttons; Upload is the default button. */
+:root[data-theme="macos"] .pending {
+  gap: 4px;
+  padding: 0 0 6px;
+}
+
+:root[data-theme="macos"] .group-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  padding: 10px 8px 4px;
+}
+
+:root[data-theme="macos"] .pending-card {
+  border: none;
+  border-radius: 8px;
+  box-shadow: 0 0 0 0.5px var(--border-soft);
+}
+
+:root[data-theme="macos"] .pending-item {
+  gap: 6px;
+  padding: 8px;
+}
+
+:root[data-theme="macos"] .pending-item + .pending-item,
+:root[data-theme="macos"] .pending-actions {
+  border-top-width: 0.5px;
+}
+
+:root[data-theme="macos"] .pi-dot {
+  width: 10px;
+  height: 10px;
+  flex-basis: 10px;
+}
+
+:root[data-theme="macos"] .pi-title {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .pi-dur {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* Push buttons. */
+:root[data-theme="macos"] .pi-locate,
+:root[data-theme="macos"] .pi-locate:hover,
+:root[data-theme="macos"] .pi-upload,
+:root[data-theme="macos"] .pi-discard,
+:root[data-theme="macos"] .pi-upload:not(:disabled):hover,
+:root[data-theme="macos"] .pi-discard:not(:disabled):hover {
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .pi-locate,
+:root[data-theme="macos"] .pi-locate:hover {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .pi-upload,
+:root[data-theme="macos"] .pi-discard,
+:root[data-theme="macos"] .pi-upload:not(:disabled):hover,
+:root[data-theme="macos"] .pi-discard:not(:disabled):hover {
+  width: 26px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .pi-upload .ic,
+:root[data-theme="macos"] .pi-discard .ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* Armed discard keeps its destructive red. */
+:root[data-theme="macos"] .pi-discard.armed,
+:root[data-theme="macos"] .pi-discard.armed:not(:disabled):hover {
+  box-shadow: 0 0 0 0.5px var(--danger-border-soft), var(--shadow-btn);
+  color: var(--danger-text-soft);
+}
+
+:root[data-theme="macos"] .pending-actions {
+  gap: 8px;
+  min-height: 0;
+  padding: 8px;
+}
+
+:root[data-theme="macos"] .pending-btn {
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .upload,
+:root[data-theme="macos"] .upload:not(:disabled):hover {
+  background: var(--accent);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .discard,
+:root[data-theme="macos"] .discard:not(:disabled):hover {
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .spinner {
+  border-top-color: var(--accent-contrast);
+}
+
+:root[data-theme="macos"] .pending-error {
+  margin: 0 8px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .pending-recovery {
+  margin: 2px 8px 0;
+}
+
+/* Recording titles, the error and the saved-at path are content people copy. */
+:root[data-theme="macos"] .pi-title,
+:root[data-theme="macos"] .pending-error,
+:root[data-theme="macos"] .pending-recovery {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

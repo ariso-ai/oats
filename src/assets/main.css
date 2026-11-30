@@ -46,6 +46,7 @@
    (src/themeTokens.test.ts). */
 :root {
   --bg-window: #f7f6f4;
+  --bg-sidebar: transparent;
   --bg-surface: #ffffff;
   --bg-surface-alt: #fbfbfb;
   --bg-subtle: #ecebe8;
@@ -223,6 +224,7 @@
 :root[data-theme="macos"] {
   color-scheme: light dark;
   --bg-window: #ececec;
+  --bg-sidebar: #e8e8ec;
   --bg-surface: #ffffff;
   --bg-surface-alt: #ffffff;
   --bg-subtle: rgba(0, 0, 0, 0.06);
@@ -381,6 +383,7 @@
 @media (prefers-color-scheme: dark) {
   :root[data-theme="macos"] {
     --bg-window: #1e1e1e;
+    --bg-sidebar: #2c2c30;
     --bg-surface: #2a2a2c;
     --bg-surface-alt: #2a2a2c;
     --bg-subtle: rgba(255, 255, 255, 0.08);

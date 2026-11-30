@@ -696,4 +696,198 @@ function rowSub(m: MeetingListItem): string {
   padding: 14px 16px;
   margin-bottom: 12px;
 }
+
+/* macOS theme */
+/* Home pane in the opaque content column: a 22px bold date heading, compact
+   prompt, and the Up Next list as filled cards with push buttons. */
+:root[data-theme="macos"] .up-next {
+  padding: 6px 18px 18px;
+  box-sizing: border-box;
+}
+
+:root[data-theme="macos"] .greeting {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
+  text-align: left;
+  padding: 4px 0 12px;
+}
+
+:root[data-theme="macos"] .greeting--org {
+  padding-bottom: 2px;
+}
+
+:root[data-theme="macos"] .org-logo {
+  align-self: flex-start;
+  width: 40px;
+  height: 40px;
+  margin-top: 4px;
+  border-radius: 8px;
+}
+
+:root[data-theme="macos"] .greeting-time {
+  font-size: 13px;
+  text-align: left;
+  padding: 0 0 12px;
+}
+
+/* Prompt: smaller mark and bubble; the default button sits under the bubble
+   instead of overlapping it. */
+:root[data-theme="macos"] .prompt {
+  padding: 4px 0 18px;
+}
+
+:root[data-theme="macos"] .prompt-logo {
+  width: 36px;
+  height: 36px;
+  margin-top: -6px;
+  margin-right: -18px;
+}
+
+:root[data-theme="macos"] .prompt-body {
+  margin-top: 12px;
+}
+
+:root[data-theme="macos"] .prompt-bubble {
+  padding: 10px 14px 10px 30px;
+  border-radius: 6px 10px 10px 10px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .new-meeting-btn,
+:root[data-theme="macos"] .new-meeting-btn:hover {
+  height: 22px;
+  margin-top: 8px;
+  border-radius: 6px;
+  box-shadow: var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .new-meeting-label {
+  padding: 0 8px 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .new-meeting-icon {
+  padding: 0 6px;
+  border-left-width: 0.5px;
+}
+
+:root[data-theme="macos"] .new-meeting-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* "Up Next" header and the next day's heading. */
+:root[data-theme="macos"] .up-next-head {
+  padding: 0 0 8px;
+}
+
+:root[data-theme="macos"] .up-next-label {
+  font-size: 13px;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .up-next-day,
+:root[data-theme="macos"] .next-day-head {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .next-day-head {
+  padding: 0 0 6px;
+}
+
+:root[data-theme="macos"] .nav-chevron,
+:root[data-theme="macos"] .nav-chevron:hover:not(:disabled) {
+  background: transparent;
+  color: var(--icon-chevron);
+}
+
+:root[data-theme="macos"] .nav-chevron:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+/* Cards: filled, borderless, 10px radius. */
+:root[data-theme="macos"] .card,
+:root[data-theme="macos"] .up-next-empty {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+
+:root[data-theme="macos"] .card--compact {
+  padding: 4px 0;
+}
+
+:root[data-theme="macos"] .card-head {
+  gap: 10px;
+  padding: 12px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .head-time {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .head-title,
+:root[data-theme="macos"] .head-title:hover {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+
+:root[data-theme="macos"] .avatar {
+  border-color: var(--bg-surface);
+}
+
+/* Start Meeting Early: a push button. */
+:root[data-theme="macos"] .action-btn,
+:root[data-theme="macos"] .action-btn:hover {
+  height: 22px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  transform: none;
+}
+
+:root[data-theme="macos"] .meeting-row,
+:root[data-theme="macos"] .meeting-row:hover {
+  padding: 6px 12px;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .row-title {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .row-sub,
+:root[data-theme="macos"] .meeting-row--more {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .up-next-empty {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .up-next-empty--notice {
+  padding: 10px 12px;
+}
+
+/* Meeting names are content people copy. */
+:root[data-theme="macos"] .head-title,
+:root[data-theme="macos"] .row-title {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

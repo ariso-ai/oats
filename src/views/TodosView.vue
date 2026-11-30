@@ -405,4 +405,124 @@ onBeforeUnmount(() => {
   font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .todos-toast-undo:hover { background: var(--on-dark-hover); }
+
+/* macOS theme */
+/* Todos pane: flat in the opaque content column (no floating card), 22px
+   bold heading, compact 13px rows. */
+:root[data-theme="macos"] .card {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .card-state {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .card-head {
+  padding: 4px 18px 10px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .head-title {
+  letter-spacing: -0.2px;
+}
+
+:root[data-theme="macos"] .head-clear,
+:root[data-theme="macos"] .head-clear:hover {
+  background: none;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .head-clear:active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .head-count {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .todos-body {
+  padding: 0 18px 72px;
+}
+
+:root[data-theme="macos"] .todos-empty {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .todos-sec {
+  margin-top: 14px;
+}
+
+:root[data-theme="macos"] .todos-sec-h {
+  letter-spacing: normal;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .count {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .todo-row {
+  gap: 8px;
+  padding: 5px 8px;
+  margin: 0 -8px;
+  border-radius: 6px;
+}
+
+/* No hover fill; the keyboard focus fill stays. */
+:root[data-theme="macos"] .todo-row:hover:not(:focus-visible) {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .todo-check {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
+:root[data-theme="macos"] .todo-text {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+:root[data-theme="macos"] .todo-sub,
+:root[data-theme="macos"] .todo-prov {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .todo-act,
+:root[data-theme="macos"] .todo-act:hover {
+  background: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .todos-disclosure,
+:root[data-theme="macos"] .todos-disclosure:hover {
+  color: var(--text-muted);
+}
+
+:root[data-theme="macos"] .todos-toast {
+  border-radius: 10px;
+}
+
+:root[data-theme="macos"] .todos-toast-undo,
+:root[data-theme="macos"] .todos-toast-undo:hover {
+  border-radius: 6px;
+  background: var(--on-dark-soft);
+}
+
+:root[data-theme="macos"] .todos-toast-undo:active {
+  background: var(--on-dark-hover);
+}
+
+/* Todo text and its meeting are content people copy. */
+:root[data-theme="macos"] .todo-text,
+:root[data-theme="macos"] .todo-sub,
+:root[data-theme="macos"] .head-filter {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

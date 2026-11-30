@@ -2360,4 +2360,285 @@ onUnmounted(() => {
   min-height: 0;
   display: flex;
 }
+
+/* macOS theme */
+/* Native sidebar app: a full-height sidebar column (translucent under the
+   window's vibrancy material, --bg-sidebar otherwise) beside an opaque content
+   column; the transparent titlebar is a 44px toolbar band over both. */
+:root[data-theme="macos"][data-material="sidebar"] .library,
+:root[data-theme="macos"][data-material="sidebar"] .sidebar {
+  background: transparent;
+}
+
+/* Toolbar band. Controls stay on the native traffic lights' line, which the
+   Overlay title bar keeps at the top of the band. */
+:root[data-theme="macos"] .titlebar:not(.titlebar--windows) {
+  height: 44px;
+  align-items: flex-start;
+  padding-top: 4px;
+}
+
+:root[data-theme="macos"] .panel-toggle,
+:root[data-theme="macos"] .panel-toggle:hover,
+:root[data-theme="macos"] .panel-toggle[aria-pressed='true'] {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .panel-toggle:active {
+  background: var(--bg-active);
+}
+
+/* Backend pill: a push button. */
+:root[data-theme="macos"] .account-pill,
+:root[data-theme="macos"] .account-pill:hover {
+  height: 22px;
+  padding: 0 7px 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  transform: none;
+}
+
+:root[data-theme="macos"] .account-pill-label {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Backend menu: the native menu used in Settings. */
+:root[data-theme="macos"] .backend-menu {
+  padding: 5px;
+  border: 0.5px solid var(--border-alt);
+  border-radius: 6px;
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-menu);
+}
+
+:root[data-theme="macos"] .backend-menu-item {
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .backend-menu-item:hover:not(:disabled, :focus-visible, .backend-menu-item--active) {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .backend-menu-hint {
+  margin: 4px 8px;
+}
+
+:root[data-theme="macos"] .backend-menu-sep {
+  height: 0.5px;
+  margin: 5px 8px;
+}
+
+:root[data-theme="macos"] .sign-in-popover {
+  border-width: 0.5px;
+  border-radius: 10px;
+}
+
+/* Start recording: the window's default button. */
+:root[data-theme="macos"] .add-btn,
+:root[data-theme="macos"] .add-btn:hover {
+  height: 22px;
+  padding: 0 10px 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  box-shadow: var(--shadow-btn);
+  color: var(--accent-contrast);
+  transform: none;
+}
+
+:root[data-theme="macos"] .add-btn-label {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .start-spinner {
+  border-color: var(--on-accent-spinner-track);
+  border-top-color: var(--accent-contrast);
+}
+
+/* The off-screen recording indicator keeps its red tint. */
+:root[data-theme="macos"] .add-btn--recording,
+:root[data-theme="macos"] .add-btn--recording:hover {
+  background: var(--rec-bg);
+  box-shadow: 0 0 0 0.5px var(--rec-border);
+  color: var(--rec-text);
+}
+
+:root[data-theme="macos"] .recording-start-error {
+  top: 50px;
+  border-width: 0.5px;
+}
+
+/* Sidebar column. */
+:root[data-theme="macos"] .sidebar {
+  width: 250px;
+  padding: 44px 10px 10px;
+  background: var(--bg-sidebar);
+  border-right: 0.5px solid var(--border);
+}
+
+:root[data-theme="macos"] .search-trigger,
+:root[data-theme="macos"] .search-trigger:hover {
+  min-height: 24px;
+  height: 24px;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .search-trigger-icon {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .search-trigger kbd {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+:root[data-theme="macos"] .hint {
+  font-size: 13px;
+  padding: 0 8px;
+}
+
+/* Plain list: no fade mask, compact rows. */
+:root[data-theme="macos"] .meeting-list {
+  gap: 1px;
+  padding: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+:root[data-theme="macos"] .group-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  padding: 10px 8px 4px;
+}
+
+:root[data-theme="macos"] .meeting-item,
+:root[data-theme="macos"] .meeting-item:hover {
+  gap: 1px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .mi-title {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .mi-sub,
+:root[data-theme="macos"] .todo-count {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .mi-rel {
+  letter-spacing: normal;
+}
+
+:root[data-theme="macos"] .mi-rec-dot {
+  top: 6px;
+  right: 6px;
+}
+
+/* Selected row: accent fill, on-accent text. */
+:root[data-theme="macos"] .meeting-item.selected,
+:root[data-theme="macos"] .meeting-item.selected:hover {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+:root[data-theme="macos"] .meeting-item.selected .mi-title {
+  color: var(--on-accent-text);
+}
+
+:root[data-theme="macos"] .meeting-item.selected .mi-sub,
+:root[data-theme="macos"] .meeting-item.selected .mi-rel,
+:root[data-theme="macos"] .meeting-item.selected .mi-title--canceled,
+:root[data-theme="macos"] .meeting-item.selected .todo-count {
+  color: var(--on-accent-text-muted);
+}
+
+:root[data-theme="macos"] .meeting-item.selected .mi-spinner {
+  border-color: var(--on-accent-spinner-track);
+  border-bottom-color: var(--on-accent-text);
+}
+
+/* Today / Meetings / Todos: a segmented control. */
+:root[data-theme="macos"] .bottom-nav {
+  padding-top: 10px;
+}
+
+:root[data-theme="macos"] .nav-pill {
+  gap: 0;
+  padding: 1px;
+  border: none;
+  border-radius: 6px;
+  background: var(--toggle-off);
+  box-shadow: none;
+}
+
+:root[data-theme="macos"] .nav-tab,
+:root[data-theme="macos"] .nav-tab:hover,
+:root[data-theme="macos"] .nav-tab--active,
+:root[data-theme="macos"] .nav-tab--active:hover,
+:root[data-theme="macos"] .nav-tab:disabled:hover {
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .nav-tab--active {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .nav-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .nav-ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* Content column: opaque (grouped color in light, window color in dark), flush under
+   the toolbar band. */
+:root[data-theme="macos"] .detail-wrap {
+  padding: 44px 0 0;
+  background: var(--bg-surface);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="macos"] .detail-wrap {
+    background: var(--bg-window);
+  }
+}
+
+/* Meeting titles are content people copy. */
+:root[data-theme="macos"] .mi-title {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

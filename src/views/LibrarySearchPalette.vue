@@ -502,4 +502,123 @@ mark {
 .palette-fade-leave-to {
   opacity: 0;
 }
+
+/* macOS theme */
+/* Spotlight-style panel: no blurred scrim, 10px popover with a system shadow,
+   13px rows whose keyboard/mouse selection is the accent fill. */
+:root[data-theme="macos"] .palette-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+:root[data-theme="macos"] .palette-panel {
+  width: min(560px, calc(100vw - 48px));
+  border: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+}
+
+:root[data-theme="macos"] .palette-input-row {
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .input-icon {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-theme="macos"] .palette-input {
+  font-size: 15px;
+}
+
+:root[data-theme="macos"] .esc-chip,
+:root[data-theme="macos"] .esc-chip:hover {
+  padding: 1px 5px;
+  border: none;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .palette-content {
+  padding: 5px;
+}
+
+:root[data-theme="macos"] .command-row,
+:root[data-theme="macos"] .result-row,
+:root[data-theme="macos"] .command-row:hover,
+:root[data-theme="macos"] .result-row:hover {
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .command-row {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .result-row {
+  min-height: 0;
+  padding: 6px 10px;
+}
+
+:root[data-theme="macos"] .command-row.active,
+:root[data-theme="macos"] .result-row.active,
+:root[data-theme="macos"] .command-row.active:hover,
+:root[data-theme="macos"] .result-row.active:hover {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent-text);
+}
+
+:root[data-theme="macos"] .row-icon {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-theme="macos"] .empty-row {
+  padding: 8px 10px 10px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .result-copy {
+  gap: 1px;
+}
+
+:root[data-theme="macos"] .result-title {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .result-meta,
+:root[data-theme="macos"] .result-snippet {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .active .row-icon,
+:root[data-theme="macos"] .active .result-title {
+  color: var(--on-accent-text);
+}
+
+:root[data-theme="macos"] .active .result-meta,
+:root[data-theme="macos"] .active .result-snippet {
+  color: var(--on-accent-text-muted);
+}
+
+:root[data-theme="macos"] .active mark {
+  background: var(--on-accent-divider);
+}
+
+/* Snippets are content people copy. */
+:root[data-theme="macos"] .result-snippet {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

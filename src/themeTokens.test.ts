@@ -317,13 +317,20 @@ describe('theme tokens', () => {
 // ---------------------------------------------------------------------------
 
 /** Views that carry a `/* macOS theme *\/` section. Sorted; each view task adds its files. */
-export const MACOS_STYLED_VIEWS: string[] = ['SettingsView.vue']
+export const MACOS_STYLED_VIEWS: string[] = [
+  'LibrarySearchPalette.vue',
+  'LibraryView.vue',
+  'PendingUploads.vue',
+  'SettingsView.vue',
+  'TodosView.vue',
+  'UpNextCard.vue',
+]
 /** Views intentionally left without macOS rules. */
 export const MACOS_EXEMPT_VIEWS = ['BootstrapView.vue', 'RecorderStrip.vue']
 /** Git ref of the last commit before any macOS CSS existed. */
 export const MACOS_BASELINE = '6ecd6c4'
 /** Token names whose single `--name: value;` line may be added to the current `:root` block. */
-export const ROOT_ADDITIONS: string[] = []
+export const ROOT_ADDITIONS: string[] = ['--bg-sidebar']
 const MARKER = '/* macOS theme */'
 const MACOS_PREFIX = ':root[data-theme="macos"]'
 
@@ -595,5 +602,47 @@ describe('sidebar material transparency', () => {
     expect(transparentHtmlBody.length).toBe(1)
     const sels = transparentHtmlBody[0][1].split(',').map((s) => s.trim())
     expect(sels).toEqual([SCOPE, `${SCOPE} body`])
+  })
+
+  /** Rules of LibraryView's macOS section: selector list + body. */
+  const libraryRules = (): { selectors: string[]; body: string }[] => {
+    const { section } = splitAtMarker(styleText(sourceOf('LibraryView.vue')))
+    const text = (section ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
+    return [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: splitTopLevel(m[1].replace(/\s+/g, ' ')),
+      body: m[2],
+    }))
+  }
+  const MATERIAL = ':root[data-theme="macos"][data-material="sidebar"]'
+  const TRANSPARENT = /background(-color)?\s*:\s*transparent/
+
+  it('LibraryView lets the material show through the sidebar, which otherwise paints --bg-sidebar', () => {
+    const rules = libraryRules()
+    expect(
+      rules.some((r) => r.selectors.includes(`${MATERIAL} .sidebar`) && TRANSPARENT.test(r.body)),
+    ).toBe(true)
+    expect(
+      rules.some(
+        (r) =>
+          r.selectors.includes(':root[data-theme="macos"] .sidebar') &&
+          /background(-color)?\s*:\s*var\(--bg-sidebar\)/.test(r.body),
+      ),
+    ).toBe(true)
+  })
+
+  it('LibraryView makes .library transparent only under the sidebar-material selector', () => {
+    const transparentLibrary = libraryRules()
+      .filter((r) => TRANSPARENT.test(r.body))
+      .flatMap((r) => r.selectors)
+      .filter((s) => /\.library(?![-\w])/.test(s))
+    expect(transparentLibrary).toEqual([`${MATERIAL} .library`])
+  })
+
+  it('LibraryView paints the content column opaque under macOS', () => {
+    const rules = libraryRules()
+    const detail = rules.filter((r) =>
+      r.selectors.includes(':root[data-theme="macos"] .detail-wrap'),
+    )
+    expect(detail.some((r) => /background(-color)?\s*:\s*var\(--bg-/.test(r.body))).toBe(true)
   })
 })
