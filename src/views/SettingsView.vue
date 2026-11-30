@@ -3493,6 +3493,10 @@ button.cell-flex {
   font-size: 11px;
 }
 
+:root[data-theme="macos"] .status-ok {
+  color: var(--ok-text);
+}
+
 :root[data-theme="macos"] .card > .error {
   margin-top: 0;
   padding-bottom: 8px;

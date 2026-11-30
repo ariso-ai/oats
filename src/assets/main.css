@@ -254,13 +254,15 @@
   --success: #34c759;
   --warn-bg: rgba(255, 149, 0, 0.14);
   --warn-border: rgba(255, 149, 0, 0.3);
-  --warn-text: #ff9500;
+  /* Status text is 11px plain text under macOS; the vivid system colors are
+     about 2:1 on white, so light mode uses the increased-contrast variants. */
+  --warn-text: #c93400;
   --ok-bg: rgba(52, 199, 89, 0.14);
   --ok-border: rgba(52, 199, 89, 0.3);
-  --ok-text: #34c759;
+  --ok-text: #248a3d;
   --err-bg: rgba(255, 59, 48, 0.12);
   --err-border: rgba(255, 59, 48, 0.3);
-  --err-text: #ff3b30;
+  --err-text: #d70015;
   --shadow-tooltip: 0 2px 8px rgba(0, 0, 0, 0.18);
   --shadow-cta: 0 0.5px 1px rgba(0, 0, 0, 0.12);
   --shadow-cta-hover: 0 0.5px 1px rgba(0, 0, 0, 0.12);
