@@ -1,3 +1,4 @@
+import { compileStyle } from '@vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
 
 // Raw view sources via Vite.
@@ -324,7 +325,7 @@ export const MACOS_BASELINE = '6ecd6c4'
 /** Token names whose single `--name: value;` line may be added to the current `:root` block. */
 export const ROOT_ADDITIONS: string[] = []
 const MARKER = '/* macOS theme */'
-const MACOS_PREFIX = ':global(:root[data-theme="macos"])'
+const MACOS_PREFIX = ':root[data-theme="macos"]'
 
 const REPO_ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname)
 const gitShow = (path: string): string | null => {
@@ -338,8 +339,18 @@ const gitShow = (path: string): string | null => {
     return null
   }
 }
+function gitRunnable(): boolean {
+  try {
+    ;(execFileSync as (c: string, a: string[], o: object) => string)('git', ['--version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
 const gitAvailable = gitShow('src/assets/main.css') !== null
-if (!gitAvailable) console.warn('themeTokens: git baseline unavailable; identity guards skipped')
+if (!gitAvailable) console.warn(
+    `themeTokens: identity guards skipped (${gitRunnable() ? `baseline ref ${MACOS_BASELINE} missing` : 'git not runnable'})`,
+  )
 
 /** Concatenated <style> block bodies of a .vue source. */
 const styleText = (source: string): string =>
@@ -411,13 +422,30 @@ export function sectionProblems(style: string): string[] {
   return problems
 }
 
+/** Compiled (scoped) selectors that mention the macOS theme but lack the scope attribute. */
+export function unscopedAfterCompile(style: string): string[] {
+  const out = compileStyle({ source: style, filename: 'x.vue', id: 'data-v-test', scoped: true })
+  return parseSection(out.code).selectors.filter(
+    (s) => s.includes('data-theme="macos"') && !s.includes('[data-v-test]'),
+  )
+}
+
+describe('scoped compilation of macOS rules', () => {
+  it('plain form keeps the scope attribute; :global() form loses the element part', () => {
+    expect(unscopedAfterCompile('/* macOS theme */\n:root[data-theme="macos"] .a { color: red; }')).toEqual([])
+    expect(
+      unscopedAfterCompile('/* macOS theme */\n:global(:root[data-theme="macos"]) .a { color: red; }'),
+    ).not.toEqual([])
+  })
+})
+
 describe('macOS section parser', () => {
   const good = `.a { color: red; }
 /* macOS theme */
-:global(:root[data-theme="macos"]) .a,
-:global(:root[data-theme="macos"]) .b:not(.c, .d) { color: blue; }
+:root[data-theme="macos"] .a,
+:root[data-theme="macos"] .b:not(.c, .d) { color: blue; }
 @media (prefers-color-scheme: dark) {
-  :global(:root[data-theme="macos"]) .a { color: green; }
+  :root[data-theme="macos"] .a { color: green; }
 }
 @keyframes macos-spin { from { opacity: 0; } to { opacity: 1; } }`
   it('accepts a valid section', () => {
@@ -427,7 +455,7 @@ describe('macOS section parser', () => {
   it('rejects an unscoped selector, bad keyframes, and a missing marker', () => {
     expect(sectionProblems(`/* macOS theme */\n.a { x: y; }`)).toEqual(['unscoped selector: .a'])
     expect(
-      sectionProblems(`/* macOS theme */\n:global(:root[data-theme="macos"]) .a, .b { x: y; }`),
+      sectionProblems(`/* macOS theme */\n:root[data-theme="macos"] .a, .b { x: y; }`),
     ).toEqual(['unscoped selector: .b'])
     expect(sectionProblems(`/* macOS theme */\n@keyframes spin { from { x: y; } }`)).toEqual([
       'keyframes not macos- prefixed: spin',
@@ -451,18 +479,21 @@ const rulesFor = (sel: string): string[] => {
 const macosRules = (sel: string) => rulesFor(`:root[data-theme="macos"] ${sel}`.trim())
 
 describe('macOS overrides', () => {
-  it('main.css applies cursor: default under macOS and restores text cursors for text entry', () => {
-    expect(macosRules('*').join('\n')).toMatch(/cursor:\s*default\b/)
-    const text = macosRules('input').join('\n')
-    expect(text).toMatch(/cursor:\s*text\b/)
-    for (const s of ['textarea', '[contenteditable]'])
-      expect(macosRules(s).join('\n')).toMatch(/cursor:\s*text\b/)
+  const TEXT_ENTRY = [
+    'input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=color], [type=file])',
+    'textarea',
+    '[contenteditable]:not([contenteditable="false"])',
+    '[contenteditable]:not([contenteditable="false"]) *',
+  ]
+
+  it('main.css applies cursor: default !important under macOS and restores text cursors for text entry', () => {
+    expect(macosRules('*').join('\n')).toMatch(/cursor:\s*default\s*!important/)
+    for (const s of TEXT_ENTRY) expect(macosRules(s).join('\n')).toMatch(/cursor:\s*text\s*!important/)
   })
 
-  it('main.css sets user-select: none on body under macOS and restores text on inputs/textarea/contenteditable', () => {
+  it('main.css sets user-select: none on body under macOS and restores text on text entry', () => {
     expect(macosRules('body').join('\n')).toMatch(/user-select:\s*none\b/)
-    for (const s of ['input', 'textarea', '[contenteditable]'])
-      expect(macosRules(s).join('\n')).toMatch(/user-select:\s*text\b/)
+    for (const s of TEXT_ENTRY) expect(macosRules(s).join('\n')).toMatch(/user-select:\s*text\b/)
   })
 
   it('main.css sets 13px base and the SF font on body under macOS', () => {
@@ -471,11 +502,16 @@ describe('macOS overrides', () => {
     expect(body).toMatch(/font-family:[^;]*-apple-system/)
   })
 
-  it('main.css has overlay scrollbars under macOS, visible on hover only', () => {
-    expect(macosRules('::-webkit-scrollbar').join('\n')).toMatch(/width:\s*\d+px/)
-    expect(macosRules('::-webkit-scrollbar-track').join('\n')).toMatch(/background:\s*transparent/)
-    expect(macosRules('::-webkit-scrollbar-thumb').join('\n')).toMatch(/background:\s*transparent/)
-    expect(macosRules('*:hover::-webkit-scrollbar-thumb').join('\n')).toMatch(/rgba\(0,\s*0,\s*0,\s*0?\.25\)/)
+  it('the macOS section declares no custom ::-webkit-scrollbar width (native overlay scrollbars)', () => {
+    const tail = MAIN_CSS.slice(MAIN_CSS.indexOf('/* macOS theme: behavior'))
+    expect(tail).not.toMatch(/::-webkit-scrollbar[^{]*\{[^}]*width/)
+  })
+
+  it('every main.css rule from the first macOS block onward is scoped to the macOS theme', () => {
+    const tail = MAIN_CSS.slice(MAIN_CSS.indexOf(':root[data-theme="macos"]'))
+    const { selectors } = parseSection(tail)
+    expect(selectors.length).toBeGreaterThan(0)
+    expect(selectors.filter((s) => !s.startsWith(MACOS_PREFIX))).toEqual([])
   })
 
   it('no view forces cursor: pointer with !important', () => {
@@ -497,6 +533,10 @@ describe('macOS overrides', () => {
       sectionProblems(styleText(sourceOf(f))).map((p) => `${f}: ${p}`),
     )
     expect(problems).toEqual([])
+    const unscoped = MACOS_STYLED_VIEWS.flatMap((f) =>
+      unscopedAfterCompile(styleText(sourceOf(f))).map((s) => `${f}: ${s}`),
+    )
+    expect(unscoped).toEqual([])
     // Unlisted, non-exempt views must not carry macOS selectors at all.
     const stray = viewFiles.filter(
       (f) => !MACOS_STYLED_VIEWS.includes(f) && styleText(sourceOf(f)).includes('data-theme="macos"'),
@@ -531,7 +571,7 @@ describe('macOS overrides', () => {
       const base = gitShow(`src/views/${f}`)
       if (base === null) continue
       const { before } = splitAtMarker(styleText(sourceOf(f)))
-      if (before !== styleText(base)) changed.push(f)
+      if (before.trimEnd() !== styleText(base).trimEnd()) changed.push(f)
     }
     expect(changed).toEqual([])
   })

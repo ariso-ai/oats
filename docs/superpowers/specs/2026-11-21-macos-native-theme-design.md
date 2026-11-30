@@ -81,7 +81,7 @@ approved a mockup of Settings and Meetings in light and dark mode
   window API), tokens in `src/assets/main.css` (`:root` / `:root[data-theme="classic"]`),
   guards in `src/themeTokens.test.ts`, Default-identity script.
 - Views use scoped styles; structural overrides can target the theme with
-  `:global(:root[data-theme="macos"]) .x { … }` inside each view's own `<style scoped>`.
+  `:root[data-theme="macos"] .x { … }` inside each view's own `<style scoped>`.
 - `tauri` already has `macos-private-api`; `macOSPrivateApi: true` in tauri.conf. Window
   effects (`tauri::window::Effect::Sidebar`) need a transparent window
   (`.transparent(true)`), which is a creation-time property. Library is created on demand
@@ -94,7 +94,7 @@ approved a mockup of Settings and Meetings in light and dark mode
   the existing tokens (re-valued for macOS, with a dark variant). Structural differences
   (font sizes, paddings, heights, radii, cursor, hover, user-select, uppercase) live in a
   clearly marked `/* macOS theme */` section at the bottom of each view's scoped style using
-  `:global(:root[data-theme="macos"])`. Colocated with the component, so changes to a view
+  `:root[data-theme="macos"]`. Colocated with the component, so changes to a view
   are made next to its macOS variant; Default untouched by construction.
 2. Size/spacing tokens for every dimension in every view. Keeps one rule per element, but a
   second ~1000-edit migration and a token set nobody can reason about. Rejected.
