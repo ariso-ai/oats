@@ -326,4 +326,71 @@ body,
   box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
+
+/* macOS theme */
+/* Alert-style card: the painted contents only; the transparent window is untouched. */
+:root[data-theme="macos"] .prompt {
+  border: 0.5px solid var(--border-strong);
+  border-radius: 12px;
+}
+
+:root[data-theme="macos"] .title {
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .subtitle {
+  font-size: 11px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Corner dismiss: same circle, no hover change. */
+:root[data-theme="macos"] .dismiss:hover {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+/* Default button: accent push button, split into main + chevron. */
+:root[data-theme="macos"] .primary-btn {
+  height: 22px;
+  box-sizing: border-box;
+  font-weight: 400;
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .split-main {
+  padding: 0 10px 0 12px;
+  border-radius: 6px 0 0 6px;
+}
+
+:root[data-theme="macos"] .split-chevron {
+  padding: 0 8px 0 6px;
+  border-radius: 0 6px 6px 0;
+}
+
+:root[data-theme="macos"] .primary-btn:focus-visible,
+:root[data-theme="macos"] .secondary-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Revealed action: secondary push button under the split. */
+:root[data-theme="macos"] .secondary-btn,
+:root[data-theme="macos"] .secondary-btn:hover {
+  height: 22px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  font-weight: 400;
+  transform: none;
+}
+
+:root[data-theme="macos"] .secondary-btn:active {
+  background: var(--bg-active);
+}
 </style>

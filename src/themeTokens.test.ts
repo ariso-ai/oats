@@ -327,18 +327,30 @@ export const MACOS_STYLED_VIEWS: string[] = [
   'MeetingCanceledTag.vue',
   'MeetingDetailView.vue',
   'MeetingNotesEditor.vue',
+  'MeetingPickerRow.vue',
+  'MeetingPickerView.vue',
+  'MeetingPromptView.vue',
+  'OnboardingView.vue',
   'PendingUploads.vue',
   'RecordingAudioPlayer.vue',
   'RecordingDeleteConfirmDialog.vue',
   'RecordingStartChoiceDialog.vue',
   'SettingsView.vue',
   'ShareMeetingPopover.vue',
+  'SignInButtons.vue',
+  'SilencePromptView.vue',
   'SpeakerAssignPopover.vue',
   'TodosView.vue',
   'UpNextCard.vue',
+  'UpdateView.vue',
 ]
 /** Views intentionally left without macOS rules. */
-export const MACOS_EXEMPT_VIEWS = ['BootstrapView.vue', 'RecorderStrip.vue']
+export const MACOS_EXEMPT_VIEWS = [
+  'BootstrapView.vue',
+  'RecorderStrip.vue',
+  // Only an unscoped <style> with waveform/recorder-pill visuals; no card chrome to theme.
+  'WaveformView.vue',
+]
 /** Git ref of the last commit before any macOS CSS existed. */
 export const MACOS_BASELINE = '6ecd6c4'
 /** Token names whose single `--name: value;` line may be added to the current `:root` block. */
@@ -563,10 +575,12 @@ describe('macOS overrides', () => {
     expect(stray).toEqual([])
   })
 
-  it.todo('every view with :hover or cursor: pointer is macOS-styled or exempt')
-  it('MACOS_STYLED_VIEWS only contains views with :hover or cursor: pointer (subset check)', () => {
-    const interactive = (f: string) => /:hover|cursor\s*:\s*pointer/.test(styleText(sourceOf(f)))
-    expect(MACOS_STYLED_VIEWS.filter((f) => !interactive(f) && !styleText(sourceOf(f)).includes(MARKER))).toEqual([])
+  it('every view is macOS-styled or exempt, never both', () => {
+    const unclassified = viewFiles.filter(
+      (f) => !MACOS_STYLED_VIEWS.includes(f) && !MACOS_EXEMPT_VIEWS.includes(f),
+    )
+    expect(unclassified).toEqual([])
+    expect(MACOS_STYLED_VIEWS.filter((f) => MACOS_EXEMPT_VIEWS.includes(f))).toEqual([])
   })
 
   const normLines = (css: string, drop: string[] = []): string[] =>

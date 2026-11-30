@@ -602,4 +602,120 @@ function isBrowserPreviewError(error: unknown): boolean {
 .done-btn {
   margin-left: auto;
 }
+
+/* macOS theme */
+/* Software-Update panel: system type scale, hairline rules, push buttons with
+   the accent default button. */
+:root[data-theme="macos"] .title {
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+:root[data-theme="macos"] .subtitle,
+:root[data-theme="macos"] .notes-empty,
+:root[data-theme="macos"] .current-section p,
+:root[data-theme="macos"] .benefit-section p {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .current-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .update-content,
+:root[data-theme="macos"] .benefit-section,
+:root[data-theme="macos"] .progress-row,
+:root[data-theme="macos"] .actions {
+  border-top-width: 0.5px;
+  border-top-color: var(--border-alt);
+}
+
+:root[data-theme="macos"] .release-notes {
+  font-size: 13px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .release-notes :deep(h1),
+:root[data-theme="macos"] .release-notes :deep(h2),
+:root[data-theme="macos"] .release-notes :deep(h3),
+:root[data-theme="macos"] .release-notes :deep(h4),
+:root[data-theme="macos"] .release-notes :deep(h5),
+:root[data-theme="macos"] .release-notes :deep(h6) {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+:root[data-theme="macos"] .notes-empty {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .error-line {
+  font-size: 11px;
+  font-weight: 400;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .progress-row {
+  min-height: 52px;
+  padding: 12px 20px;
+}
+
+:root[data-theme="macos"] .progress-copy {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .progress-track {
+  height: 4px;
+}
+
+:root[data-theme="macos"] .actions {
+  min-height: 52px;
+  padding: 0 20px;
+}
+
+:root[data-theme="macos"] .left-actions {
+  gap: 12px;
+}
+
+:root[data-theme="macos"] .link-action {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .link-action:hover {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .link-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+:root[data-theme="macos"] .install-btn,
+:root[data-theme="macos"] .done-btn,
+:root[data-theme="macos"] .install-btn:hover {
+  min-width: 0;
+  height: 22px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-btn);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .install-btn:focus-visible,
+:root[data-theme="macos"] .done-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
 </style>

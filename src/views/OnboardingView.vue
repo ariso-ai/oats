@@ -265,4 +265,87 @@ async function handleCancelSignIn() {
   cursor: not-allowed;
   text-decoration: none;
 }
+
+/* macOS theme */
+/* Welcome panel: system type scale, push-button sign-in. */
+:root[data-theme="macos"] .google-btn,
+:root[data-theme="macos"] .microsoft-btn {
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  transition: none;
+}
+
+:root[data-theme="macos"] .google-btn:hover:not(:disabled),
+:root[data-theme="macos"] .microsoft-btn:hover:not(:disabled) {
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .google-btn:active:not(:disabled),
+:root[data-theme="macos"] .microsoft-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .google-btn:focus-visible,
+:root[data-theme="macos"] .microsoft-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .google-icon,
+:root[data-theme="macos"] .microsoft-icon {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-theme="macos"] .onboarding {
+  font-family: var(--font-ui);
+}
+
+:root[data-theme="macos"] .logo {
+  width: 56px;
+  height: 56px;
+}
+
+:root[data-theme="macos"] .heading {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .subheading {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .error {
+  font-size: 11px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .skip-btn {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .skip-btn:hover {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+:root[data-theme="macos"] .skip-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
 </style>

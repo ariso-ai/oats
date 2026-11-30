@@ -561,4 +561,115 @@ onMounted(async () => {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+/* macOS theme */
+/* Native alert/panel: 13px type, grouped rows, push buttons with an accent default. */
+:root[data-theme="macos"] .picker {
+  padding: 32px 16px 16px;
+}
+
+:root[data-theme="macos"] .title {
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+
+:root[data-theme="macos"] .section-label {
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  margin: 0 0 4px;
+}
+
+:root[data-theme="macos"] .link-btn {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .link-btn:hover {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+:root[data-theme="macos"] .link-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+:root[data-theme="macos"] .state-row {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .meeting-list {
+  gap: 4px;
+}
+
+:root[data-theme="macos"] .create-error {
+  font-size: 11px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Text entry. */
+:root[data-theme="macos"] .title-input {
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .title-input:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+/* Push buttons, 22px; Start recording is the default button. */
+:root[data-theme="macos"] .btn,
+:root[data-theme="macos"] .skip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  transition: none;
+}
+
+:root[data-theme="macos"] .btn-secondary,
+:root[data-theme="macos"] .btn-secondary:not(:disabled):hover,
+:root[data-theme="macos"] .skip-btn,
+:root[data-theme="macos"] .skip-btn:not(:disabled):hover {
+  background: var(--bg-surface);
+  color: var(--text);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .btn-primary,
+:root[data-theme="macos"] .btn-primary:not(:disabled):hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .btn-secondary:active:not(:disabled),
+:root[data-theme="macos"] .skip-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .btn:focus-visible,
+:root[data-theme="macos"] .skip-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .new-meeting--divided {
+  border-top-width: 0.5px;
+  border-top-color: var(--border-alt);
+}
 </style>

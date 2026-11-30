@@ -147,4 +147,63 @@ const formattedTime = computed(() => {
   .live-dot { animation: none; }
   .meeting-row { transition: none; }
 }
+
+/* macOS theme */
+/* Sidebar-row look: 6px radius, hairline instead of a card border, accent fill
+   for the recommended (selected-looking) meeting; no hover lift. */
+:root[data-theme="macos"] .meeting-row {
+  gap: 1px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px var(--border-alt);
+  transition: none;
+}
+
+:root[data-theme="macos"] .meeting-row:not(:disabled):hover {
+  box-shadow: 0 0 0 0.5px var(--border-alt);
+  transform: none;
+}
+
+:root[data-theme="macos"] .meeting-row:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .meeting-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .meeting-row--featured,
+:root[data-theme="macos"] .meeting-row--featured:not(:disabled):hover {
+  background: var(--accent);
+  box-shadow: none;
+  transform: none;
+}
+
+:root[data-theme="macos"] .meeting-row--featured:active:not(:disabled) {
+  background: var(--accent);
+}
+
+:root[data-theme="macos"] .meeting-row--featured:focus-visible {
+  outline-color: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:root[data-theme="macos"] .meeting-badge {
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+:root[data-theme="macos"] .meeting-title {
+  font-size: 13px;
+  font-weight: 400;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .meeting-time {
+  font-size: 11px;
+}
 </style>
