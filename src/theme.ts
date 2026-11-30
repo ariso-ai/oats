@@ -38,18 +38,23 @@ export async function syncNativeBackground(t: Theme): Promise<void> {
   }
 }
 
+/** WebKit (WKWebView) fails to invalidate some rules, notably sibling
+ *  combinators like `.toggle-input:checked + .toggle-track`, when a custom
+ *  property changes at runtime. Hide/reflow/restore forces a full style
+ *  recalc; it is synchronous within one task, so nothing paints in between. */
+function forceStyleRecalc(): void {
+  const root = document.documentElement;
+  const prior = root.style.display;
+  root.style.display = 'none';
+  void root.offsetHeight;
+  root.style.display = prior;
+}
+
 export function applyTheme(t: Theme): void {
   const root = document.documentElement;
   if (root.dataset.theme !== t) {
     root.dataset.theme = t;
-    // WebKit (WKWebView) fails to invalidate some rules, notably sibling
-    // combinators like `.toggle-input:checked + .toggle-track`, when a custom
-    // property changes at runtime. Hide/reflow/restore forces a full style
-    // recalc; it is synchronous within one task, so nothing paints in between.
-    const prior = root.style.display;
-    root.style.display = 'none';
-    void root.offsetHeight;
-    root.style.display = prior;
+    forceStyleRecalc();
   }
   void syncNativeBackground(t);
 }
@@ -70,9 +75,14 @@ export async function initTheme(): Promise<() => void> {
     applyTheme(t);
   };
 
-  // The macOS native background tracks light/dark, so re-sync when it flips.
+  // The macOS tokens and native background track light/dark, so re-sync when it
+  // flips. The Default theme ignores the system appearance.
   const mq = darkQuery();
-  const onAppearanceChange = () => void syncNativeBackground(current);
+  const onAppearanceChange = () => {
+    if (current === 'default') return;
+    forceStyleRecalc();
+    void syncNativeBackground(current);
+  };
   mq?.addEventListener('change', onAppearanceChange);
 
   let settled = false;

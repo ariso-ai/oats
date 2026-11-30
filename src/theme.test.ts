@@ -114,20 +114,27 @@ describe('initTheme', () => {
   });
 });
 
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+// jsdom has no matchMedia; tests that mock it put the original (undefined) back.
+const originalMatchMedia = window.matchMedia;
+afterEach(() => {
+  window.matchMedia = originalMatchMedia;
+});
+
+const mockMedia = (dark: boolean) => {
+  const listeners = new Set<() => void>();
+  const mq = {
+    matches: dark,
+    addEventListener: vi.fn((_: string, cb: () => void) => listeners.add(cb)),
+    removeEventListener: vi.fn((_: string, cb: () => void) => listeners.delete(cb)),
+  };
+  window.matchMedia = vi.fn(() => mq) as unknown as typeof window.matchMedia;
+  return { mq, fire: () => listeners.forEach((cb) => cb()) };
+};
+
 describe('native background sync', () => {
   const setBackgroundColor = vi.fn(() => Promise.resolve());
-  const flush = () => new Promise((r) => setTimeout(r, 0));
-
-  const mockMedia = (dark: boolean) => {
-    const listeners = new Set<() => void>();
-    const mq = {
-      matches: dark,
-      addEventListener: vi.fn((_: string, cb: () => void) => listeners.add(cb)),
-      removeEventListener: vi.fn((_: string, cb: () => void) => listeners.delete(cb)),
-    };
-    window.matchMedia = vi.fn(() => mq) as unknown as typeof window.matchMedia;
-    return { mq, fire: () => listeners.forEach((cb) => cb()) };
-  };
 
   it('sets the light macos background on the settings window', async () => {
     getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
@@ -227,6 +234,60 @@ describe('applyTheme style recalc', () => {
     applyTheme('macos');
     expect(reads).toEqual(['none']);
     expect(document.documentElement.style.display).toBe('block');
+  });
+});
+
+describe('system appearance change', () => {
+  let reads: string[];
+  const setBackgroundColor = vi.fn(() => Promise.resolve());
+  beforeEach(() => {
+    reads = [];
+    getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+    Object.defineProperty(document.documentElement, 'offsetHeight', {
+      configurable: true,
+      get: () => {
+        reads.push(document.documentElement.style.display);
+        return 0;
+      },
+    });
+  });
+  afterEach(() => {
+    delete (document.documentElement as unknown as Record<string, unknown>).offsetHeight;
+    document.documentElement.style.display = '';
+  });
+
+  it('forces the style recalc under the macos theme (tokens flip with the appearance)', async () => {
+    const media = mockMedia(false);
+    storeGet.mockResolvedValue('macos');
+    const unlisten = await initTheme();
+    await flush();
+    reads.length = 0;
+    media.mq.matches = true;
+    media.fire();
+    expect(reads).toEqual(['none']);
+    expect(document.documentElement.style.display).toBe('');
+    unlisten();
+  });
+
+  it('does nothing under the default theme', async () => {
+    const media = mockMedia(false);
+    storeGet.mockResolvedValue('default');
+    const unlisten = await initTheme();
+    await flush();
+    reads.length = 0;
+    setBackgroundColor.mockClear();
+    media.mq.matches = true;
+    media.fire();
+    await flush();
+    expect(reads).toEqual([]);
+    expect(setBackgroundColor).not.toHaveBeenCalled();
+    unlisten();
+  });
+});
+
+describe('matchMedia isolation', () => {
+  it('a previous test that mocked matchMedia has been restored', () => {
+    expect(window.matchMedia).toBe(originalMatchMedia);
   });
 });
 
