@@ -643,7 +643,7 @@ onMounted(async () => {
 :root[data-theme="macos"] .btn-secondary:not(:disabled):hover,
 :root[data-theme="macos"] .skip-btn,
 :root[data-theme="macos"] .skip-btn:not(:disabled):hover {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   color: var(--text);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   transform: none;

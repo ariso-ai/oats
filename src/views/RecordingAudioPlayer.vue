@@ -119,7 +119,7 @@ onBeforeUnmount(() => {
   padding: 0 12px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--text);
   font-family: inherit;

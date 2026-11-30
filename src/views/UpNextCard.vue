@@ -842,8 +842,11 @@ function rowSub(m: MeetingListItem): string {
   text-decoration: none;
 }
 
+/* Avatar rings match the card they sit on: --bg-subtle is a translucent tint over
+   the content column, so approximate its opaque composite (a solid ring is needed
+   to separate overlapping avatars). */
 :root[data-theme="macos"] .avatar {
-  border-color: var(--bg-surface);
+  border-color: color-mix(in srgb, var(--bg-content) 93%, var(--text));
 }
 
 /* Start Meeting Early: a push button. */
@@ -853,7 +856,7 @@ function rowSub(m: MeetingListItem): string {
   padding: 0 12px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--text);
   font-size: 13px;

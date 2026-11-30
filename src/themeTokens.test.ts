@@ -610,16 +610,17 @@ describe('sidebar material transparency', () => {
   })
 })
 
+/** Rules of a view's macOS section: selector list + body. */
+const sectionRules = (file: string): { selectors: string[]; body: string }[] => {
+  const { section } = splitAtMarker(styleText(sourceOf(file)))
+  const text = (section ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    selectors: splitTopLevel(m[1].replace(/\s+/g, ' ')),
+    body: m[2],
+  }))
+}
+
 describe('macOS keeps meeting content selectable', () => {
-  /** Rules of a view's macOS section: selector list + body. */
-  const sectionRules = (file: string): { selectors: string[]; body: string }[] => {
-    const { section } = splitAtMarker(styleText(sourceOf(file)))
-    const text = (section ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
-    return [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
-      selectors: splitTopLevel(m[1].replace(/\s+/g, ' ')),
-      body: m[2],
-    }))
-  }
   const SELECTABLE: Record<string, string[]> = {
     'MeetingDetailView.vue': [
       '.head-title',
@@ -646,5 +647,57 @@ describe('macOS keeps meeting content selectable', () => {
     const covered = new Set(rules.flatMap((r) => r.selectors))
     const missing = classes.filter((c) => !covered.has(`${MACOS_PREFIX} ${c}`))
     expect(missing).toEqual([])
+  })
+})
+
+/** Value of `name` in a main.css token block body. */
+const tokenIn = (body: string, name: string): string =>
+  body.match(new RegExp(`${name}\\s*:\\s*([^;]+);`))?.[1].trim() ?? ''
+
+describe('macOS control fills', () => {
+  it('--bg-control and --bg-content follow the mockup (--btn, --content) in both modes', () => {
+    expect(tokenIn(macosBody, '--bg-control')).toBe('#ffffff')
+    expect(tokenIn(macosDarkBody, '--bg-control')).toBe('#3a3a3c')
+    expect(tokenIn(macosBody, '--bg-content')).toBe('#ffffff')
+    expect(tokenIn(macosDarkBody, '--bg-content')).toBe('#1e1e1e')
+  })
+
+  // Push buttons, pop-up buttons and selected segments fill with --bg-control;
+  // --bg-surface is the grouped/popover color and is too dark for a control in dark mode.
+  const CONTROL = /btn|button|trigger|pill|--active/
+  const NOT_CONTROLS = [
+    '.acc-btn:hover', // accordion header row inside a grouped box
+  ]
+  it('no push-button or segment rule in a macOS section fills with --bg-surface', () => {
+    const offenders = MACOS_STYLED_VIEWS.flatMap((f) =>
+      sectionRules(f)
+        .filter((r) => /(^|[\s;])background(-color)?:\s*var\(--bg-surface\)/.test(r.body))
+        .flatMap((r) => r.selectors)
+        .map((sel) => sel.replace(`${MACOS_PREFIX} `, ''))
+        .filter((sel) => CONTROL.test(sel) && !NOT_CONTROLS.includes(sel))
+        .map((sel) => `${f}: ${sel}`),
+    )
+    expect(offenders).toEqual([])
+  })
+
+  it.each([
+    ['LibraryView.vue', '.nav-pill', '.nav-tab--active'],
+    ['MeetingDetailView.vue', '.segment', '.seg-btn--active'],
+    ['SettingsView.vue', '.theme-select', '.theme-option--active'],
+  ])('%s segmented control: track %s is --toggle-off, selected %s is --bg-control', (f, track, on) => {
+    const bg = (sel: string) =>
+      sectionRules(f)
+        .filter((r) => r.selectors.includes(`${MACOS_PREFIX} ${sel}`))
+        .map((r) => r.body.match(/(?:^|[\s;])background:\s*([^;]+);/)?.[1].trim())
+        .filter(Boolean)
+    expect(bg(track)).toContain('var(--toggle-off)')
+    expect(bg(on)).toContain('var(--bg-control)')
+  })
+
+  it('no macOS section hand-codes a light/dark split (use a token instead)', () => {
+    const offenders = MACOS_STYLED_VIEWS.filter((f) =>
+      /@media\s*\(prefers-color-scheme/.test(splitAtMarker(styleText(sourceOf(f))).section ?? ''),
+    )
+    expect(offenders).toEqual([])
   })
 })

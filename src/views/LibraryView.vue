@@ -2396,7 +2396,7 @@ onUnmounted(() => {
   padding: 0 7px 0 10px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--text);
   transform: none;
@@ -2609,7 +2609,7 @@ onUnmounted(() => {
 }
 
 :root[data-theme="macos"] .nav-tab--active {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: var(--shadow-btn);
 }
 
@@ -2623,17 +2623,11 @@ onUnmounted(() => {
   height: 13px;
 }
 
-/* Content column: opaque (grouped color in light, window color in dark), flush under
-   the toolbar band. */
+/* Content column: opaque --bg-content (the mockup content color),
+   flush under the toolbar band. */
 :root[data-theme="macos"] .detail-wrap {
   padding: 44px 0 0;
-  background: var(--bg-surface);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="macos"] .detail-wrap {
-    background: var(--bg-window);
-  }
+  background: var(--bg-content);
 }
 
 /* Meeting titles are content people copy. */

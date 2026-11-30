@@ -174,14 +174,14 @@ function startEdit(speakerId: number): void {
   height: 20px;
   padding: 0 9px;
   border-radius: 5px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--text);
   font-weight: 400;
 }
 
 :root[data-theme="macos"] .lsp-btn:hover {
-  background: var(--bg-surface);
+  background: var(--bg-control);
 }
 
 :root[data-theme="macos"] .lsp-btn:active {

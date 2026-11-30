@@ -563,7 +563,7 @@ onMounted(async () => {
   height: 22px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
 }
 
@@ -618,7 +618,7 @@ onMounted(async () => {
 
 :root[data-theme="macos"] .discard,
 :root[data-theme="macos"] .discard:not(:disabled):hover {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--text);
 }

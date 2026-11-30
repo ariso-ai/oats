@@ -2493,7 +2493,7 @@ const durationLabel = computed<string | null>(() => {
   padding: 0 10px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--text);
   font-size: 13px;
@@ -2504,7 +2504,7 @@ const durationLabel = computed<string | null>(() => {
 :root[data-theme="macos"] .clip-del-btn,
 :root[data-theme="macos"] .note-del-btn:hover:not(:disabled),
 :root[data-theme="macos"] .clip-del-btn:hover:not(:disabled) {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--danger);
 }
@@ -2516,7 +2516,7 @@ const durationLabel = computed<string | null>(() => {
 :root[data-theme="macos"] .tab-regen:hover,
 :root[data-theme="macos"] .tab-download:hover:not(:disabled),
 :root[data-theme="macos"] .tab-audio :deep(.play-btn:hover:not(:disabled)) {
-  background: var(--bg-surface);
+  background: var(--bg-control);
 }
 
 :root[data-theme="macos"] .btn-share:active,
@@ -2550,7 +2550,7 @@ const durationLabel = computed<string | null>(() => {
   height: 22px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   color: var(--text-secondary);
 }
@@ -2587,13 +2587,7 @@ const durationLabel = computed<string | null>(() => {
 
 /* Avatar rings take the content column color they sit on. */
 :root[data-theme="macos"] .avatar {
-  border-color: var(--bg-surface);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="macos"] .avatar {
-    border-color: var(--bg-window);
-  }
+  border-color: var(--bg-content);
 }
 
 :root[data-theme="macos"] .avatar--more {
@@ -2692,7 +2686,7 @@ const durationLabel = computed<string | null>(() => {
 }
 
 :root[data-theme="macos"] .seg-btn--active {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   color: var(--text);
   box-shadow: var(--shadow-btn);
 }

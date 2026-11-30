@@ -143,6 +143,7 @@ defineExpose({
   gap: 8px;
   border: none;
   border-radius: 6px;
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   font-size: 13px;
   font-weight: 400;
@@ -152,7 +153,7 @@ defineExpose({
 
 :root[data-theme="macos"] .google-btn:hover:not(:disabled),
 :root[data-theme="macos"] .microsoft-btn:hover:not(:disabled) {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   transform: none;
 }

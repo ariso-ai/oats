@@ -47,6 +47,9 @@
 :root {
   --bg-window: #f7f6f4;
   --bg-sidebar: transparent;
+  /* Used only inside macOS sections; the Default value is never rendered. */
+  --bg-control: #ffffff;
+  --bg-content: #ffffff;
   --bg-surface: #ffffff;
   --bg-surface-alt: #fbfbfb;
   --bg-subtle: #ecebe8;
@@ -225,6 +228,8 @@
   color-scheme: light dark;
   --bg-window: #ececec;
   --bg-sidebar: #e8e8ec;
+  --bg-control: #ffffff;
+  --bg-content: #ffffff;
   --bg-surface: #ffffff;
   --bg-surface-alt: #ffffff;
   --bg-subtle: rgba(0, 0, 0, 0.06);
@@ -384,6 +389,8 @@
   :root[data-theme="macos"] {
     --bg-window: #1e1e1e;
     --bg-sidebar: #2c2c30;
+    --bg-control: #3a3a3c;
+    --bg-content: #1e1e1e;
     --bg-surface: #2a2a2c;
     --bg-surface-alt: #2a2a2c;
     --bg-subtle: rgba(255, 255, 255, 0.08);

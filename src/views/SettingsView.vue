@@ -3254,7 +3254,7 @@ button.cell-flex {
   padding: 0 4px 0 8px;
   border: none;
   border-radius: 5px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
 }
 
@@ -3328,7 +3328,7 @@ button.cell-flex {
 }
 
 :root[data-theme="macos"] .theme-option--active {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   color: var(--text);
   box-shadow: var(--shadow-btn);
 }
@@ -3356,7 +3356,7 @@ button.cell-flex {
 :root[data-theme="macos"] .secondary-btn,
 :root[data-theme="macos"] .sign-out-btn,
 :root[data-theme="macos"] .secondary-btn:hover:not(:disabled) {
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
   transform: none;
 }
@@ -3377,7 +3377,7 @@ button.cell-flex {
   height: 22px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-surface);
+  background: var(--bg-control);
   box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
 }
 
