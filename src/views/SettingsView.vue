@@ -3120,4 +3120,423 @@ button.cell-flex {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
+/* macOS theme */
+/* System Settings look: the window title replaces the in-page heading; each
+   card is a grouped-list box of 36px rows with 0.5px inset separators. */
+:root[data-theme="macos"] .settings {
+  /* Clears the transparent 28px title bar now that the in-page title is gone. */
+  padding: 32px 18px 18px;
+}
+
+:root[data-theme="macos"] .title {
+  display: none;
+}
+
+:root[data-theme="macos"] .settings > .signin-banner {
+  margin-bottom: 14px;
+}
+
+:root[data-theme="macos"] .signin-banner {
+  font-weight: 400;
+  padding: 8px 10px;
+  border-width: 0.5px;
+  border-radius: 8px;
+}
+
+:root[data-theme="macos"] .card > .signin-banner {
+  margin: 10px 0;
+}
+
+:root[data-theme="macos"] .section {
+  margin-bottom: 0;
+}
+
+:root[data-theme="macos"] .section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: normal;
+  margin: 14px 0 6px 4px;
+}
+
+:root[data-theme="macos"] .card {
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-alt);
+}
+
+/* Rows. `!important` only to beat the inline `margin-top: 16px` spacers. */
+:root[data-theme="macos"] .setting-row {
+  position: relative;
+  min-height: 36px;
+  gap: 12px;
+  margin-top: 0 !important;
+}
+
+:root[data-theme="macos"] .setting-label,
+:root[data-theme="macos"] .vault-path {
+  font-size: 13px;
+}
+
+/* Inset separator above every row but the first: starts at the content edge,
+   runs to the group's right edge. */
+:root[data-theme="macos"] .card > .setting-row:not(:first-child),
+:root[data-theme="macos"] .card > .calendar-connect,
+:root[data-theme="macos"] .card > .auto-check-row {
+  position: relative;
+}
+
+:root[data-theme="macos"] .card > .setting-row:not(:first-child)::before,
+:root[data-theme="macos"] .card > .calendar-connect::before,
+:root[data-theme="macos"] .card > .auto-check-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: -10px;
+  height: 0.5px;
+  background: var(--border-alt);
+}
+
+/* Hints and permission status: 11px secondary text under their row. */
+:root[data-theme="macos"] .setting-hint {
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+:root[data-theme="macos"] .notif-status {
+  font-size: 11px;
+  font-weight: 400;
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .card > .setting-hint,
+:root[data-theme="macos"] .card > .notif-status {
+  margin-top: 0;
+  padding-bottom: 8px;
+}
+
+:root[data-theme="macos"] .card > .setting-row + .setting-hint,
+:root[data-theme="macos"] .card > .setting-row + .notif-status {
+  margin-top: -6px;
+}
+
+/* Switch, 26x15, light knob in both appearances. */
+:root[data-theme="macos"] .toggle-track {
+  width: 26px;
+  height: 15px;
+  padding: 1.5px;
+  border-radius: 8px;
+}
+
+:root[data-theme="macos"] .toggle-thumb {
+  width: 12px;
+  height: 12px;
+  background: var(--accent-contrast);
+  box-shadow: 0 0.5px 1.5px var(--shadow-thumb);
+}
+
+:root[data-theme="macos"] .toggle-input:checked + .toggle-track .toggle-thumb {
+  transform: translateX(11px);
+}
+
+/* Pop-up button (Backend). */
+:root[data-theme="macos"] .backend-trigger {
+  height: 20px;
+  gap: 6px;
+  padding: 0 4px 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .backend-trigger:hover:not(:disabled) {
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .backend-icon {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .backend-chevron {
+  width: 10px;
+  height: 10px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .backend-menu {
+  padding: 5px;
+  border: 0.5px solid var(--border-alt);
+  border-radius: 6px;
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-menu);
+}
+
+:root[data-theme="macos"] .backend-option {
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .backend-option:hover {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .backend-option:focus-visible {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .backend-option--active,
+:root[data-theme="macos"] .backend-option--active:hover,
+:root[data-theme="macos"] .backend-option--active:focus-visible {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* Segmented control (Theme). */
+:root[data-theme="macos"] .theme-select {
+  padding: 1px;
+  border: none;
+  border-radius: 6px;
+  overflow: visible;
+  background: var(--toggle-off);
+}
+
+:root[data-theme="macos"] .theme-option {
+  padding: 1px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .theme-option + .theme-option {
+  border-left: none;
+}
+
+:root[data-theme="macos"] .theme-option:hover:not(.theme-option--active) {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .theme-option--active {
+  background: var(--bg-surface);
+  color: var(--text);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .theme-option:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+/* Push buttons: 22px, 6px radius, hairline + faint shadow; primary is the
+   accent default button. Sign Out keeps its destructive red text. */
+:root[data-theme="macos"] .primary-btn,
+:root[data-theme="macos"] .secondary-btn,
+:root[data-theme="macos"] .sign-out-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .secondary-btn,
+:root[data-theme="macos"] .sign-out-btn,
+:root[data-theme="macos"] .secondary-btn:hover:not(:disabled) {
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .primary-btn {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .sign-out-btn:hover {
+  text-decoration: none;
+}
+
+/* Icon-only row actions become small push buttons. */
+:root[data-theme="macos"] .icon-btn {
+  width: 28px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .icon-btn:hover:not(:disabled) {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .icon-btn:focus-visible:not(:disabled) {
+  color: var(--danger-strong);
+}
+
+:root[data-theme="macos"] .icon-btn--install:focus-visible:not(:disabled) {
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .help-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .help-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Models table: card's 10px inset, rows re-measured for the 22px buttons
+   (10px padding either side + 22px + 1px rule). */
+:root[data-theme="macos"] .model-list {
+  --model-row-height: 43px;
+  margin-right: -10px;
+}
+
+:root[data-theme="macos"] .model-table-scroll {
+  padding-right: 10px;
+}
+
+:root[data-theme="macos"] .model-row--selectable:hover td {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .model-row--active td,
+:root[data-theme="macos"] .model-row--active.model-row--selectable:hover td {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .key-prompt {
+  margin-top: 0;
+  padding: 4px 0;
+  border-top-width: 0.5px;
+}
+
+:root[data-theme="macos"] .key-input {
+  padding: 3px 6px;
+  border-width: 0.5px;
+  border-radius: 5px;
+}
+
+/* Account. */
+:root[data-theme="macos"] .account-info {
+  min-height: 36px;
+  padding: 6px 0;
+  gap: 10px;
+}
+
+:root[data-theme="macos"] .avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .account-name {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .account-email {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .calendar-connect {
+  margin-top: 0;
+  padding: 7px 0;
+}
+
+:root[data-theme="macos"] .calendar-connect-text {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .sign-in-container {
+  padding: 10px 0;
+}
+
+/* About. */
+:root[data-theme="macos"] .about-header {
+  padding-top: 10px;
+  margin-bottom: 10px;
+  gap: 2px;
+}
+
+:root[data-theme="macos"] .version-text {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .status-line,
+:root[data-theme="macos"] .error {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .card > .error {
+  margin-top: 0;
+  padding-bottom: 8px;
+}
+
+:root[data-theme="macos"] .update-controls {
+  margin-bottom: 10px;
+}
+
+:root[data-theme="macos"] .auto-check-row {
+  min-height: 36px;
+}
+
+:root[data-theme="macos"] .auto-check-row input {
+  accent-color: var(--accent);
+}
+
+/* Confirmation sheet: alert type scale. */
+:root[data-theme="macos"] .download-confirm__card {
+  padding: 16px;
+  border-width: 0.5px;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px var(--shadow-modal);
+}
+
+:root[data-theme="macos"] .download-confirm__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .download-confirm__body {
+  font-size: 11px;
+}
+
+/* Content people copy: account, version, vault path, model names, errors. */
+:root[data-theme="macos"] .account-name,
+:root[data-theme="macos"] .account-email,
+:root[data-theme="macos"] .version-text,
+:root[data-theme="macos"] .status-line,
+:root[data-theme="macos"] .vault-path,
+:root[data-theme="macos"] .model-name button.cell-flex,
+:root[data-theme="macos"] .model-status,
+:root[data-theme="macos"] .error,
+:root[data-theme="macos"] [data-test="key-error"],
+:root[data-theme="macos"] [data-test="custom-error"],
+:root[data-theme="macos"] [data-test="custom-test-result"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

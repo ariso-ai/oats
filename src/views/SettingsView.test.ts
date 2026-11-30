@@ -2447,6 +2447,21 @@ describe('SettingsView appearance', () => {
     wrapper.unmount();
   });
 
+  it('keeps a visible focus style on the theme picker under the macOS theme', () => {
+    // jsdom computes no styles, so check the source: the macOS section must give
+    // the focused segment its own :focus-visible ring.
+    const source = Object.values(
+      import.meta.glob('./SettingsView.vue', { query: '?raw', import: 'default', eager: true }),
+    )[0] as string;
+    const marker = source.indexOf('/* macOS theme */');
+    expect(marker).toBeGreaterThan(-1);
+    const section = source.slice(marker, source.indexOf('</style>', marker));
+    const rule = section.match(
+      /:root\[data-theme="macos"\] \.theme-option:focus-visible[^{]*\{([^}]*)\}/,
+    );
+    expect(rule?.[1]).toMatch(/(outline|box-shadow)\s*:\s*(?!none)[^;]+;/);
+  });
+
   it('reverts when persisting fails', async () => {
     setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
     const wrapper = mount(SettingsView);

@@ -317,7 +317,7 @@ describe('theme tokens', () => {
 // ---------------------------------------------------------------------------
 
 /** Views that carry a `/* macOS theme *\/` section. Sorted; each view task adds its files. */
-export const MACOS_STYLED_VIEWS: string[] = []
+export const MACOS_STYLED_VIEWS: string[] = ['SettingsView.vue']
 /** Views intentionally left without macOS rules. */
 export const MACOS_EXEMPT_VIEWS = ['BootstrapView.vue', 'RecorderStrip.vue']
 /** Git ref of the last commit before any macOS CSS existed. */
