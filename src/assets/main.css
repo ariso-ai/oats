@@ -541,11 +541,20 @@
   cursor: default !important;
 }
 
+/* I-beam only where text can be typed: disabled and read-only fields keep the
+   arrow, and so do interactive elements embedded in an editor. */
+:root[data-theme="macos"] input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=color], [type=file]):not(:disabled):not([readonly]),
+:root[data-theme="macos"] textarea:not(:disabled):not([readonly]),
+:root[data-theme="macos"] [contenteditable]:not([contenteditable="false"]),
+:root[data-theme="macos"] [contenteditable]:not([contenteditable="false"]) :not(button, input, a, [contenteditable="false"], [contenteditable="false"] *) {
+  cursor: text !important;
+}
+
+/* Text in fields and editors stays selectable (read-only values can be copied). */
 :root[data-theme="macos"] input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=color], [type=file]),
 :root[data-theme="macos"] textarea,
 :root[data-theme="macos"] [contenteditable]:not([contenteditable="false"]),
 :root[data-theme="macos"] [contenteditable]:not([contenteditable="false"]) * {
-  cursor: text !important;
   -webkit-user-select: text;
   user-select: text;
 }

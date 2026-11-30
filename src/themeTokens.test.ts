@@ -1,5 +1,7 @@
 import { compileStyle } from '@vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error -- jsdom ships no typings here
+import { JSDOM } from 'jsdom'
 
 // Raw view sources via Vite.
 const viewSources = import.meta.glob('./views/*.vue', {
@@ -356,6 +358,15 @@ const MACOS_PREFIX = ':root[data-theme="macos"]'
 const styleText = (source: string): string =>
   [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n')
 
+/** Problems with where a view's marker sits: it must be inside a `<style scoped>` block. */
+export function markerScopeProblems(source: string): string[] {
+  const blocks = [...source.matchAll(/<style\b([^>]*)>([\s\S]*?)<\/style>/g)].filter((m) =>
+    m[2].split('\n').some((l) => l.trim() === MARKER),
+  )
+  if (blocks.length === 0) return ['no marker']
+  return blocks.filter((m) => !/(^|\s)scoped(\s|=|$)/.test(m[1])).map(() => 'marker in unscoped <style>')
+}
+
 /** Split `<style>` text at the marker line (trimmed content === MARKER). */
 export function splitAtMarker(style: string): { before: string; section: string | null } {
   const lines = style.split('\n')
@@ -479,16 +490,47 @@ const rulesFor = (sel: string): string[] => {
 const macosRules = (sel: string) => rulesFor(`:root[data-theme="macos"] ${sel}`.trim())
 
 describe('macOS overrides', () => {
+  const INPUT = 'input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=color], [type=file])'
   const TEXT_ENTRY = [
-    'input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=color], [type=file])',
+    INPUT,
     'textarea',
     '[contenteditable]:not([contenteditable="false"])',
     '[contenteditable]:not([contenteditable="false"]) *',
   ]
+  // Disabled/read-only fields and interactive editor descendants keep the arrow.
+  const I_BEAM = [
+    `${INPUT}:not(:disabled):not([readonly])`,
+    'textarea:not(:disabled):not([readonly])',
+    '[contenteditable]:not([contenteditable="false"])',
+    '[contenteditable]:not([contenteditable="false"]) :not(button, input, a, [contenteditable="false"], [contenteditable="false"] *)',
+  ]
 
   it('main.css applies cursor: default !important under macOS and restores text cursors for text entry', () => {
     expect(macosRules('*').join('\n')).toMatch(/cursor:\s*default\s*!important/)
-    for (const s of TEXT_ENTRY) expect(macosRules(s).join('\n')).toMatch(/cursor:\s*text\s*!important/)
+    for (const s of I_BEAM) expect(macosRules(s).join('\n')).toMatch(/cursor:\s*text\s*!important/)
+  })
+
+  it('no main.css rule gives disabled/read-only fields or editor buttons/links the I-beam', () => {
+    const css = MAIN_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+    const iBeamSelectors = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /cursor:\s*text\b/.test(m[2]))
+      .flatMap((m) => splitTopLevel(m[1].replace(/\s+/g, ' ')))
+      .map((s) => s.replace(`${MACOS_PREFIX} `, ''))
+    expect(iBeamSelectors.sort()).toEqual([...I_BEAM].sort())
+  })
+
+  it('the I-beam selectors parse in the DOM and match the right elements', () => {
+    const { document } = new JSDOM('<!doctype html><html data-theme="macos"><body></body></html>').window
+    document.body.innerHTML = `
+      <input id="in"><input id="dis" disabled><input id="ro" readonly><input id="cb" type="checkbox">
+      <textarea id="ta"></textarea><textarea id="tro" readonly></textarea>
+      <div contenteditable="true" id="ed"><p id="p"><strong id="b">x</strong></p>
+        <button id="btn">b</button><a id="a" href="#">l</a>
+        <div contenteditable="false" id="ro-island"><span id="inner">y</span></div></div>`
+    const sel = I_BEAM.map((s) => `${MACOS_PREFIX} ${s}`).join(', ')
+    const iBeam = (id: string) => document.getElementById(id)!.matches(sel)
+    for (const id of ['in', 'ta', 'ed', 'p', 'b']) expect(iBeam(id), id).toBe(true)
+    for (const id of ['dis', 'ro', 'cb', 'tro', 'btn', 'a', 'ro-island', 'inner']) expect(iBeam(id), id).toBe(false)
   })
 
   it('main.css sets user-select: none on body under macOS and restores text on text entry', () => {
@@ -542,6 +584,20 @@ describe('macOS overrides', () => {
       (f) => !MACOS_STYLED_VIEWS.includes(f) && styleText(sourceOf(f)).includes('data-theme="macos"'),
     )
     expect(stray).toEqual([])
+  })
+
+  it('every macOS marker sits inside a <style scoped> block', () => {
+    const problems = MACOS_STYLED_VIEWS.flatMap((f) => markerScopeProblems(sourceOf(f)).map((p) => `${f}: ${p}`))
+    expect(problems).toEqual([])
+  })
+
+  it('markerScopeProblems flags a marker in an unscoped <style>', () => {
+    expect(markerScopeProblems('<style scoped>\n/* macOS theme */\n</style>')).toEqual([])
+    expect(markerScopeProblems('<style lang="css" scoped>\n/* macOS theme */\n</style>')).toEqual([])
+    expect(markerScopeProblems('<style scoped></style>\n<style>\n/* macOS theme */\n</style>')).toEqual([
+      'marker in unscoped <style>',
+    ])
+    expect(markerScopeProblems('<style scoped></style>')).toEqual(['no marker'])
   })
 
   it('every view is macOS-styled or exempt, never both', () => {
