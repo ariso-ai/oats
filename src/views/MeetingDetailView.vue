@@ -2911,4 +2911,15 @@ const durationLabel = computed<string | null>(() => {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* Overlay-style scrollbar: WebKit can't revert a styled scroller to the native
+   overlay bar, so the thumb stays hidden until the pointer is over the scroller.
+   The track width is unchanged, so revealing it never shifts the content. */
+:root[data-theme="macos"] .card-content::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .card-content:hover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+}
 </style>

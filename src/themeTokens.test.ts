@@ -701,3 +701,44 @@ describe('macOS control fills', () => {
     expect(offenders).toEqual([])
   })
 })
+
+describe('macOS overlay scrollbars', () => {
+  /** Scrollers whose Default styles paint a custom ::-webkit-scrollbar-thumb. */
+  const thumbScrollers = (f: string): string[] => {
+    const { before } = splitAtMarker(styleText(sourceOf(f)))
+    return parseSection(before)
+      .selectors.filter((s) => s.endsWith('::-webkit-scrollbar-thumb'))
+      .map((s) => s.replace('::-webkit-scrollbar-thumb', ''))
+  }
+  const withThumbs = MACOS_STYLED_VIEWS.filter((f) => thumbScrollers(f).length > 0)
+
+  it('the custom-thumb views are the expected ones', () => {
+    expect(withThumbs).toEqual([
+      'LibraryView.vue',
+      'MeetingDetailView.vue',
+      'MeetingPickerView.vue',
+      'UpdateView.vue',
+    ])
+  })
+
+  it.each(withThumbs)('%s hides each custom thumb until its scroller is hovered', (f) => {
+    const rules = sectionRules(f)
+    const bgOf = (sel: string) =>
+      rules
+        .filter((r) => r.selectors.includes(`${MACOS_PREFIX} ${sel}`))
+        .map((r) => r.body.match(/(?:^|[\s;])background:\s*([^;]+);/)?.[1].trim())
+    for (const sc of thumbScrollers(f)) {
+      expect(bgOf(`${sc}::-webkit-scrollbar-thumb`)).toContain('transparent')
+      expect(bgOf(`${sc}:hover::-webkit-scrollbar-thumb`).some((v) => /^var\(--scroll-thumb/.test(v ?? ''))).toBe(true)
+    }
+    // No gutter/width change: the macOS section never resizes the scrollbar.
+    expect(rules.some((r) => r.selectors.some((s) => s.endsWith('::-webkit-scrollbar')))).toBe(false)
+  })
+
+  it('UpdateView keeps the thumb hover on a token', () => {
+    const rules = sectionRules('UpdateView.vue').filter((r) =>
+      r.selectors.includes(`${MACOS_PREFIX} .release-notes-section::-webkit-scrollbar-thumb:hover`),
+    )
+    expect(rules.map((r) => r.body).join('')).toMatch(/background:\s*var\(--scroll-thumb-hover\)/)
+  })
+})

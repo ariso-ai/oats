@@ -718,4 +718,19 @@ function isBrowserPreviewError(error: unknown): boolean {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
+
+/* Overlay-style scrollbar: WebKit can't revert a styled scroller to the native
+   overlay bar, so the thumb stays hidden until the pointer is over the scroller.
+   The track width is unchanged, so revealing it never shifts the content. */
+:root[data-theme="macos"] .release-notes-section::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .release-notes-section:hover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+}
+
+:root[data-theme="macos"] .release-notes-section::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
 </style>
