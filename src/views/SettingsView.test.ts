@@ -2402,46 +2402,46 @@ describe('SettingsView appearance', () => {
   const optionFor = (wrapper: ReturnType<typeof mount>, value: string) =>
     wrapper.find(`[data-test="theme-select"] [data-value="${value}"]`);
 
-  it('renders an Appearance section with Default and Classic Mac options', async () => {
+  it('renders an Appearance section with Default and macOS options', async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();
     expect(wrapper.findAll('h2.section-title').map((h) => h.text())).toContain('Appearance');
     const select = wrapper.find('[data-test="theme-select"]');
     expect(select.exists()).toBe(true);
     expect(select.text()).toContain('Default');
-    expect(select.text()).toContain('Classic Mac');
+    expect(select.text()).toContain('macOS');
   });
 
   it('selects the stored theme', async () => {
-    getThemeSetting.mockResolvedValue('classic');
+    getThemeSetting.mockResolvedValue('macos');
     const wrapper = mount(SettingsView);
     await flushPromises();
-    expect(optionFor(wrapper, 'classic').attributes('aria-checked')).toBe('true');
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
     expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('false');
   });
 
   it('persists and applies the chosen theme', async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();
-    await optionFor(wrapper, 'classic').trigger('click');
+    await optionFor(wrapper, 'macos').trigger('click');
     await flushPromises();
-    expect(setThemeSetting).toHaveBeenCalledWith('classic');
-    expect(applyTheme).toHaveBeenCalledWith('classic');
-    expect(optionFor(wrapper, 'classic').attributes('aria-checked')).toBe('true');
+    expect(setThemeSetting).toHaveBeenCalledWith('macos');
+    expect(applyTheme).toHaveBeenCalledWith('macos');
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
   });
 
   it('uses a roving tabindex and arrow keys to move and select', async () => {
     const wrapper = mount(SettingsView, { attachTo: document.body });
     await flushPromises();
     expect(optionFor(wrapper, 'default').attributes('tabindex')).toBe('0');
-    expect(optionFor(wrapper, 'classic').attributes('tabindex')).toBe('-1');
+    expect(optionFor(wrapper, 'macos').attributes('tabindex')).toBe('-1');
     await optionFor(wrapper, 'default').trigger('keydown', { key: 'ArrowRight' });
     await flushPromises();
-    expect(setThemeSetting).toHaveBeenCalledWith('classic');
-    expect(optionFor(wrapper, 'classic').attributes('aria-checked')).toBe('true');
-    expect(optionFor(wrapper, 'classic').attributes('tabindex')).toBe('0');
-    expect(document.activeElement).toBe(optionFor(wrapper, 'classic').element);
-    await optionFor(wrapper, 'classic').trigger('keydown', { key: 'ArrowLeft' });
+    expect(setThemeSetting).toHaveBeenCalledWith('macos');
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+    expect(optionFor(wrapper, 'macos').attributes('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(optionFor(wrapper, 'macos').element);
+    await optionFor(wrapper, 'macos').trigger('keydown', { key: 'ArrowLeft' });
     await flushPromises();
     expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
     wrapper.unmount();
@@ -2451,7 +2451,7 @@ describe('SettingsView appearance', () => {
     setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
     const wrapper = mount(SettingsView);
     await flushPromises();
-    await optionFor(wrapper, 'classic').trigger('click');
+    await optionFor(wrapper, 'macos').trigger('click');
     await flushPromises();
     expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
     expect(applyTheme).toHaveBeenLastCalledWith('default');

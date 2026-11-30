@@ -4,15 +4,15 @@ use tauri::{Manager, Runtime, WebviewUrl};
 use tauri::TitleBarStyle;
 
 /// Native window background behind the webview, matching `--bg-window` for the
-/// stored `theme` value (anything but "classic" is the default theme).
+/// stored `theme` value ("macos", or its legacy name "classic", is #ececec; anything else is the default theme).
 pub(crate) fn settings_background(theme: Option<&str>) -> Color {
     match theme {
-        Some("classic") => Color(242, 242, 242, 255),
+        Some("macos") | Some("classic") => Color(236, 236, 236, 255),
         _ => Color(247, 246, 244, 255),
     }
 }
 
-fn stored_theme<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+pub(crate) fn stored_theme<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     use tauri_plugin_store::StoreExt;
     app.store("settings.json")
         .ok()
@@ -79,8 +79,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn classic_theme_gets_classic_background() {
-        assert_eq!(settings_background(Some("classic")), Color(242, 242, 242, 255));
+    fn macos_theme_gets_macos_background() {
+        assert_eq!(settings_background(Some("macos")), Color(236, 236, 236, 255));
+        assert_eq!(settings_background(Some("classic")), Color(236, 236, 236, 255));
     }
 
     #[test]

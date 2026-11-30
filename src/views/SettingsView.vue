@@ -1591,7 +1591,7 @@ async function onRowClick(row: CatalogModel) {
 
 const themeOptions = [
   { value: 'default', label: 'Default' },
-  { value: 'classic', label: 'Classic Mac' },
+  { value: 'macos', label: 'macOS' },
 ] as const;
 const theme = ref<Theme>('default');
 

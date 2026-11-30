@@ -26,19 +26,22 @@ beforeEach(() => {
 
 describe('parseTheme', () => {
   it('accepts known themes', () => {
-    expect(parseTheme('classic')).toBe('classic');
+    expect(parseTheme('macos')).toBe('macos');
     expect(parseTheme('default')).toBe('default');
   });
+  it('maps the legacy classic value to macos', () => {
+    expect(parseTheme('classic')).toBe('macos');
+  });
   it('falls back to default for anything else', () => {
-    for (const v of [undefined, 'dark', 42, null]) expect(parseTheme(v)).toBe('default');
+    for (const v of [undefined, 'dark', 'Classic', 42, null]) expect(parseTheme(v)).toBe('default');
   });
 });
 
 describe('initTheme', () => {
   it('applies the persisted theme', async () => {
-    storeGet.mockResolvedValue('classic');
+    storeGet.mockResolvedValue('macos');
     await initTheme();
-    expect(document.documentElement.dataset.theme).toBe('classic');
+    expect(document.documentElement.dataset.theme).toBe('macos');
   });
 
   it('falls back to default when the store fails to load', async () => {
@@ -50,11 +53,11 @@ describe('initTheme', () => {
   });
 
   it('keeps the applied theme when the subscription fails', async () => {
-    storeGet.mockResolvedValue('classic');
+    storeGet.mockResolvedValue('macos');
     onKeyChange.mockRejectedValue(new Error('nope'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const unlisten = await initTheme();
-    expect(document.documentElement.dataset.theme).toBe('classic');
+    expect(document.documentElement.dataset.theme).toBe('macos');
     expect(() => unlisten()).not.toThrow();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
@@ -69,10 +72,10 @@ describe('initTheme', () => {
       await vi.advanceTimersByTimeAsync(300);
       await p;
       expect(document.documentElement.dataset.theme).toBe('default');
-      storeGet.mockResolvedValue('classic');
+      storeGet.mockResolvedValue('macos');
       release({ get: storeGet, set: storeSet, onKeyChange });
       await vi.advanceTimersByTimeAsync(0);
-      expect(document.documentElement.dataset.theme).toBe('classic');
+      expect(document.documentElement.dataset.theme).toBe('macos');
       expect(onKeyChange).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -84,7 +87,7 @@ describe('initTheme', () => {
     try {
       const setBackgroundColor = vi.fn(() => Promise.resolve());
       getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
-      storeGet.mockResolvedValue('classic');
+      storeGet.mockResolvedValue('macos');
       // First load() serves the read; the second (subscription) never settles.
       load
         .mockResolvedValueOnce({ get: storeGet, set: storeSet, onKeyChange })
@@ -92,7 +95,7 @@ describe('initTheme', () => {
       const p = initTheme();
       await vi.advanceTimersByTimeAsync(300);
       await p;
-      expect(document.documentElement.dataset.theme).toBe('classic');
+      expect(document.documentElement.dataset.theme).toBe('macos');
       expect(setBackgroundColor).not.toHaveBeenCalledWith([247, 246, 244, 255]);
     } finally {
       vi.useRealTimers();
@@ -104,8 +107,8 @@ describe('initTheme', () => {
     await initTheme();
     expect(onKeyChange).toHaveBeenCalledWith('theme', expect.any(Function));
     const cb = onKeyChange.mock.calls[0][1] as (v: unknown) => void;
-    cb('classic');
-    expect(document.documentElement.dataset.theme).toBe('classic');
+    cb('macos');
+    expect(document.documentElement.dataset.theme).toBe('macos');
     cb('bogus');
     expect(document.documentElement.dataset.theme).toBe('default');
   });
@@ -115,11 +118,49 @@ describe('native background sync', () => {
   const setBackgroundColor = vi.fn(() => Promise.resolve());
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
-  it('sets the classic background on the settings window', async () => {
+  const mockMedia = (dark: boolean) => {
+    const listeners = new Set<() => void>();
+    const mq = {
+      matches: dark,
+      addEventListener: vi.fn((_: string, cb: () => void) => listeners.add(cb)),
+      removeEventListener: vi.fn((_: string, cb: () => void) => listeners.delete(cb)),
+    };
+    window.matchMedia = vi.fn(() => mq) as unknown as typeof window.matchMedia;
+    return { mq, fire: () => listeners.forEach((cb) => cb()) };
+  };
+
+  it('sets the light macos background on the settings window', async () => {
     getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
-    applyTheme('classic');
+    mockMedia(false);
+    applyTheme('macos');
     await flush();
-    expect(setBackgroundColor).toHaveBeenCalledWith([242, 242, 242, 255]);
+    expect(setBackgroundColor).toHaveBeenCalledWith([236, 236, 236, 255]);
+  });
+
+  it('sets the dark macos background on the settings window', async () => {
+    getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+    mockMedia(true);
+    applyTheme('macos');
+    await flush();
+    expect(setBackgroundColor).toHaveBeenCalledWith([30, 30, 30, 255]);
+  });
+
+  it('re-syncs the macos background when the system appearance changes, until unlistened', async () => {
+    getCurrentWindow.mockReturnValue({ label: 'settings', setBackgroundColor });
+    const media = mockMedia(false);
+    storeGet.mockResolvedValue('macos');
+    const unlisten = await initTheme();
+    await flush();
+    setBackgroundColor.mockClear();
+    media.mq.matches = true;
+    media.fire();
+    await flush();
+    expect(setBackgroundColor).toHaveBeenCalledWith([30, 30, 30, 255]);
+    unlisten();
+    setBackgroundColor.mockClear();
+    media.fire();
+    await flush();
+    expect(setBackgroundColor).not.toHaveBeenCalled();
   });
 
   it('sets the default background on the settings window', async () => {
@@ -131,7 +172,7 @@ describe('native background sync', () => {
 
   it('leaves other windows alone', async () => {
     getCurrentWindow.mockReturnValue({ label: 'library', setBackgroundColor });
-    applyTheme('classic');
+    applyTheme('macos');
     await flush();
     expect(setBackgroundColor).not.toHaveBeenCalled();
   });
@@ -142,9 +183,9 @@ describe('native background sync', () => {
       label: 'settings',
       setBackgroundColor: vi.fn(() => Promise.reject(new Error('denied'))),
     });
-    applyTheme('classic');
+    applyTheme('macos');
     await flush();
-    expect(document.documentElement.dataset.theme).toBe('classic');
+    expect(document.documentElement.dataset.theme).toBe('macos');
     warn.mockRestore();
   });
 });
@@ -169,21 +210,21 @@ describe('applyTheme style recalc', () => {
   });
 
   it('forces a reflow while hidden when the theme changes', () => {
-    applyTheme('classic');
+    applyTheme('macos');
     expect(reads).toEqual(['none']);
     expect(document.documentElement.style.display).toBe('');
   });
 
   it('does not reflow when the theme is unchanged', () => {
-    applyTheme('classic');
+    applyTheme('macos');
     reads.length = 0;
-    applyTheme('classic');
+    applyTheme('macos');
     expect(reads).toEqual([]);
   });
 
   it('restores a prior inline display value', () => {
     document.documentElement.style.display = 'block';
-    applyTheme('classic');
+    applyTheme('macos');
     expect(reads).toEqual(['none']);
     expect(document.documentElement.style.display).toBe('block');
   });
@@ -191,8 +232,8 @@ describe('applyTheme style recalc', () => {
 
 describe('setThemeSetting', () => {
   it('persists the theme key', async () => {
-    await setThemeSetting('classic');
-    expect(storeSet).toHaveBeenCalledWith('theme', 'classic');
+    await setThemeSetting('macos');
+    expect(storeSet).toHaveBeenCalledWith('theme', 'macos');
   });
 });
 

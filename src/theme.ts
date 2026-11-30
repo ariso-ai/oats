@@ -5,11 +5,26 @@ import { getThemeSetting } from './tauri';
 
 export { parseTheme, type Theme };
 
-/** Native window backgrounds, matching `--bg-window` (and Rust `settings_background`). */
-const NATIVE_BACKGROUND: Record<Theme, [number, number, number, number]> = {
+type Rgba = [number, number, number, number];
+
+/** Native window backgrounds, matching `--bg-window` (and Rust `settings_background`).
+ *  The macOS theme follows the system appearance. */
+const NATIVE_BACKGROUND: { default: Rgba; macosLight: Rgba; macosDark: Rgba } = {
   default: [247, 246, 244, 255],
-  classic: [242, 242, 242, 255],
+  macosLight: [236, 236, 236, 255],
+  macosDark: [30, 30, 30, 255],
 };
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+function darkQuery(): MediaQueryList | undefined {
+  return typeof window.matchMedia === 'function' ? window.matchMedia(DARK_QUERY) : undefined;
+}
+
+function nativeBackground(t: Theme): Rgba {
+  if (t === 'default') return NATIVE_BACKGROUND.default;
+  return darkQuery()?.matches ? NATIVE_BACKGROUND.macosDark : NATIVE_BACKGROUND.macosLight;
+}
 
 /** Keeps the Settings window's native background (visible on resize/overscroll)
  *  in step with the theme. Only the settings window holds the capability. */
@@ -17,7 +32,7 @@ export async function syncNativeBackground(t: Theme): Promise<void> {
   try {
     const win = getCurrentWindow();
     if (win.label !== 'settings') return;
-    await win.setBackgroundColor(NATIVE_BACKGROUND[t]);
+    await win.setBackgroundColor(nativeBackground(t));
   } catch (e) {
     console.warn('theme: failed to sync native background', e);
   }
@@ -49,21 +64,31 @@ const BOOT_TIMEOUT_MS = 300;
 export async function initTheme(): Promise<() => void> {
   let unlisten: () => void = () => {};
   let disposed = false;
+  let current: Theme = 'default';
+  const apply = (t: Theme) => {
+    current = t;
+    applyTheme(t);
+  };
+
+  // The macOS native background tracks light/dark, so re-sync when it flips.
+  const mq = darkQuery();
+  const onAppearanceChange = () => void syncNativeBackground(current);
+  mq?.addEventListener('change', onAppearanceChange);
 
   let settled = false;
   const work = (async () => {
     try {
-      applyTheme(await getThemeSetting());
+      apply(await getThemeSetting());
       settled = true;
     } catch (e) {
       settled = true;
       console.warn('theme: failed to read setting', e);
-      applyTheme('default');
+      apply('default');
       return;
     }
     try {
       const store = await load('settings.json', { autoSave: true });
-      const off = await store.onKeyChange('theme', (v) => applyTheme(parseTheme(v)));
+      const off = await store.onKeyChange('theme', (v) => apply(parseTheme(v)));
       if (disposed) off();
       else unlisten = off;
     } catch (e) {
@@ -74,7 +99,7 @@ export async function initTheme(): Promise<() => void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<void>((resolve) => {
     timer = setTimeout(() => {
-      if (!settled) applyTheme('default');
+      if (!settled) apply('default');
       resolve();
     }, BOOT_TIMEOUT_MS);
   });
@@ -83,6 +108,7 @@ export async function initTheme(): Promise<() => void> {
 
   return () => {
     disposed = true;
+    mq?.removeEventListener('change', onAppearanceChange);
     unlisten();
   };
 }

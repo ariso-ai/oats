@@ -200,3 +200,7 @@ base font) go once in `main.css` under `:root[data-theme="macos"]`.
 - Runtime effects vs recreate-on-switch for the Library window.
 - Exact list of selectable content regions.
 - Order of view migration (suggest Settings → Library → detail/popovers → prompts/rest).
+
+## Deviations from the design
+
+- **Dark first-frame flash.** Rust cannot cheaply read the system appearance before the Settings window exists, so `settings_background` always returns the light `#ececec` for the macOS theme. A dark-mode user may see a light native background for one frame on the first Settings open; the frontend then syncs the dark `#1e1e1e` background (and keeps it in step with later appearance changes).
