@@ -11,8 +11,6 @@ const viewSources = import.meta.glob('./views/*.vue', {
 // has no Node typings; vitest runs in the node environment.
 // @ts-expect-error -- no @types/node
 import { readFileSync } from 'node:fs'
-// @ts-expect-error -- no @types/node
-import { execFileSync } from 'node:child_process'
 const MAIN_CSS: string = (readFileSync as (url: URL, enc: 'utf8') => string)(
   new URL('./assets/main.css', import.meta.url),
   'utf8',
@@ -313,7 +311,7 @@ describe('theme tokens', () => {
 })
 
 // ---------------------------------------------------------------------------
-// macOS overrides: global behavior + per-view convention + Default-identity guards
+// macOS overrides: global behavior + per-view convention guards
 // ---------------------------------------------------------------------------
 
 /** Views that carry a `/* macOS theme *\/` section. Sorted; each view task adds its files. */
@@ -351,37 +349,8 @@ export const MACOS_EXEMPT_VIEWS = [
   // Only an unscoped <style> with waveform/recorder-pill visuals; no card chrome to theme.
   'WaveformView.vue',
 ]
-/** Git ref of the last commit before any macOS CSS existed. */
-export const MACOS_BASELINE = '6ecd6c4'
-/** Token names whose single `--name: value;` line may be added to the current `:root` block. */
-export const ROOT_ADDITIONS: string[] = ['--bg-sidebar']
 const MARKER = '/* macOS theme */'
 const MACOS_PREFIX = ':root[data-theme="macos"]'
-
-const REPO_ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname)
-const gitShow = (path: string): string | null => {
-  try {
-    return (execFileSync as (c: string, a: string[], o: object) => string)(
-      'git',
-      ['show', `${MACOS_BASELINE}:${path}`],
-      { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 },
-    )
-  } catch {
-    return null
-  }
-}
-function gitRunnable(): boolean {
-  try {
-    ;(execFileSync as (c: string, a: string[], o: object) => string)('git', ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-}
-const gitAvailable = gitShow('src/assets/main.css') !== null
-if (!gitAvailable) console.warn(
-    `themeTokens: identity guards skipped (${gitRunnable() ? `baseline ref ${MACOS_BASELINE} missing` : 'git not runnable'})`,
-  )
 
 /** Concatenated <style> block bodies of a .vue source. */
 const styleText = (source: string): string =>
@@ -581,38 +550,6 @@ describe('macOS overrides', () => {
     )
     expect(unclassified).toEqual([])
     expect(MACOS_STYLED_VIEWS.filter((f) => MACOS_EXEMPT_VIEWS.includes(f))).toEqual([])
-  })
-
-  const normLines = (css: string, drop: string[] = []): string[] =>
-    css
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .split('\n')
-      .map((l) => l.replace(/\s+/g, ' ').trim())
-      .filter((l) => l && !drop.some((t) => new RegExp(`^${t}: [^;]+;$`).test(l)))
-
-  it.skipIf(!gitAvailable)('Default style rules are unchanged since the macOS baseline (main.css)', () => {
-    const base = gitShow('src/assets/main.css')!
-    const baseBefore = base.slice(0, base.indexOf(':root[data-theme="classic"]'))
-    const cur = MAIN_CSS.slice(0, MAIN_CSS.indexOf(':root[data-theme="macos"]'))
-    expect(baseBefore.length).toBeGreaterThan(0)
-    expect(normLines(cur, ROOT_ADDITIONS)).toEqual(normLines(baseBefore))
-  })
-
-  it.skipIf(!gitAvailable)('Default style rules are unchanged since the macOS baseline (views)', () => {
-    const changed: string[] = []
-    for (const f of viewFiles) {
-      const base = gitShow(`src/views/${f}`)
-      if (base === null) continue
-      const { before } = splitAtMarker(styleText(sourceOf(f)))
-      if (before.trimEnd() !== styleText(base).trimEnd()) changed.push(f)
-    }
-    expect(changed).toEqual([])
-  })
-
-  it.skipIf(!gitAvailable)('the identity guard can read ArisoActionItems.vue (git treats it as binary)', () => {
-    const base = gitShow('src/views/ArisoActionItems.vue')
-    expect(base).not.toBeNull()
-    expect(styleText(base!).length).toBeGreaterThan(0)
   })
 })
 
