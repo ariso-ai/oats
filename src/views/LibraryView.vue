@@ -422,6 +422,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -1659,6 +1660,13 @@ async function recoverActiveRecording(): Promise<void> {
   } catch (e) {
     console.error('Failed to query active recording', e);
   }
+}
+
+// The macOS theme creates this window with a native sidebar vibrancy material
+// and passes ?material=sidebar so CSS can make the page background transparent.
+const route = useRoute();
+if (route.query.material === 'sidebar') {
+  document.documentElement.dataset.material = 'sidebar';
 }
 
 onMounted(() => {

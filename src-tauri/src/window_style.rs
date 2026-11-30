@@ -12,6 +12,13 @@ pub(crate) fn settings_background(theme: Option<&str>) -> Color {
     }
 }
 
+/// Whether the Meetings window should be created with the native sidebar
+/// vibrancy material (macOS theme only).
+#[cfg(target_os = "macos")]
+pub(crate) fn library_uses_sidebar_material(theme: Option<&str>) -> bool {
+    matches!(theme, Some("macos") | Some("classic"))
+}
+
 pub(crate) fn stored_theme<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     use tauri_plugin_store::StoreExt;
     app.store("settings.json")
@@ -82,6 +89,15 @@ mod tests {
     fn macos_theme_gets_macos_background() {
         assert_eq!(settings_background(Some("macos")), Color(236, 236, 236, 255));
         assert_eq!(settings_background(Some("classic")), Color(236, 236, 236, 255));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sidebar_material_only_for_macos_theme() {
+        assert!(library_uses_sidebar_material(Some("macos")));
+        assert!(library_uses_sidebar_material(Some("classic")));
+        assert!(!library_uses_sidebar_material(None));
+        assert!(!library_uses_sidebar_material(Some("default")));
     }
 
     #[test]

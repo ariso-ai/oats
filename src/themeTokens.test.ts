@@ -582,3 +582,18 @@ describe('macOS overrides', () => {
     expect(styleText(base!).length).toBeGreaterThan(0)
   })
 })
+
+describe('sidebar material transparency', () => {
+  it('main.css makes html/body transparent only under the macOS sidebar-material selector', () => {
+    const css = MAIN_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+    const SCOPE = ':root[data-theme="macos"][data-material="sidebar"]'
+    const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    const transparentHtmlBody = rules.filter(([, sel, body]) =>
+      /background(-color)?\s*:\s*transparent/.test(body) &&
+      sel.split(',').some((s) => /(^|\s)(html|body|:root)(\s|$|\[|:)/.test(s.trim())),
+    )
+    expect(transparentHtmlBody.length).toBe(1)
+    const sels = transparentHtmlBody[0][1].split(',').map((s) => s.trim())
+    expect(sels).toEqual([SCOPE, `${SCOPE} body`])
+  })
+})

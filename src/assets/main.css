@@ -539,3 +539,10 @@
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* Library window with the native sidebar vibrancy material: the page itself must
+   not paint over it. Set by LibraryView from ?material=sidebar. */
+:root[data-theme="macos"][data-material="sidebar"],
+:root[data-theme="macos"][data-material="sidebar"] body {
+  background: transparent;
+}

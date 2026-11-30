@@ -2777,11 +2777,29 @@ pub(crate) fn open_library_window(app: &tauri::AppHandle) -> Result<(), String> 
     // extend under the traffic lights, so the in-app panel toggle can sit on
     // the same row, just to the right of them.
     #[cfg(target_os = "macos")]
-    let builder =
-        WebviewWindowBuilder::new(app, "library", WebviewUrl::App("/#/library".into()))
+    let builder = {
+        // Under the macOS theme the window is transparent with the native
+        // sidebar vibrancy; the page learns of it via ?material=sidebar.
+        let sidebar = crate::window_style::library_uses_sidebar_material(
+            crate::window_style::stored_theme(app).as_deref(),
+        );
+        let url = if sidebar { "/#/library?material=sidebar" } else { "/#/library" };
+        let builder = WebviewWindowBuilder::new(app, "library", WebviewUrl::App(url.into()))
             .title("Meetings")
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true);
+        if sidebar {
+            use tauri::window::{Effect, EffectState, EffectsBuilder};
+            builder.transparent(true).effects(
+                EffectsBuilder::new()
+                    .effect(Effect::Sidebar)
+                    .state(EffectState::FollowsWindowActiveState)
+                    .build(),
+            )
+        } else {
+            builder
+        }
+    };
     // Tauri's overlay title-bar style is macOS-only. Its supported Windows
     // custom-titlebar path is an undecorated window plus webview controls;
     // shadow(true) restores the Windows 11 border, rounded corners and shadow.
