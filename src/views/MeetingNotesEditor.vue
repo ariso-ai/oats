@@ -179,4 +179,35 @@ onBeforeUnmount(() => {
   border-left: 3px solid var(--border-locate);
   color: var(--text-quote);
 }
+
+/* macOS theme */
+/* 13px body with headings on the same scale. The read-only editor is
+   contenteditable="false", which main.css's text-entry rule skips, so the
+   surface restores selection itself. */
+:root[data-theme="macos"] .meeting-notes-editor :deep(.meeting-notes-prosemirror) {
+  padding: 12px 0 44px;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .meeting-notes-editor :deep(.meeting-notes-prosemirror h2) {
+  margin: 18px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .meeting-notes-editor :deep(.meeting-notes-prosemirror h3) {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .meeting-notes-editor :deep(.meeting-notes-prosemirror p) {
+  margin: 5px 0;
+}
+
+:root[data-theme="macos"] .meeting-notes-editor :deep(.meeting-notes-prosemirror blockquote) {
+  border-left-width: 2px;
+}
 </style>

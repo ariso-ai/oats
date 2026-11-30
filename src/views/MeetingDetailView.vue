@@ -2403,4 +2403,518 @@ const durationLabel = computed<string | null>(() => {
 .md :deep(a) { color: var(--brand); text-decoration: underline; }
 .md :deep(blockquote) { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--border-alt); color: var(--text-secondary); }
 .md :deep(*:last-child) { margin-bottom: 0; }
+
+/* macOS theme */
+/* Meeting detail: flat in the opaque content column (no floating card), 13px
+   type, push buttons, a segmented control for the tabs, grouped boxes for the
+   accordion and coaching, popover-style attendees menu, no hover fills. */
+:root[data-theme="macos"] .card {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="macos"] .card-state,
+:root[data-theme="macos"] .content-empty {
+  font-size: 13px;
+}
+
+/* Header. */
+:root[data-theme="macos"] .card-head {
+  padding: 4px 18px 10px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .head-title {
+  letter-spacing: -0.2px;
+}
+
+:root[data-theme="macos"] .head-title--editable:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="macos"] .head-title--editable:hover::after {
+  color: var(--text-ghost);
+}
+
+:root[data-theme="macos"] .head-title--editable:focus-visible,
+:root[data-theme="macos"] .notes-title--editable:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .head-title--input,
+:root[data-theme="macos"] .notes-title--input {
+  border-width: 0.5px;
+  border-color: var(--border-strong);
+  border-radius: 5px;
+}
+
+:root[data-theme="macos"] .head-title--input:focus,
+:root[data-theme="macos"] .notes-title--input:focus {
+  border-color: var(--border-strong);
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .head-title-error,
+:root[data-theme="macos"] .note-delete-error,
+:root[data-theme="macos"] .clip-delete-error,
+:root[data-theme="macos"] .transcript-download-error {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .note-delete-error {
+  padding: 6px 18px 0;
+}
+
+:root[data-theme="macos"] .head-actions {
+  gap: 6px;
+}
+
+/* Push buttons: 22px, 6px radius, hairline + faint shadow. Delete keeps red
+   text as the destructive action. */
+:root[data-theme="macos"] .btn-share,
+:root[data-theme="macos"] .btn-open-ariso,
+:root[data-theme="macos"] .note-del-btn,
+:root[data-theme="macos"] .clip-del-btn,
+:root[data-theme="macos"] .tab-retry,
+:root[data-theme="macos"] .tab-regen,
+:root[data-theme="macos"] .tab-download,
+:root[data-theme="macos"] .tab-audio :deep(.play-btn) {
+  gap: 4px;
+  height: 22px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .note-del-btn,
+:root[data-theme="macos"] .clip-del-btn,
+:root[data-theme="macos"] .note-del-btn:hover:not(:disabled),
+:root[data-theme="macos"] .clip-del-btn:hover:not(:disabled) {
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--danger);
+}
+
+:root[data-theme="macos"] .btn-share:hover,
+:root[data-theme="macos"] .btn-open-ariso:hover,
+:root[data-theme="macos"] .btn-icon:hover,
+:root[data-theme="macos"] .tab-retry:hover:not(:disabled),
+:root[data-theme="macos"] .tab-regen:hover,
+:root[data-theme="macos"] .tab-download:hover:not(:disabled),
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:hover:not(:disabled)) {
+  background: var(--bg-surface);
+}
+
+:root[data-theme="macos"] .btn-share:active,
+:root[data-theme="macos"] .btn-open-ariso:active,
+:root[data-theme="macos"] .btn-icon:active,
+:root[data-theme="macos"] .note-del-btn:active:not(:disabled),
+:root[data-theme="macos"] .clip-del-btn:active:not(:disabled),
+:root[data-theme="macos"] .tab-retry:active:not(:disabled),
+:root[data-theme="macos"] .tab-regen:active,
+:root[data-theme="macos"] .tab-download:active:not(:disabled),
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:active:not(:disabled)) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .btn-share:focus-visible,
+:root[data-theme="macos"] .btn-open-ariso:focus-visible,
+:root[data-theme="macos"] .btn-icon:focus-visible,
+:root[data-theme="macos"] .note-del-btn:focus-visible,
+:root[data-theme="macos"] .clip-del-btn:focus-visible,
+:root[data-theme="macos"] .tab-retry:focus-visible,
+:root[data-theme="macos"] .tab-regen:focus-visible,
+:root[data-theme="macos"] .tab-download:focus-visible,
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Close: an icon-only push button. */
+:root[data-theme="macos"] .btn-icon {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .head-actions .ic,
+:root[data-theme="macos"] .tab-regen .ic,
+:root[data-theme="macos"] .tab-download .ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* Native audio controls at push-button height beside Download. */
+:root[data-theme="macos"] .tab-audio :deep(.audio-el) {
+  height: 24px;
+}
+
+/* Meta band: no window-colored strip, just a hairline under the row. */
+:root[data-theme="macos"] .card-meta {
+  gap: 14px;
+  padding: 7px 18px;
+  background: transparent;
+  border-bottom-width: 0.5px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .meta-item .ic {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .dur {
+  font-size: 13px;
+}
+
+/* Avatar rings take the content column color they sit on. */
+:root[data-theme="macos"] .avatar {
+  border-color: var(--bg-surface);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="macos"] .avatar {
+    border-color: var(--bg-window);
+  }
+}
+
+:root[data-theme="macos"] .avatar--more {
+  border-width: 0.5px;
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="macos"] .attendees-label,
+:root[data-theme="macos"] .speakers-label {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .attendees-trigger:hover,
+:root[data-theme="macos"] .speakers-trigger:hover {
+  opacity: 1;
+}
+
+:root[data-theme="macos"] .attendees-trigger:focus-visible,
+:root[data-theme="macos"] .speakers-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .attendees-caret {
+  width: 11px;
+  height: 11px;
+}
+
+/* Attendees menu: a popover. */
+:root[data-theme="macos"] .attendees-menu {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+}
+
+:root[data-theme="macos"] .attendees-menu-head {
+  padding: 8px 12px;
+  font-size: 11px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .attendees-list {
+  padding: 5px;
+  gap: 0;
+}
+
+:root[data-theme="macos"] .attendee-row {
+  padding: 4px 7px;
+  border-radius: 5px;
+}
+
+:root[data-theme="macos"] .attendee-row:hover {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .attendee-role {
+  font-size: 11px;
+}
+
+/* Tags: 11px. */
+:root[data-theme="macos"] .chip {
+  padding: 1px 7px;
+  border-width: 0.5px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .divider {
+  height: 0.5px;
+}
+
+/* Tabs: segmented control. */
+:root[data-theme="macos"] .card-tabs {
+  gap: 8px;
+  padding: 10px 18px;
+}
+
+:root[data-theme="macos"] .segment {
+  gap: 0;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--toggle-off);
+}
+
+:root[data-theme="macos"] .seg-btn {
+  padding: 1px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .seg-btn:disabled {
+  color: var(--text-disabled);
+}
+
+:root[data-theme="macos"] .seg-btn--active {
+  background: var(--bg-surface);
+  color: var(--text);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .seg-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .tab-status {
+  gap: 6px;
+  font-size: 11px;
+}
+
+/* Content. */
+:root[data-theme="macos"] .card-content {
+  padding: 6px 18px 24px;
+}
+
+:root[data-theme="macos"] .notes-head {
+  margin-bottom: 6px;
+}
+
+:root[data-theme="macos"] .notes-title--editable:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="macos"] .notes-title--editable:hover::after {
+  color: var(--text-ghost);
+}
+
+:root[data-theme="macos"] .sec {
+  margin-bottom: 18px;
+}
+
+:root[data-theme="macos"] .sec-h {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .count {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* Full notes: a grouped box with a disclosure row. */
+:root[data-theme="macos"] .acc {
+  border-width: 0.5px;
+  border-radius: 10px;
+}
+
+:root[data-theme="macos"] .acc-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .acc-btn:hover {
+  background: var(--bg-surface);
+}
+
+:root[data-theme="macos"] .acc-btn:active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .acc-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-theme="macos"] .chevron {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .acc-body {
+  padding: 12px;
+  border-top-width: 0.5px;
+}
+
+/* Assessment and coaching. */
+:root[data-theme="macos"] .score-circle {
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+}
+
+:root[data-theme="macos"] .score-label,
+:root[data-theme="macos"] .assess-block,
+:root[data-theme="macos"] .coach-h,
+:root[data-theme="macos"] .coach-list,
+:root[data-theme="macos"] .coach-pattern p {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .score-sub {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .coaching {
+  padding: 12px;
+  border-width: 0.5px;
+}
+
+:root[data-theme="macos"] .coach-pattern {
+  border-top-width: 0.5px;
+}
+
+/* Section labels in body ink; the colored bullets carry the meaning (green and
+   amber text are too faint in macOS). */
+:root[data-theme="macos"] .coach-h {
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .coach-h--green,
+:root[data-theme="macos"] .coach-h--amber {
+  color: var(--text);
+}
+
+/* Recordings list. */
+:root[data-theme="macos"] .clip-row {
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+:root[data-theme="macos"] .clip-row--active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .clip-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-theme="macos"] .clip-label {
+  font-weight: 400;
+  color: var(--text);
+}
+
+/* Transcript and rendered notes: 13px body. */
+:root[data-theme="macos"] .transcript {
+  gap: 8px;
+}
+
+:root[data-theme="macos"] .transcript-line {
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme="macos"] .transcript-ts {
+  min-width: 42px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .md {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme="macos"] .md :deep(h1) {
+  font-size: 15px;
+}
+
+:root[data-theme="macos"] .md :deep(h2) {
+  font-size: 14px;
+}
+
+:root[data-theme="macos"] .md :deep(h3) {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .md :deep(h1),
+:root[data-theme="macos"] .md :deep(h2),
+:root[data-theme="macos"] .md :deep(h3) {
+  margin: 14px 0 6px;
+}
+
+:root[data-theme="macos"] .md :deep(p) {
+  margin: 0 0 8px;
+}
+
+:root[data-theme="macos"] .md :deep(a) {
+  color: var(--accent);
+}
+
+:root[data-theme="macos"] .md :deep(blockquote) {
+  border-left-width: 2px;
+}
+
+/* Content people copy: title, date line, rendered notes/summary/prep, the
+   transcript (timestamps and speakers too), attendees, assessment, coaching,
+   clip labels and errors. */
+:root[data-theme="macos"] .head-title,
+:root[data-theme="macos"] .head-sub,
+:root[data-theme="macos"] .notes-title,
+:root[data-theme="macos"] .dur,
+:root[data-theme="macos"] .md,
+:root[data-theme="macos"] .transcript,
+:root[data-theme="macos"] .transcript-ts,
+:root[data-theme="macos"] .transcript-content,
+:root[data-theme="macos"] .transcript-speaker,
+:root[data-theme="macos"] .attendee-name,
+:root[data-theme="macos"] .attendee-email,
+:root[data-theme="macos"] .score-label,
+:root[data-theme="macos"] .assess-block p,
+:root[data-theme="macos"] .coach-list,
+:root[data-theme="macos"] .coach-pattern p,
+:root[data-theme="macos"] .clip-label,
+:root[data-theme="macos"] .card-state--error,
+:root[data-theme="macos"] .transcript-failure,
+:root[data-theme="macos"] .head-title-error,
+:root[data-theme="macos"] .note-delete-error,
+:root[data-theme="macos"] .clip-delete-error,
+:root[data-theme="macos"] .transcript-download-error {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

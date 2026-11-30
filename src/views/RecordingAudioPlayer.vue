@@ -109,4 +109,35 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-width: 0;
 }
+
+/* macOS theme */
+/* Play: a push button (the tab-row copy in MeetingDetailView matches). */
+:root[data-theme="macos"] .play-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  transform: none;
+}
+
+:root[data-theme="macos"] .play-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .play-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .play-btn--error {
+  color: var(--danger);
+}
 </style>

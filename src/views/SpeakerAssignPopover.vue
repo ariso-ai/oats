@@ -297,4 +297,152 @@ function initials(input?: string): string {
 .sp-result-text { display: flex; flex-direction: column; min-width: 0; }
 .sp-result-name { font-size: 13px; color: var(--text-name); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-result-email { font-size: 11px; color: var(--text-hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* macOS theme */
+/* Popover: 10px radius, grouped popover color, system shadow; 13px rows with
+   small push buttons, no hover fills. */
+:root[data-theme="macos"] .sp-pop {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+  font-family: inherit;
+}
+
+:root[data-theme="macos"] .sp-head {
+  padding: 10px 14px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .sp-head h3 {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .sp-count {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .sp-close:hover {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .sp-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .sp-err {
+  border-bottom-width: 0.5px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .sp-row {
+  padding: 8px 14px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .sp-play {
+  border-width: 0.5px;
+}
+
+:root[data-theme="macos"] .sp-play:hover:not(.playing) {
+  background: var(--brand-soft);
+}
+
+:root[data-theme="macos"] .sp-play:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Score and confirmed chips: neutral text on their tint (green/amber text is
+   too faint at 10-11px). */
+:root[data-theme="macos"] .sp-score,
+:root[data-theme="macos"] .sp-confirmed {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .sp-confirmed .ic {
+  color: var(--success);
+}
+
+:root[data-theme="macos"] .sp-outranked {
+  color: var(--text-secondary);
+}
+
+/* Small push buttons; Confirm is the default button. */
+:root[data-theme="macos"] .sp-btn {
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .sp-btn:hover {
+  background: var(--bg-surface);
+}
+
+:root[data-theme="macos"] .sp-btn:active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .sp-btn--confirm,
+:root[data-theme="macos"] .sp-btn--confirm:hover,
+:root[data-theme="macos"] .sp-btn--confirm:active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .sp-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .sp-input {
+  height: 22px;
+  padding: 0 6px;
+  border-width: 0.5px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .sp-input:focus {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .sp-result {
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+:root[data-theme="macos"] .sp-result:hover {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .sp-result:focus-visible {
+  background: var(--bg-active);
+  outline: none;
+}
+
+:root[data-theme="macos"] .sp-hint {
+  color: var(--text-secondary);
+}
+
+/* Speaker and teammate names are content people copy. */
+:root[data-theme="macos"] .sp-speaker,
+:root[data-theme="macos"] .sp-name,
+:root[data-theme="macos"] .sp-result-name,
+:root[data-theme="macos"] .sp-result-email,
+:root[data-theme="macos"] .sp-err {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

@@ -120,4 +120,103 @@ function startEdit(speakerId: number): void {
 .lsp-input:disabled { background: var(--bg-window); color: var(--text-hint); }
 
 .lsp-foot { margin: 0; padding: 9px 14px; border-top: 1px solid var(--border-alt); background: var(--bg-popover-alt); font-size: 11px; line-height: 1.4; color: var(--text-secondary); flex-shrink: 0; }
+
+/* macOS theme */
+/* Popover: 10px radius, grouped popover color, system shadow; 13px rows with a
+   small Rename push button and a 22px text field. */
+:root[data-theme="macos"] .lsp-pop {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+  font-family: inherit;
+}
+
+:root[data-theme="macos"] .lsp-head {
+  padding: 10px 14px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .lsp-head h3 {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .lsp-count {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .lsp-close:hover {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .lsp-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .lsp-err {
+  border-bottom-width: 0.5px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .lsp-row {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .lsp-name {
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .lsp-btn {
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .lsp-btn:hover {
+  background: var(--bg-surface);
+}
+
+:root[data-theme="macos"] .lsp-btn:active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .lsp-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .lsp-input {
+  height: 22px;
+  padding: 0 6px;
+  border-width: 0.5px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .lsp-input:focus {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .lsp-foot {
+  border-top-width: 0.5px;
+  background: transparent;
+}
+
+/* Speaker labels and the error are content people copy. */
+:root[data-theme="macos"] .lsp-name,
+:root[data-theme="macos"] .lsp-err {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

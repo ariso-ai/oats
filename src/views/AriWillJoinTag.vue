@@ -45,4 +45,27 @@ const title = computed(() =>
   width: 12px;
   height: 12px;
 }
+
+/* macOS theme */
+/* 11px tag. Joined: body-colored label with a green glyph (green text is too
+   faint at this size). */
+:root[data-theme="macos"] .ari-tag {
+  gap: 3px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+:root[data-theme="macos"] .ari-tag--joined {
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .ari-tag--joined .ari-tag__icon {
+  color: var(--success);
+}
+
+:root[data-theme="macos"] .ari-tag__icon {
+  width: 10px;
+  height: 10px;
+}
 </style>

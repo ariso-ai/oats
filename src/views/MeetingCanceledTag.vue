@@ -27,4 +27,18 @@
   width: 12px;
   height: 12px;
 }
+
+/* macOS theme */
+/* 11px tag. */
+:root[data-theme="macos"] .canceled-tag {
+  gap: 3px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+:root[data-theme="macos"] .canceled-tag__icon {
+  width: 10px;
+  height: 10px;
+}
 </style>

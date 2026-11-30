@@ -401,4 +401,202 @@ onMounted(async () => {
 .err { margin: 0; font-size: 12px; color: var(--danger); }
 .hint { margin: 0; font-size: 12px; color: var(--text-dim); }
 .err-box { padding: 8px 10px; background: var(--danger-bg-soft); border: 1px solid var(--danger-border-pale); border-radius: 8px; font-size: 13px; color: var(--danger-text); }
+
+/* macOS theme */
+/* Popover: 10px radius, grouped popover color, system shadow; 13px type, 22px
+   text fields and push buttons, no hover fills. */
+:root[data-theme="macos"] .share-pop {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+  font-family: inherit;
+}
+
+:root[data-theme="macos"] .share-head {
+  padding: 10px 14px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .share-head h3 {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .share-body {
+  padding: 12px 14px 14px;
+  gap: 12px;
+}
+
+:root[data-theme="macos"] .divider {
+  height: 0.5px;
+}
+
+:root[data-theme="macos"] .unshare-confirm {
+  border-width: 0.5px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .avatar-lg {
+  width: 40px;
+  height: 40px;
+  font-size: 13px;
+}
+
+/* Text fields: 22px, 5px radius, hairline border, accent focus ring. */
+:root[data-theme="macos"] .email-input,
+:root[data-theme="macos"] .expiry-input {
+  height: 22px;
+  border-width: 0.5px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .email-input {
+  padding: 0 6px;
+}
+
+:root[data-theme="macos"] .expiry-input {
+  padding: 0 40px 0 6px;
+}
+
+:root[data-theme="macos"] .email-input:focus,
+:root[data-theme="macos"] .expiry-input:focus {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .expiry-unit {
+  right: 6px;
+  height: 22px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .email-row {
+  align-items: center;
+}
+
+:root[data-theme="macos"] .vis-toggle {
+  color: var(--text);
+}
+
+/* Copy link reads as a link, not green text. */
+:root[data-theme="macos"] .copy-link {
+  font-weight: 400;
+  color: var(--accent);
+}
+
+:root[data-theme="macos"] .vis-toggle:focus-visible,
+:root[data-theme="macos"] .copy-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .vis-menu {
+  border-width: 0.5px;
+  border-radius: 6px;
+}
+
+:root[data-theme="macos"] .vis-item {
+  padding: 6px 10px;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .vis-item:hover:not(:disabled) {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .vis-item:focus-visible {
+  background: var(--bg-active);
+  outline: none;
+}
+
+:root[data-theme="macos"] .expiry-row label {
+  font-weight: 400;
+  color: var(--text);
+}
+
+/* Days menu: a pop-up menu under the field. */
+:root[data-theme="macos"] .day-menu {
+  top: 26px;
+  padding: 5px;
+  border-width: 0.5px;
+  border-radius: 6px;
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-menu);
+}
+
+:root[data-theme="macos"] .day-opt {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .day-opt:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .day-opt.active,
+:root[data-theme="macos"] .day-opt.active:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* Push buttons; Unshare keeps red text as the destructive action. */
+:root[data-theme="macos"] .btn-secondary,
+:root[data-theme="macos"] .btn-ghost,
+:root[data-theme="macos"] .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .btn-danger {
+  color: var(--danger);
+}
+
+:root[data-theme="macos"] .btn-secondary:active:not(:disabled),
+:root[data-theme="macos"] .btn-ghost:active:not(:disabled),
+:root[data-theme="macos"] .btn-danger:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .btn-secondary:focus-visible,
+:root[data-theme="macos"] .btn-ghost:focus-visible,
+:root[data-theme="macos"] .btn-danger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .err,
+:root[data-theme="macos"] .hint {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .err-box {
+  border-width: 0.5px;
+  font-size: 13px;
+}
+
+/* Names, the unshare prompt and errors are content people copy. */
+:root[data-theme="macos"] .avatar-name,
+:root[data-theme="macos"] .unshare-text,
+:root[data-theme="macos"] .err,
+:root[data-theme="macos"] .err-box,
+:root[data-theme="macos"] .hint {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

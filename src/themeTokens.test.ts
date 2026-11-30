@@ -318,10 +318,22 @@ describe('theme tokens', () => {
 
 /** Views that carry a `/* macOS theme *\/` section. Sorted; each view task adds its files. */
 export const MACOS_STYLED_VIEWS: string[] = [
+  'AriJoinConfirmDialog.vue',
+  'AriWillJoinTag.vue',
+  'ArisoActionItems.vue',
   'LibrarySearchPalette.vue',
   'LibraryView.vue',
+  'LocalSpeakerRenamePopover.vue',
+  'MeetingCanceledTag.vue',
+  'MeetingDetailView.vue',
+  'MeetingNotesEditor.vue',
   'PendingUploads.vue',
+  'RecordingAudioPlayer.vue',
+  'RecordingDeleteConfirmDialog.vue',
+  'RecordingStartChoiceDialog.vue',
   'SettingsView.vue',
+  'ShareMeetingPopover.vue',
+  'SpeakerAssignPopover.vue',
   'TodosView.vue',
   'UpNextCard.vue',
 ]
@@ -644,5 +656,44 @@ describe('sidebar material transparency', () => {
       r.selectors.includes(':root[data-theme="macos"] .detail-wrap'),
     )
     expect(detail.some((r) => /background(-color)?\s*:\s*var\(--bg-/.test(r.body))).toBe(true)
+  })
+})
+
+describe('macOS keeps meeting content selectable', () => {
+  /** Rules of a view's macOS section: selector list + body. */
+  const sectionRules = (file: string): { selectors: string[]; body: string }[] => {
+    const { section } = splitAtMarker(styleText(sourceOf(file)))
+    const text = (section ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
+    return [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: splitTopLevel(m[1].replace(/\s+/g, ' ')),
+      body: m[2],
+    }))
+  }
+  const SELECTABLE: Record<string, string[]> = {
+    'MeetingDetailView.vue': [
+      '.head-title',
+      '.head-sub',
+      '.notes-title',
+      '.md',
+      '.transcript',
+      '.transcript-ts',
+      '.transcript-content',
+      '.transcript-speaker',
+      '.attendee-name',
+      '.attendee-email',
+      '.assess-block p',
+      '.coach-list',
+    ],
+    'MeetingNotesEditor.vue': ['.meeting-notes-editor :deep(.meeting-notes-prosemirror)'],
+    'ArisoActionItems.vue': ['.ai-text', '.ai-name'],
+    'ShareMeetingPopover.vue': ['.avatar-name', '.unshare-text'],
+    'SpeakerAssignPopover.vue': ['.sp-speaker', '.sp-name', '.sp-result-name', '.sp-result-email'],
+    'LocalSpeakerRenamePopover.vue': ['.lsp-name'],
+  }
+  it.each(Object.entries(SELECTABLE))('%s restores user-select: text on its content', (file, classes) => {
+    const rules = sectionRules(file).filter((r) => /(^|[\s;])user-select:\s*text\b/.test(r.body))
+    const covered = new Set(rules.flatMap((r) => r.selectors))
+    const missing = classes.filter((c) => !covered.has(`${MACOS_PREFIX} ${c}`))
+    expect(missing).toEqual([])
   })
 })

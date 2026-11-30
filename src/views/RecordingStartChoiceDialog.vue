@@ -99,4 +99,65 @@ defineEmits<{ (e: 'continue'): void; (e: 'new'): void; (e: 'cancel'): void }>();
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* macOS theme */
+/* Alert: 10px popover card with a system shadow, alert type scale, push
+   buttons with the default button in the accent. */
+:root[data-theme="macos"] .rec-choice__card {
+  padding: 16px;
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+}
+
+:root[data-theme="macos"] .rec-choice__title {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+:root[data-theme="macos"] .rec-choice__body {
+  font-size: 11px;
+  line-height: 1.4;
+  margin: 0 0 14px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Push buttons: 22px, 6px radius, hairline + faint shadow. */
+:root[data-theme="macos"] .primary-btn,
+:root[data-theme="macos"] .secondary-btn,
+:root[data-theme="macos"] .secondary-btn:hover:not(:disabled) {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  transform: none;
+}
+
+:root[data-theme="macos"] .secondary-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+/* Continue: the default button. */
+:root[data-theme="macos"] .primary-btn {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .primary-btn:focus-visible,
+:root[data-theme="macos"] .secondary-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
 </style>
