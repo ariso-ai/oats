@@ -280,6 +280,21 @@ describe('theme tokens', () => {
     expect(macosBody).toMatch(/--accent:\s*#007aff/i)
   })
 
+  it('no macOS-light token other than --accent hardcodes the accent', () => {
+    const offenders = macosTokens.filter((t) => {
+      if (t === '--accent') return false
+      const v = macosBody.match(new RegExp(`${t}\\s*:\\s*([^;]+);`))?.[1] ?? ''
+      return /#007aff|0,\s*122,\s*255/i.test(v)
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('the system-accent @supports override comes after the dark block so it wins in both modes', () => {
+    const sup = MAIN_CSS.indexOf('@supports (color: -apple-system-control-accent)')
+    expect(sup).toBeGreaterThan(-1)
+    expect(sup).toBeGreaterThan(MAIN_CSS.indexOf('@media (prefers-color-scheme: dark)'))
+  })
+
   it('no classic selector remains', () => {
     expect(MAIN_CSS).not.toContain('data-theme="classic"')
   })
