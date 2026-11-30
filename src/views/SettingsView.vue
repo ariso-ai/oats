@@ -3392,6 +3392,9 @@ button.cell-flex {
 
 :root[data-theme="macos"] .icon-btn:focus-visible:not(:disabled) {
   color: var(--danger-strong);
+  /* The Default focus cue is a border color, and the macOS button has no border. */
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 :root[data-theme="macos"] .icon-btn--install:focus-visible:not(:disabled) {

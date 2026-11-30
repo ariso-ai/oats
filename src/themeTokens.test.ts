@@ -798,3 +798,14 @@ describe('macOS overlay scrollbars', () => {
     expect(rules.map((r) => r.body).join('')).toMatch(/background:\s*var\(--scroll-thumb-hover\)/)
   })
 })
+
+describe('macOS focus rings', () => {
+  it('SettingsView icon buttons (borderless under macOS) show the focus ring', () => {
+    const body = sectionRules('SettingsView.vue')
+      .filter((r) => r.selectors.includes(`${MACOS_PREFIX} .icon-btn:focus-visible:not(:disabled)`))
+      .map((r) => r.body)
+      .join('')
+    expect(body).toMatch(/outline:\s*2px solid var\(--focus-ring\)/)
+    expect(body).toMatch(/outline-offset:\s*\d/)
+  })
+})

@@ -77,8 +77,8 @@ defineEmits<{ (e: 'confirm'): void; (e: 'cancel'): void }>();
 }
 
 /* macOS theme */
-/* Alert: 10px popover card with a system shadow, alert type scale, push
-   buttons with the default button in the accent. */
+/* Alert: 10px popover card with a system shadow, alert type scale, and plain
+   push buttons (no default button: Delete is destructive, so neither is accent-filled). */
 :root[data-theme="macos"] .rec-del__card {
   padding: 16px;
   border: none;
