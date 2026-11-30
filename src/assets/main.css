@@ -516,3 +516,52 @@
     --accent: -apple-system-control-accent;
   }
 }
+
+/* macOS theme: behavior. Arrow cursor everywhere, I-beam for text entry, no text
+   selection on interface chrome, 13px SF type, and overlay scrollbars. */
+:root[data-theme="macos"] body {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: 13px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-theme="macos"] * {
+  cursor: default;
+}
+
+:root[data-theme="macos"] input,
+:root[data-theme="macos"] textarea,
+:root[data-theme="macos"] [contenteditable] {
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+:root[data-theme="macos"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root[data-theme="macos"] ::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+}
+
+:root[data-theme="macos"] *:hover::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.25);
+  background-clip: padding-box;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="macos"] *:hover::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    background-clip: padding-box;
+  }
+}

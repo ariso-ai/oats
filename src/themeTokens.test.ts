@@ -10,6 +10,8 @@ const viewSources = import.meta.glob('./views/*.vue', {
 // has no Node typings; vitest runs in the node environment.
 // @ts-expect-error -- no @types/node
 import { readFileSync } from 'node:fs'
+// @ts-expect-error -- no @types/node
+import { execFileSync } from 'node:child_process'
 const MAIN_CSS: string = (readFileSync as (url: URL, enc: 'utf8') => string)(
   new URL('./assets/main.css', import.meta.url),
   'utf8',
@@ -306,5 +308,237 @@ describe('theme tokens', () => {
       return !uses
     })
     expect(unused).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// macOS overrides: global behavior + per-view convention + Default-identity guards
+// ---------------------------------------------------------------------------
+
+/** Views that carry a `/* macOS theme *\/` section. Sorted; each view task adds its files. */
+export const MACOS_STYLED_VIEWS: string[] = []
+/** Views intentionally left without macOS rules. */
+export const MACOS_EXEMPT_VIEWS = ['BootstrapView.vue', 'RecorderStrip.vue']
+/** Git ref of the last commit before any macOS CSS existed. */
+export const MACOS_BASELINE = '6ecd6c4'
+/** Token names whose single `--name: value;` line may be added to the current `:root` block. */
+export const ROOT_ADDITIONS: string[] = []
+const MARKER = '/* macOS theme */'
+const MACOS_PREFIX = ':global(:root[data-theme="macos"])'
+
+const REPO_ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname)
+const gitShow = (path: string): string | null => {
+  try {
+    return (execFileSync as (c: string, a: string[], o: object) => string)(
+      'git',
+      ['show', `${MACOS_BASELINE}:${path}`],
+      { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 },
+    )
+  } catch {
+    return null
+  }
+}
+const gitAvailable = gitShow('src/assets/main.css') !== null
+if (!gitAvailable) console.warn('themeTokens: git baseline unavailable; identity guards skipped')
+
+/** Concatenated <style> block bodies of a .vue source. */
+const styleText = (source: string): string =>
+  [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n')
+
+/** Split `<style>` text at the marker line (trimmed content === MARKER). */
+export function splitAtMarker(style: string): { before: string; section: string | null } {
+  const lines = style.split('\n')
+  const i = lines.findIndex((l) => l.trim() === MARKER)
+  if (i === -1) return { before: style, section: null }
+  return { before: lines.slice(0, i).join('\n'), section: lines.slice(i + 1).join('\n') }
+}
+
+/** Split on commas outside parentheses. */
+function splitTopLevel(v: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of v) {
+    if (ch === '(') depth++
+    if (ch === ')') depth--
+    if (ch === ',' && depth === 0) {
+      out.push(cur)
+      cur = ''
+    } else cur += ch
+  }
+  out.push(cur)
+  return out.map((x) => x.trim()).filter(Boolean)
+}
+
+/** Selectors (and keyframe names) of a style section; @media/@supports wrappers are transparent. */
+export function parseSection(section: string): { selectors: string[]; keyframes: string[] } {
+  const text = section.replace(/\/\*[\s\S]*?\*\//g, '')
+  const selectors: string[] = []
+  const keyframes: string[] = []
+  const stack: boolean[] = [] // true = inside @keyframes
+  let prelude = ''
+  for (const ch of text) {
+    if (ch === '{') {
+      const p = prelude.trim()
+      prelude = ''
+      const inKf = stack[stack.length - 1] === true
+      if (/^@keyframes\b/.test(p)) {
+        keyframes.push(p.replace(/^@keyframes\s+/, '').trim())
+        stack.push(true)
+      } else if (p.startsWith('@')) stack.push(inKf)
+      else {
+        if (!inKf) selectors.push(...splitTopLevel(p))
+        stack.push(inKf)
+      }
+    } else if (ch === '}') {
+      stack.pop()
+      prelude = ''
+    } else if (ch === ';') prelude = ''
+    else prelude += ch
+  }
+  return { selectors, keyframes }
+}
+
+/** Problems with a view's macOS section; empty when valid. */
+export function sectionProblems(style: string): string[] {
+  const { before, section } = splitAtMarker(style)
+  const problems: string[] = []
+  if (section === null) return ['missing marker']
+  if (before.includes('data-theme="macos"')) problems.push('macOS selector above marker')
+  const { selectors, keyframes } = parseSection(section)
+  for (const s of selectors) if (!s.startsWith(MACOS_PREFIX)) problems.push(`unscoped selector: ${s}`)
+  for (const k of keyframes) if (!k.startsWith('macos-')) problems.push(`keyframes not macos- prefixed: ${k}`)
+  return problems
+}
+
+describe('macOS section parser', () => {
+  const good = `.a { color: red; }
+/* macOS theme */
+:global(:root[data-theme="macos"]) .a,
+:global(:root[data-theme="macos"]) .b:not(.c, .d) { color: blue; }
+@media (prefers-color-scheme: dark) {
+  :global(:root[data-theme="macos"]) .a { color: green; }
+}
+@keyframes macos-spin { from { opacity: 0; } to { opacity: 1; } }`
+  it('accepts a valid section', () => {
+    expect(sectionProblems(good)).toEqual([])
+    expect(parseSection(splitAtMarker(good).section!).selectors).toHaveLength(3)
+  })
+  it('rejects an unscoped selector, bad keyframes, and a missing marker', () => {
+    expect(sectionProblems(`/* macOS theme */\n.a { x: y; }`)).toEqual(['unscoped selector: .a'])
+    expect(
+      sectionProblems(`/* macOS theme */\n:global(:root[data-theme="macos"]) .a, .b { x: y; }`),
+    ).toEqual(['unscoped selector: .b'])
+    expect(sectionProblems(`/* macOS theme */\n@keyframes spin { from { x: y; } }`)).toEqual([
+      'keyframes not macos- prefixed: spin',
+    ])
+    expect(sectionProblems(`:root[data-theme="macos"] .a { x: y; }`)).toEqual(['missing marker'])
+    expect(sectionProblems(`:root[data-theme="macos"] .a{}\n/* macOS theme */`)).toEqual([
+      'macOS selector above marker',
+    ])
+  })
+})
+
+/** Rule bodies of main.css whose selector list contains `sel` (exact, after trim). */
+const rulesFor = (sel: string): string[] => {
+  const css = MAIN_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+  const out: string[] = []
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (splitTopLevel(m[1].replace(/\s+/g, ' ')).includes(sel)) out.push(m[2])
+  }
+  return out
+}
+const macosRules = (sel: string) => rulesFor(`:root[data-theme="macos"] ${sel}`.trim())
+
+describe('macOS overrides', () => {
+  it('main.css applies cursor: default under macOS and restores text cursors for text entry', () => {
+    expect(macosRules('*').join('\n')).toMatch(/cursor:\s*default\b/)
+    const text = macosRules('input').join('\n')
+    expect(text).toMatch(/cursor:\s*text\b/)
+    for (const s of ['textarea', '[contenteditable]'])
+      expect(macosRules(s).join('\n')).toMatch(/cursor:\s*text\b/)
+  })
+
+  it('main.css sets user-select: none on body under macOS and restores text on inputs/textarea/contenteditable', () => {
+    expect(macosRules('body').join('\n')).toMatch(/user-select:\s*none\b/)
+    for (const s of ['input', 'textarea', '[contenteditable]'])
+      expect(macosRules(s).join('\n')).toMatch(/user-select:\s*text\b/)
+  })
+
+  it('main.css sets 13px base and the SF font on body under macOS', () => {
+    const body = macosRules('body').join('\n')
+    expect(body).toMatch(/font-size:\s*13px\b/)
+    expect(body).toMatch(/font-family:[^;]*-apple-system/)
+  })
+
+  it('main.css has overlay scrollbars under macOS, visible on hover only', () => {
+    expect(macosRules('::-webkit-scrollbar').join('\n')).toMatch(/width:\s*\d+px/)
+    expect(macosRules('::-webkit-scrollbar-track').join('\n')).toMatch(/background:\s*transparent/)
+    expect(macosRules('::-webkit-scrollbar-thumb').join('\n')).toMatch(/background:\s*transparent/)
+    expect(macosRules('*:hover::-webkit-scrollbar-thumb').join('\n')).toMatch(/rgba\(0,\s*0,\s*0,\s*0?\.25\)/)
+  })
+
+  it('no view forces cursor: pointer with !important', () => {
+    const offenders = viewFiles.filter((f) =>
+      /cursor\s*:\s*pointer\s*!important/.test(styleLines(sourceOf(f)).join('\n')),
+    )
+    expect(offenders).toEqual([])
+  })
+
+  it('MACOS_STYLED_VIEWS lists only existing files, sorted, none exempt', () => {
+    expect(MACOS_STYLED_VIEWS.filter((f) => !viewFiles.includes(f))).toEqual([])
+    expect(MACOS_STYLED_VIEWS).toEqual([...MACOS_STYLED_VIEWS].sort())
+    expect(MACOS_STYLED_VIEWS.filter((f) => MACOS_EXEMPT_VIEWS.includes(f))).toEqual([])
+    expect(MACOS_EXEMPT_VIEWS.filter((f) => !viewFiles.includes(f))).toEqual([])
+  })
+
+  it('macOS view rules are scoped and sectioned', () => {
+    const problems = MACOS_STYLED_VIEWS.flatMap((f) =>
+      sectionProblems(styleText(sourceOf(f))).map((p) => `${f}: ${p}`),
+    )
+    expect(problems).toEqual([])
+    // Unlisted, non-exempt views must not carry macOS selectors at all.
+    const stray = viewFiles.filter(
+      (f) => !MACOS_STYLED_VIEWS.includes(f) && styleText(sourceOf(f)).includes('data-theme="macos"'),
+    )
+    expect(stray).toEqual([])
+  })
+
+  it.todo('every view with :hover or cursor: pointer is macOS-styled or exempt')
+  it('MACOS_STYLED_VIEWS only contains views with :hover or cursor: pointer (subset check)', () => {
+    const interactive = (f: string) => /:hover|cursor\s*:\s*pointer/.test(styleText(sourceOf(f)))
+    expect(MACOS_STYLED_VIEWS.filter((f) => !interactive(f) && !styleText(sourceOf(f)).includes(MARKER))).toEqual([])
+  })
+
+  const normLines = (css: string, drop: string[] = []): string[] =>
+    css
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('\n')
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter((l) => l && !drop.some((t) => new RegExp(`^${t}: [^;]+;$`).test(l)))
+
+  it.skipIf(!gitAvailable)('Default style rules are unchanged since the macOS baseline (main.css)', () => {
+    const base = gitShow('src/assets/main.css')!
+    const baseBefore = base.slice(0, base.indexOf(':root[data-theme="classic"]'))
+    const cur = MAIN_CSS.slice(0, MAIN_CSS.indexOf(':root[data-theme="macos"]'))
+    expect(baseBefore.length).toBeGreaterThan(0)
+    expect(normLines(cur, ROOT_ADDITIONS)).toEqual(normLines(baseBefore))
+  })
+
+  it.skipIf(!gitAvailable)('Default style rules are unchanged since the macOS baseline (views)', () => {
+    const changed: string[] = []
+    for (const f of viewFiles) {
+      const base = gitShow(`src/views/${f}`)
+      if (base === null) continue
+      const { before } = splitAtMarker(styleText(sourceOf(f)))
+      if (before !== styleText(base)) changed.push(f)
+    }
+    expect(changed).toEqual([])
+  })
+
+  it.skipIf(!gitAvailable)('the identity guard can read ArisoActionItems.vue (git treats it as binary)', () => {
+    const base = gitShow('src/views/ArisoActionItems.vue')
+    expect(base).not.toBeNull()
+    expect(styleText(base!).length).toBeGreaterThan(0)
   })
 })
