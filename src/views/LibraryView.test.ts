@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 
+const routeQuery: Record<string, string> = {};
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: routeQuery }) }));
 const listMeetings = vi.fn();
 const searchMeetings = vi.fn();
 const getMeetingDetail = vi.fn();
@@ -208,6 +210,8 @@ function mountWithDetailStub() {
 enableAutoUnmount(afterEach);
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const k of Object.keys(routeQuery)) delete routeQuery[k];
+  delete document.documentElement.dataset.material;
   eventHandlers.clear();
   getAllWebviewWindows.mockResolvedValue([]);
   getMeetingDetail.mockImplementation((meeting) =>
@@ -3095,5 +3099,17 @@ describe('LibraryView backend indicator', () => {
 
     // Another window's flow is not this window's to cancel.
     expect(cancelSignIn).not.toHaveBeenCalled();
+  });
+
+  describe('sidebar material', () => {
+    it('sets data-material=sidebar on <html> when ?material=sidebar', () => {
+      routeQuery.material = 'sidebar';
+      mount(LibraryView);
+      expect(document.documentElement.dataset.material).toBe('sidebar');
+    });
+    it('leaves data-material absent without the query', () => {
+      mount(LibraryView);
+      expect(document.documentElement.dataset.material).toBeUndefined();
+    });
   });
 });

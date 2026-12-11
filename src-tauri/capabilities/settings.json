@@ -3,5 +3,5 @@
   "identifier": "settings",
   "description": "Permissions scoped to the Settings window",
   "windows": ["settings"],
-  "permissions": ["dialog:allow-open"]
+  "permissions": ["dialog:allow-open", "core:window:allow-set-background-color"]
 }

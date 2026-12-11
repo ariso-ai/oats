@@ -2045,25 +2045,25 @@ const durationLabel = computed<string | null>(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 16px;
   overflow: hidden;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
-  color: #1c1c1c;
+  font-family: var(--font-ui);
+  color: var(--text);
 }
 
-.card-state { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; color: #6f6f6f; font-size: 14px; }
-.card-state--error { color: #dc2626; }
-.spinner { width: 18px; height: 18px; border: 2px solid #e5e6e3; border-bottom-color: #1c1c1c; border-radius: 50%; animation: spin 0.7s linear infinite; }
+.card-state { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; color: var(--text-secondary); font-size: 14px; }
+.card-state--error { color: var(--danger); }
+.spinner { width: 18px; height: 18px; border: 2px solid var(--border-alt); border-bottom-color: var(--text); border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
 /* Header */
-.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 12px; border-bottom: 1px solid #e5e6e3; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 12px; border-bottom: 1px solid var(--border-alt); }
 .head-titles { flex: 1; min-width: 0; }
-.head-title { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; color: #1c1c1c; }
+.head-title { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; color: var(--text); }
 /* Editable heading: a rounded, hoverable box plus a persistent pencil cue so the
    title clearly reads as "click to rename", not just selectable text. */
 .head-title--editable {
@@ -2082,169 +2082,169 @@ const durationLabel = computed<string | null>(() => {
   margin-left: 8px;
   font-size: 15px;
   font-weight: 400;
-  color: #c4c4c0;
+  color: var(--text-ghost);
   transition: color 0.12s;
 }
 .head-title--editable:hover,
 .head-title--editable:focus-visible {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: #e5e6e3;
+  background: var(--bg-ghost-hover);
+  border-color: var(--border-alt);
 }
 /* Keyboard focus needs a clearly visible ring, not just the faint hover tint. */
 .head-title--editable:focus-visible {
-  border-color: #1c1c1c;
-  box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
 .head-title--editable:hover::after,
-.head-title--editable:focus-visible::after { color: #6f6f6f; }
-/* Editing state: a distinctly boxed field (border + white fill + focus ring) so it
+.head-title--editable:focus-visible::after { color: var(--text-secondary); }
+/* Editing state: a distinctly boxed field (border + solid fill + focus ring) so it
    reads as "I'm editing", not merely highlighted text. Padding is offset by a
    matching negative margin so the title text stays put when toggling edit on/off. */
 .head-title--input {
   display: inline-block; width: calc(100% + 16px); height: calc(1.2em + 8px);
   margin: -3px -8px; padding: 3px 8px; box-sizing: border-box; vertical-align: baseline;
-  font-family: inherit; font-size: 22px; font-weight: 700; line-height: 1.2; color: #1c1c1c;
-  border: 1px solid #9a9a96; border-radius: 8px; background: #ffffff; outline: none; appearance: none;
+  font-family: inherit; font-size: 22px; font-weight: 700; line-height: 1.2; color: var(--text);
+  border: 1px solid var(--text-tertiary); border-radius: 8px; background: var(--bg-surface); outline: none; appearance: none;
 }
-.head-title--input:focus { border-color: #1c1c1c; box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12); }
+.head-title--input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .head-title--input:disabled { opacity: 0.6; }
-.head-title-error { margin: 4px 0 0; font-size: 12px; color: #dc2626; }
-.head-sub { margin: 4px 0 0; font-size: 13px; color: #6f6f6f; }
+.head-title-error { margin: 4px 0 0; font-size: 12px; color: var(--danger); }
+.head-sub { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
 .head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .btn-share,
 .btn-open-ariso {
   display: flex; align-items: center; gap: 6px;
   height: 32px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px;
-  box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 14px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px;
+  box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
 .btn-share:hover,
-.btn-open-ariso:hover { background: #fbfbfb; }
+.btn-open-ariso:hover { background: var(--bg-surface-alt); }
 /* Same shape as .btn-share, but it reads destructive only on hover — this sits
    next to Close and must not shout at the user on every local note. */
 .note-del-btn {
   display: flex; align-items: center; gap: 6px;
   height: 32px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px;
-  box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 14px; font-weight: 600; color: #6f6f6f; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px;
+  box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text-secondary); cursor: pointer;
 }
-.note-del-btn:hover:not(:disabled) { background: #fef2f2; border-color: #fca5a5; color: #dc2626; }
+.note-del-btn:hover:not(:disabled) { background: var(--danger-bg-soft); border-color: var(--danger-border-mid); color: var(--danger); }
 .note-del-btn:disabled { opacity: 0.5; cursor: default; }
-.note-delete-error { margin: 0; padding: 8px 24px 0; font-size: 12px; color: #dc2626; }
+.note-delete-error { margin: 0; padding: 8px 24px 0; font-size: 12px; color: var(--danger); }
 .btn-icon {
   width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  color: var(--text-strong); cursor: pointer;
 }
-.btn-icon:hover { background: #fbfbfb; }
+.btn-icon:hover { background: var(--bg-surface-alt); }
 .btn-close { border-radius: 50%; }
 
 /* Meta band — full-bleed strip below the header (Figma 2827:34384) */
-.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 11px 24px; background: #f7f6f4; border-bottom: 1px solid #e5e6e3; font-size: 14px; }
+.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 11px 24px; background: var(--bg-window); border-bottom: 1px solid var(--border-alt); font-size: 14px; }
 .meta-ari, .meta-canceled { margin-left: auto; }
 .card-audio { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px; }
 .clip-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
-.clip-row--active { background: #f7f6f4; }
-.clip-label { flex-shrink: 0; min-width: 120px; font-size: 13px; font-weight: 500; color: #535353; }
+.clip-row--active { background: var(--bg-window); }
+.clip-label { flex-shrink: 0; min-width: 120px; font-size: 13px; font-weight: 500; color: var(--text-muted); }
 .clip-del-btn {
   margin-left: auto;
   height: 26px; padding: 0 10px;
-  background: transparent; border: 1px solid #d6d6d6; border-radius: 6px;
-  font-family: inherit; font-size: 12px; font-weight: 500; color: #6f6f6f; cursor: pointer;
+  background: transparent; border: 1px solid var(--border-strong); border-radius: 6px;
+  font-family: inherit; font-size: 12px; font-weight: 500; color: var(--text-secondary); cursor: pointer;
 }
-.clip-del-btn:hover:not(:disabled) { background: #fef2f2; border-color: #fca5a5; color: #dc2626; }
+.clip-del-btn:hover:not(:disabled) { background: var(--danger-bg-soft); border-color: var(--danger-border-mid); color: var(--danger); }
 .clip-del-btn:disabled { opacity: 0.6; cursor: default; }
-.clip-delete-error { margin: 4px 8px 0; font-size: 12px; color: #dc2626; }
-.transcript-download-error { margin: 0 0 8px; font-size: 12px; color: #dc2626; }
-.meta-item { display: flex; align-items: center; gap: 4px; color: #6f6f6f; }
+.clip-delete-error { margin: 4px 8px 0; font-size: 12px; color: var(--danger); }
+.transcript-download-error { margin: 0 0 8px; font-size: 12px; color: var(--danger); }
+.meta-item { display: flex; align-items: center; gap: 4px; color: var(--text-secondary); }
 .meta-item .ic { width: 15px; height: 15px; }
-.dur { color: #1c1c1c; font-size: 14px; }
+.dur { color: var(--text); font-size: 14px; }
 .attendees { gap: 0; position: relative; }
 .attendees-trigger { display: flex; align-items: center; gap: 0; background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; }
 .attendees-trigger:hover { opacity: 0.85; }
-.attendees-caret { width: 14px; height: 14px; margin-left: 4px; color: #9b9b9b; transition: transform 0.15s; }
+.attendees-caret { width: 14px; height: 14px; margin-left: 4px; color: var(--text-hint); transition: transform 0.15s; }
 .attendees-caret.open { transform: rotate(180deg); }
 .attendees-overlay { position: fixed; inset: 0; z-index: 60; }
-.attendees-menu { z-index: 61; background: #fff; border: 1px solid #e5e6e3; border-radius: 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); overflow: hidden; }
-.attendees-menu-head { padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6f6f6f; border-bottom: 1px solid #e5e6e3; }
+.attendees-menu { z-index: 61; background: var(--bg-surface); border: 1px solid var(--border-alt); border-radius: 10px; box-shadow: 0 6px 18px var(--shadow-color); overflow: hidden; }
+.attendees-menu-head { padding: 10px 14px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border-alt); }
 .attendees-list { list-style: none; margin: 0; padding: 6px; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .attendee-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; }
-.attendee-row:hover { background: #f7f6f4; }
+.attendee-row:hover { background: var(--bg-window); }
 .attendee-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.attendee-name { font-size: 13px; color: #1f1f1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.attendee-me { color: #9b9b9b; }
-.attendee-email { font-size: 11px; color: #9b9b9b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.attendee-role { font-size: 10px; text-transform: capitalize; color: #6f6f6f; background: #ecebe8; border-radius: 999px; padding: 2px 8px; flex-shrink: 0; }
-.attendee-role--host { color: #6c63c0; background: rgba(108, 99, 192, 0.1); }
+.attendee-name { font-size: 13px; color: var(--text-name); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attendee-me { color: var(--text-hint); }
+.attendee-email { font-size: 11px; color: var(--text-hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attendee-role { font-size: 10px; text-transform: capitalize; color: var(--text-secondary); background: var(--bg-subtle); border-radius: 999px; padding: 2px 8px; flex-shrink: 0; }
+.attendee-role--host { color: var(--brand); background: var(--brand-soft); }
 .avatars { display: flex; align-items: center; }
-.avatar { width: 23px; height: 23px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 9px; font-weight: 600; border: 2px solid #f7f6f4; margin-left: -5px; }
+.avatar { width: 23px; height: 23px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--accent-contrast); font-size: 9px; font-weight: 600; border: 2px solid var(--bg-window); margin-left: -5px; }
 .avatar:first-child { margin-left: 0; }
-.avatar--more { width: 24px; height: 24px; background: #ecebe8; border: 1px solid #d6d6d6; color: #6f6f6f; font-size: 10px; font-weight: 400; }
+.avatar--more { width: 24px; height: 24px; background: var(--bg-subtle); border: 1px solid var(--border-strong); color: var(--text-secondary); font-size: 10px; font-weight: 400; }
 .avatar--sm { width: 22px; height: 22px; border: none; margin: 0; font-size: 9px; }
-.attendees-label { color: #6f6f6f; font-size: 12px; padding-left: 8px; }
+.attendees-label { color: var(--text-secondary); font-size: 12px; padding-left: 8px; }
 
 /* Styled like the attendees trigger rather than like the chips after it —
    both open a dropdown onto a list of people, so they read as a pair. */
 .speakers { position: relative; }
-.speakers-trigger { display: flex; align-items: center; gap: 6px; background: none; border: none; padding: 0; margin: 0; font: inherit; color: #6f6f6f; cursor: pointer; white-space: nowrap; }
+.speakers-trigger { display: flex; align-items: center; gap: 6px; background: none; border: none; padding: 0; margin: 0; font: inherit; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
 .speakers-trigger:hover { opacity: 0.85; }
 .speakers-label { font-size: 12px; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 2px 8px; background: #ecebe8; border: 1px solid #d2d2d2; border-radius: 12px;
-  font-size: 12px; color: #6f6f6f;
+  padding: 2px 8px; background: var(--bg-subtle); border: 1px solid var(--border-pill); border-radius: 12px;
+  font-size: 12px; color: var(--text-secondary);
 }
-.chip-hash { color: #6f6f6f; font-weight: 400; }
+.chip-hash { color: var(--text-secondary); font-weight: 400; }
 
-.divider { height: 1px; background: #e5e6e3; }
+.divider { height: 1px; background: var(--border-alt); }
 
 /* Tabs */
 .card-tabs { display: flex; align-items: center; gap: 12px; padding: 16px 24px; }
-.segment { display: inline-flex; gap: 2px; padding: 3px; background: #ecebe8; border-radius: 10px; }
+.segment { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg-subtle); border-radius: 10px; }
 .seg-btn {
   padding: 6px 12px; border: none; background: transparent; border-radius: 7px;
-  font-family: inherit; font-size: 14px; font-weight: 500; color: #6f6f6f; cursor: pointer;
+  font-family: inherit; font-size: 14px; font-weight: 500; color: var(--text-secondary); cursor: pointer;
   white-space: nowrap;
 }
-.seg-btn:disabled { color: #b6b5b1; cursor: default; }
-.seg-btn--active { background: #ffffff; color: #1c1c1c; box-shadow: 1px 1px 0 #d6d6d6; }
+.seg-btn:disabled { color: var(--text-disabled); cursor: default; }
+.seg-btn--active { background: var(--bg-surface); color: var(--text); box-shadow: var(--shadow-card-strong-hover); }
 .btn-chat {
   margin-left: auto;
   height: 32px; padding: 0 14px;
-  background: #000; color: #fff; border: none; border-radius: 8px;
-  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
+  background: var(--bg-btn-primary); color: var(--accent-contrast); border: none; border-radius: 8px;
+  box-shadow: var(--shadow-btn);
   font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
 }
-.btn-chat:hover { background: #1a1a1a; }
-.tab-status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6f6f6f; }
+.btn-chat:hover { background: var(--bg-btn-primary-hover); }
+.tab-status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
 .tab-status-label { white-space: nowrap; }
-.tab-status-label--err { color: #dc2626; }
+.tab-status-label--err { color: var(--danger); }
 .tab-retry {
   height: 28px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 13px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
-.tab-retry:hover:not(:disabled) { background: #fbfbfb; }
+.tab-retry:hover:not(:disabled) { background: var(--bg-surface-alt); }
 .tab-retry:disabled { opacity: 0.6; cursor: default; }
 .spinner--sm { width: 14px; height: 14px; }
 .tab-regen {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 13px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
-.tab-regen:hover { background: #fbfbfb; }
+.tab-regen:hover { background: var(--bg-surface-alt); }
 .tab-regen .ic { width: 15px; height: 15px; }
 .tab-download {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 13px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
-.tab-download:hover:not(:disabled) { background: #fbfbfb; }
+.tab-download:hover:not(:disabled) { background: var(--bg-surface-alt); }
 .tab-download:disabled { opacity: 0.6; cursor: default; }
 .tab-download .ic { width: 15px; height: 15px; }
 /* `overflow: hidden` is the hard guarantee that the player can never paint over Download:
@@ -2263,10 +2263,10 @@ const durationLabel = computed<string | null>(() => {
 .tab-audio :deep(.play-btn) {
   display: inline-flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 13px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
-.tab-audio :deep(.play-btn:hover:not(:disabled)) { background: #fbfbfb; }
+.tab-audio :deep(.play-btn:hover:not(:disabled)) { background: var(--bg-surface-alt); }
 .tab-audio :deep(.play-btn:disabled) { opacity: 0.6; cursor: default; }
 /* Once Play is pressed the child swaps to a native <audio controls>, which is designed to
    fill a pane row (`flex: 1 1 auto`). In this toolbar it takes a fixed 210px at row height
@@ -2289,11 +2289,11 @@ const durationLabel = computed<string | null>(() => {
 /* Content */
 .card-content { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 24px; }
 .card-content::-webkit-scrollbar { width: 6px; }
-.card-content::-webkit-scrollbar-thumb { background: #d6d6d6; border-radius: 3px; }
+.card-content::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 .tab-pane { min-height: 100%; }
 .tab-pane--editor { display: flex; flex-direction: column; }
 .notes-head { margin-bottom: 14px; }
-.notes-title { margin: 0; font-size: 20px; font-weight: 700; color: #1c1c1c; line-height: 1.2; }
+.notes-title { margin: 0; font-size: 20px; font-weight: 700; color: var(--text); line-height: 1.2; }
 /* Same click-to-rename affordance as the meeting title (see .head-title--editable). */
 .notes-title--editable {
   cursor: text;
@@ -2311,83 +2311,83 @@ const durationLabel = computed<string | null>(() => {
   margin-left: 8px;
   font-size: 14px;
   font-weight: 400;
-  color: #c4c4c0;
+  color: var(--text-ghost);
   transition: color 0.12s;
 }
 .notes-title--editable:hover,
 .notes-title--editable:focus-visible {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: #e5e6e3;
+  background: var(--bg-ghost-hover);
+  border-color: var(--border-alt);
 }
 /* Keyboard focus needs a clearly visible ring, not just the faint hover tint. */
 .notes-title--editable:focus-visible {
-  border-color: #1c1c1c;
-  box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
 .notes-title--editable:hover::after,
-.notes-title--editable:focus-visible::after { color: #6f6f6f; }
-.notes-title--placeholder { color: #9a9a9a; }
+.notes-title--editable:focus-visible::after { color: var(--text-secondary); }
+.notes-title--placeholder { color: var(--text-dim); }
 .notes-title--input {
   display: inline-block; width: calc(100% + 16px); height: calc(1.2em + 8px);
   margin: -3px -8px; padding: 3px 8px; box-sizing: border-box; vertical-align: baseline;
-  font-family: inherit; font-size: 20px; font-weight: 700; line-height: 1.2; color: #1c1c1c;
-  border: 1px solid #9a9a96; border-radius: 8px; background: #ffffff; outline: none; appearance: none;
+  font-family: inherit; font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--text);
+  border: 1px solid var(--text-tertiary); border-radius: 8px; background: var(--bg-surface); outline: none; appearance: none;
 }
-.notes-title--input:focus { border-color: #1c1c1c; box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12); }
-.notes-title--input::placeholder { color: #9a9a9a; font-weight: 700; }
-.notes-date { margin: 4px 0 0; font-size: 13px; color: #6f6f6f; }
-.content-empty { color: #6f6f6f; font-size: 14px; padding: 8px 0; }
+.notes-title--input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.notes-title--input::placeholder { color: var(--text-dim); font-weight: 700; }
+.notes-date { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
+.content-empty { color: var(--text-secondary); font-size: 14px; padding: 8px 0; }
 .transcript-failure p { margin: 0 0 4px; }
-.transcript-failure-detail { color: #dc2626; font-size: 13px; }
+.transcript-failure-detail { color: var(--danger); font-size: 13px; }
 
 .sec { margin-bottom: 22px; }
 .sec:last-child { margin-bottom: 0; }
-.sec-h { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: #1c1c1c; display: flex; align-items: center; gap: 8px; }
-.count { padding: 1px 8px; background: #ecebe8; color: #535353; font-size: 12px; font-weight: 500; border-radius: 999px; }
+.sec-h { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.count { padding: 1px 8px; background: var(--bg-subtle); color: var(--text-muted); font-size: 12px; font-weight: 500; border-radius: 999px; }
 
-.acc { border: 1px solid #e5e6e3; border-radius: 10px; overflow: hidden; }
-.acc-btn { width: 100%; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; background: #fff; border: none; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 500; color: #1c1c1c; }
-.acc-btn:hover { background: #fbfbfb; }
-.chevron { width: 18px; height: 18px; color: #6f6f6f; transition: transform 0.15s; }
+.acc { border: 1px solid var(--border-alt); border-radius: 10px; overflow: hidden; }
+.acc-btn { width: 100%; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; background: var(--bg-surface); border: none; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 500; color: var(--text); }
+.acc-btn:hover { background: var(--bg-surface-alt); }
+.chevron { width: 18px; height: 18px; color: var(--text-secondary); transition: transform 0.15s; }
 .chevron.open { transform: rotate(180deg); }
-.acc-body { padding: 14px; background: #faf9f7; border-top: 1px solid #e5e6e3; }
+.acc-body { padding: 14px; background: var(--bg-popover-alt); border-top: 1px solid var(--border-alt); }
 
 .assess-score { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .score-circle { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
-.score-label { font-weight: 600; color: #1c1c1c; font-size: 14px; }
-.score-sub { font-size: 12px; color: #6f6f6f; }
+.score-label { font-weight: 600; color: var(--text); font-size: 14px; }
+.score-sub { font-size: 12px; color: var(--text-secondary); }
 .assess-block { margin-top: 12px; font-size: 14px; }
-.assess-h { font-weight: 500; color: #535353; margin-bottom: 4px; }
-.assess-block p { margin: 0; color: #6f6f6f; line-height: 1.5; }
+.assess-h { font-weight: 500; color: var(--text-muted); margin-bottom: 4px; }
+.assess-block p { margin: 0; color: var(--text-secondary); line-height: 1.5; }
 
-.coaching { background: linear-gradient(135deg, rgba(108, 99, 192, 0.05), rgba(108, 99, 192, 0.1)); border: 1px solid rgba(108, 99, 192, 0.2); border-radius: 10px; padding: 16px; }
+.coaching { background: linear-gradient(135deg, var(--brand-tint-start), var(--brand-soft)); border: 1px solid var(--brand-line); border-radius: 10px; padding: 16px; }
 .coach-block { margin-top: 14px; }
 .coach-block:first-of-type { margin-top: 0; }
 .coach-h { font-weight: 500; font-size: 14px; margin-bottom: 6px; }
-.coach-h--green { color: #15803d; }
-.coach-h--amber { color: #b45309; }
-.coach-h--purple { color: #6c63c0; }
-.coach-pattern { padding-top: 12px; border-top: 1px solid rgba(108, 99, 192, 0.2); }
-.coach-pattern p { margin: 0; color: #535353; font-size: 14px; line-height: 1.5; }
-.coach-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; color: #535353; font-size: 14px; }
+.coach-h--green { color: var(--success-text); }
+.coach-h--amber { color: var(--amber-text); }
+.coach-h--purple { color: var(--brand); }
+.coach-pattern { padding-top: 12px; border-top: 1px solid var(--brand-line); }
+.coach-pattern p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+.coach-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 14px; }
 .coach-list li { display: flex; align-items: flex-start; gap: 8px; line-height: 1.45; }
 .bullet { flex-shrink: 0; margin-top: 1px; }
-.bullet--green { color: #22c55e; }
-.bullet--amber { color: #f59e0b; }
+.bullet--green { color: var(--success-bright); }
+.bullet--amber { color: var(--amber-bullet); }
 
 /* Structured transcript (Ariso chunks and parsed local transcript.md) */
 .transcript { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
 .transcript-line { display: flex; gap: 12px; align-items: baseline; font-size: 14px; line-height: 1.6; }
-.transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: #9a9a9a; padding-top: 1px; }
-.transcript-content { color: #535353; }
+.transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-dim); padding-top: 1px; }
+.transcript-content { color: var(--text-muted); }
 /* The label carries the line's structure, so it takes the weight and the
    darker ink; the words stay in the body colour. */
-.transcript-speaker { font-weight: 600; color: #1f1f1f; }
+.transcript-speaker { font-weight: 600; color: var(--text-name); }
 
 /* Rendered markdown */
-.md { color: #535353; font-size: 14px; line-height: 1.6; }
-.md :deep(h1), .md :deep(h2), .md :deep(h3) { color: #1c1c1c; font-weight: 600; margin: 16px 0 8px; }
+.md { color: var(--text-muted); font-size: 14px; line-height: 1.6; }
+.md :deep(h1), .md :deep(h2), .md :deep(h3) { color: var(--text); font-weight: 600; margin: 16px 0 8px; }
 .md :deep(h1) { font-size: 16px; }
 .md :deep(h2) { font-size: 15px; }
 .md :deep(h3) { font-size: 14px; }
@@ -2397,10 +2397,529 @@ const durationLabel = computed<string | null>(() => {
 .md :deep(li.task-list-item) { list-style: none; margin-left: -22px; display: flex; align-items: flex-start; gap: 8px; }
 .md :deep(li.task-list-item input[type="checkbox"]) { margin: 4px 0 0; flex: none; }
 .md :deep(li.task-list-item input[type="checkbox"]:enabled) { cursor: pointer; }
-.md :deep(li.task-done) { text-decoration: line-through; color: #9a9a9a; }
-.md :deep(strong) { font-weight: 600; color: #1c1c1c; }
-.md :deep(code) { background: #f0eeed; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
-.md :deep(a) { color: #6c63c0; text-decoration: underline; }
-.md :deep(blockquote) { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid #e5e6e3; color: #6f6f6f; }
+.md :deep(li.task-done) { text-decoration: line-through; color: var(--text-dim); }
+.md :deep(strong) { font-weight: 600; color: var(--text); }
+.md :deep(code) { background: var(--bg-hover); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+.md :deep(a) { color: var(--brand); text-decoration: underline; }
+.md :deep(blockquote) { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--border-alt); color: var(--text-secondary); }
 .md :deep(*:last-child) { margin-bottom: 0; }
+
+/* macOS theme */
+/* Meeting detail: flat in the opaque content column (no floating card), 13px
+   type, push buttons, a segmented control for the tabs, grouped boxes for the
+   accordion and coaching, popover-style attendees menu, no hover fills. */
+:root[data-theme="macos"] .card {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="macos"] .card-state,
+:root[data-theme="macos"] .content-empty {
+  font-size: 13px;
+}
+
+/* Header. */
+:root[data-theme="macos"] .card-head {
+  padding: 4px 18px 10px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .head-title {
+  letter-spacing: -0.2px;
+}
+
+:root[data-theme="macos"] .head-title--editable:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="macos"] .head-title--editable:hover::after {
+  color: var(--text-ghost);
+}
+
+:root[data-theme="macos"] .head-title--editable:focus-visible,
+:root[data-theme="macos"] .notes-title--editable:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .head-title--input,
+:root[data-theme="macos"] .notes-title--input {
+  border-width: 0.5px;
+  border-color: var(--border-strong);
+  border-radius: 5px;
+}
+
+:root[data-theme="macos"] .head-title--input:focus,
+:root[data-theme="macos"] .notes-title--input:focus {
+  border-color: var(--border-strong);
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .head-title-error,
+:root[data-theme="macos"] .note-delete-error,
+:root[data-theme="macos"] .clip-delete-error,
+:root[data-theme="macos"] .transcript-download-error {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .note-delete-error {
+  padding: 6px 18px 0;
+}
+
+:root[data-theme="macos"] .head-actions {
+  gap: 6px;
+}
+
+/* Push buttons: 22px, 6px radius, hairline + faint shadow. Delete keeps red
+   text as the destructive action. */
+:root[data-theme="macos"] .btn-share,
+:root[data-theme="macos"] .btn-open-ariso,
+:root[data-theme="macos"] .note-del-btn,
+:root[data-theme="macos"] .clip-del-btn,
+:root[data-theme="macos"] .tab-retry,
+:root[data-theme="macos"] .tab-regen,
+:root[data-theme="macos"] .tab-download,
+:root[data-theme="macos"] .tab-audio :deep(.play-btn) {
+  gap: 4px;
+  height: 22px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .note-del-btn,
+:root[data-theme="macos"] .clip-del-btn,
+:root[data-theme="macos"] .note-del-btn:hover:not(:disabled),
+:root[data-theme="macos"] .clip-del-btn:hover:not(:disabled) {
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--danger);
+}
+
+:root[data-theme="macos"] .btn-share:hover,
+:root[data-theme="macos"] .btn-open-ariso:hover,
+:root[data-theme="macos"] .btn-icon:hover,
+:root[data-theme="macos"] .tab-retry:hover:not(:disabled),
+:root[data-theme="macos"] .tab-regen:hover,
+:root[data-theme="macos"] .tab-download:hover:not(:disabled),
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:hover:not(:disabled)) {
+  background: var(--bg-control);
+}
+
+:root[data-theme="macos"] .btn-share:active,
+:root[data-theme="macos"] .btn-open-ariso:active,
+:root[data-theme="macos"] .btn-icon:active,
+:root[data-theme="macos"] .note-del-btn:active:not(:disabled),
+:root[data-theme="macos"] .clip-del-btn:active:not(:disabled),
+:root[data-theme="macos"] .tab-retry:active:not(:disabled),
+:root[data-theme="macos"] .tab-regen:active,
+:root[data-theme="macos"] .tab-download:active:not(:disabled),
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:active:not(:disabled)) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .btn-share:focus-visible,
+:root[data-theme="macos"] .btn-open-ariso:focus-visible,
+:root[data-theme="macos"] .btn-icon:focus-visible,
+:root[data-theme="macos"] .note-del-btn:focus-visible,
+:root[data-theme="macos"] .clip-del-btn:focus-visible,
+:root[data-theme="macos"] .tab-retry:focus-visible,
+:root[data-theme="macos"] .tab-regen:focus-visible,
+:root[data-theme="macos"] .tab-download:focus-visible,
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Close: an icon-only push button. */
+:root[data-theme="macos"] .btn-icon {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .head-actions .ic,
+:root[data-theme="macos"] .tab-regen .ic,
+:root[data-theme="macos"] .tab-download .ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* Native audio controls at push-button height beside Download. */
+:root[data-theme="macos"] .tab-audio :deep(.audio-el) {
+  height: 24px;
+}
+
+/* Meta band: no window-colored strip, just a hairline under the row. */
+:root[data-theme="macos"] .card-meta {
+  gap: 14px;
+  padding: 7px 18px;
+  background: transparent;
+  border-bottom-width: 0.5px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .meta-item .ic {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .dur {
+  font-size: 13px;
+}
+
+/* Avatar rings take the content column color they sit on. */
+:root[data-theme="macos"] .avatar {
+  border-color: var(--bg-content);
+}
+
+:root[data-theme="macos"] .avatar--more {
+  border-width: 0.5px;
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="macos"] .attendees-label,
+:root[data-theme="macos"] .speakers-label {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .attendees-trigger:hover,
+:root[data-theme="macos"] .speakers-trigger:hover {
+  opacity: 1;
+}
+
+:root[data-theme="macos"] .attendees-trigger:focus-visible,
+:root[data-theme="macos"] .speakers-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .attendees-caret {
+  width: 11px;
+  height: 11px;
+}
+
+/* Attendees menu: a popover. */
+:root[data-theme="macos"] .attendees-menu {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+}
+
+:root[data-theme="macos"] .attendees-menu-head {
+  padding: 8px 12px;
+  font-size: 11px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .attendees-list {
+  padding: 5px;
+  gap: 0;
+}
+
+:root[data-theme="macos"] .attendee-row {
+  padding: 4px 7px;
+  border-radius: 5px;
+}
+
+:root[data-theme="macos"] .attendee-row:hover {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .attendee-role {
+  font-size: 11px;
+}
+
+/* Tags: 11px. */
+:root[data-theme="macos"] .chip {
+  padding: 1px 7px;
+  border-width: 0.5px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .divider {
+  height: 0.5px;
+}
+
+/* Tabs: segmented control. */
+:root[data-theme="macos"] .card-tabs {
+  gap: 8px;
+  padding: 10px 18px;
+}
+
+:root[data-theme="macos"] .segment {
+  gap: 0;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--toggle-off);
+}
+
+:root[data-theme="macos"] .seg-btn {
+  padding: 1px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .seg-btn:disabled {
+  color: var(--text-disabled);
+}
+
+:root[data-theme="macos"] .seg-btn--active {
+  background: var(--bg-control);
+  color: var(--text);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .seg-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .tab-status {
+  gap: 6px;
+  font-size: 11px;
+}
+
+/* Content. */
+:root[data-theme="macos"] .card-content {
+  padding: 6px 18px 24px;
+}
+
+:root[data-theme="macos"] .notes-head {
+  margin-bottom: 6px;
+}
+
+:root[data-theme="macos"] .notes-title--editable:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="macos"] .notes-title--editable:hover::after {
+  color: var(--text-ghost);
+}
+
+:root[data-theme="macos"] .sec {
+  margin-bottom: 18px;
+}
+
+:root[data-theme="macos"] .sec-h {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .count {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* Full notes: a grouped box with a disclosure row. */
+:root[data-theme="macos"] .acc {
+  border-width: 0.5px;
+  border-radius: 10px;
+}
+
+:root[data-theme="macos"] .acc-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .acc-btn:hover {
+  background: var(--bg-surface);
+}
+
+:root[data-theme="macos"] .acc-btn:active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .acc-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-theme="macos"] .chevron {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .acc-body {
+  padding: 12px;
+  border-top-width: 0.5px;
+}
+
+/* Assessment and coaching. */
+:root[data-theme="macos"] .score-circle {
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+}
+
+:root[data-theme="macos"] .score-label,
+:root[data-theme="macos"] .assess-block,
+:root[data-theme="macos"] .coach-h,
+:root[data-theme="macos"] .coach-list,
+:root[data-theme="macos"] .coach-pattern p {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .score-sub {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .coaching {
+  padding: 12px;
+  border-width: 0.5px;
+}
+
+:root[data-theme="macos"] .coach-pattern {
+  border-top-width: 0.5px;
+}
+
+/* Section labels in body ink; the colored bullets carry the meaning (green and
+   amber text are too faint in macOS). */
+:root[data-theme="macos"] .coach-h {
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .coach-h--green,
+:root[data-theme="macos"] .coach-h--amber {
+  color: var(--text);
+}
+
+/* Recordings list. */
+:root[data-theme="macos"] .clip-row {
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+:root[data-theme="macos"] .clip-row--active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .clip-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-theme="macos"] .clip-label {
+  font-weight: 400;
+  color: var(--text);
+}
+
+/* Transcript and rendered notes: 13px body. */
+:root[data-theme="macos"] .transcript {
+  gap: 8px;
+}
+
+:root[data-theme="macos"] .transcript-line {
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme="macos"] .transcript-ts {
+  min-width: 42px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .md {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme="macos"] .md :deep(h1) {
+  font-size: 15px;
+}
+
+:root[data-theme="macos"] .md :deep(h2) {
+  font-size: 14px;
+}
+
+:root[data-theme="macos"] .md :deep(h3) {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .md :deep(h1),
+:root[data-theme="macos"] .md :deep(h2),
+:root[data-theme="macos"] .md :deep(h3) {
+  margin: 14px 0 6px;
+}
+
+:root[data-theme="macos"] .md :deep(p) {
+  margin: 0 0 8px;
+}
+
+:root[data-theme="macos"] .md :deep(a) {
+  color: var(--accent);
+}
+
+:root[data-theme="macos"] .md :deep(blockquote) {
+  border-left-width: 2px;
+}
+
+/* Content people copy: title, date line, rendered notes/summary/prep, the
+   transcript (timestamps and speakers too), attendees, assessment, coaching,
+   clip labels and errors. */
+:root[data-theme="macos"] .head-title,
+:root[data-theme="macos"] .head-sub,
+:root[data-theme="macos"] .notes-title,
+:root[data-theme="macos"] .dur,
+:root[data-theme="macos"] .md,
+:root[data-theme="macos"] .transcript,
+:root[data-theme="macos"] .transcript-ts,
+:root[data-theme="macos"] .transcript-content,
+:root[data-theme="macos"] .transcript-speaker,
+:root[data-theme="macos"] .attendee-name,
+:root[data-theme="macos"] .attendee-email,
+:root[data-theme="macos"] .score-label,
+:root[data-theme="macos"] .assess-block p,
+:root[data-theme="macos"] .coach-list,
+:root[data-theme="macos"] .coach-pattern p,
+:root[data-theme="macos"] .clip-label,
+:root[data-theme="macos"] .card-state--error,
+:root[data-theme="macos"] .transcript-failure,
+:root[data-theme="macos"] .head-title-error,
+:root[data-theme="macos"] .note-delete-error,
+:root[data-theme="macos"] .clip-delete-error,
+:root[data-theme="macos"] .transcript-download-error {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Overlay-style scrollbar: WebKit can't revert a styled scroller to the native
+   overlay bar, so the thumb stays hidden until the pointer is over the scroller.
+   The track width is unchanged, so revealing it never shifts the content. */
+:root[data-theme="macos"] .card-content::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .card-content:hover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+}
 </style>

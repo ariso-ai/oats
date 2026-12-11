@@ -176,8 +176,8 @@ async function handleCancelSignIn() {
   padding: 32px 28px;
   min-height: 100vh;
   box-sizing: border-box;
-  font-family: -apple-system, system-ui, sans-serif;
-  background: #f5f5f7;
+  font-family: var(--font-system);
+  background: var(--bg-onboarding);
 }
 
 .logo {
@@ -190,13 +190,13 @@ async function handleCancelSignIn() {
 .heading {
   font-size: 22px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--text-body);
   margin: 0;
 }
 
 .subheading {
   font-size: 14px;
-  color: #6b7280;
+  color: var(--text-gray);
   margin: 0 0 12px;
   max-width: 320px;
 }
@@ -210,20 +210,20 @@ async function handleCancelSignIn() {
   justify-content: center;
   gap: 12px;
   padding: 10px 16px;
-  background: white;
-  border: 1px solid #d1d5db;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-locate);
   border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-btn-soft);
   font-size: 14px;
   font-weight: 500;
-  color: #374151;
+  color: var(--text-slate);
   cursor: pointer;
   transition: background 0.15s;
 }
 
 .google-btn:hover,
 .microsoft-btn:hover {
-  background: #f9fafb;
+  background: var(--bg-hover-cool);
 }
 
 .google-btn:disabled,
@@ -241,7 +241,7 @@ async function handleCancelSignIn() {
 
 .error {
   font-size: 12px;
-  color: #f87171;
+  color: var(--danger-light);
   margin: 0;
 }
 
@@ -249,14 +249,14 @@ async function handleCancelSignIn() {
   margin-top: 4px;
   font-size: 13px;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--text-gray);
   background: none;
   border: none;
   cursor: pointer;
 }
 
 .skip-btn:hover {
-  color: #1d1d1f;
+  color: var(--text-body);
   text-decoration: underline;
 }
 
@@ -264,5 +264,89 @@ async function handleCancelSignIn() {
   opacity: 0.5;
   cursor: not-allowed;
   text-decoration: none;
+}
+
+/* macOS theme */
+/* Welcome panel: system type scale, push-button sign-in. */
+:root[data-theme="macos"] .google-btn,
+:root[data-theme="macos"] .microsoft-btn {
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  transition: none;
+}
+
+:root[data-theme="macos"] .google-btn:hover:not(:disabled),
+:root[data-theme="macos"] .microsoft-btn:hover:not(:disabled) {
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .google-btn:active:not(:disabled),
+:root[data-theme="macos"] .microsoft-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .google-btn:focus-visible,
+:root[data-theme="macos"] .microsoft-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .google-icon,
+:root[data-theme="macos"] .microsoft-icon {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-theme="macos"] .onboarding {
+  font-family: var(--font-ui);
+}
+
+:root[data-theme="macos"] .logo {
+  width: 56px;
+  height: 56px;
+}
+
+:root[data-theme="macos"] .heading {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .subheading {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .error {
+  font-size: 11px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .skip-btn {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .skip-btn:hover {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+:root[data-theme="macos"] .skip-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 3px;
 }
 </style>

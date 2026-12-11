@@ -8,6 +8,9 @@ const getBackendSetting = vi.fn(
   (): Promise<'ariso' | 'local'> => Promise.resolve('ariso')
 );
 const setBackendSetting = vi.fn((_b: unknown) => Promise.resolve());
+const getThemeSetting = vi.fn((): Promise<'default' | 'classic'> => Promise.resolve('default'));
+const setThemeSetting = vi.fn((_t: unknown) => Promise.resolve());
+const applyTheme = vi.fn((_t: unknown) => {});
 const hasPromptedLocalModels = vi.fn(() => Promise.resolve(false));
 const setPromptedLocalModels = vi.fn((_v: unknown) => Promise.resolve());
 type ModelStatusShape = {
@@ -110,6 +113,8 @@ vi.mock('../tauri', () => ({
     check: vi.fn(),
     setAutoCheck: vi.fn(),
   },
+  getThemeSetting: () => getThemeSetting(),
+  setThemeSetting: (t: unknown) => setThemeSetting(t),
   getBackendSetting: () => getBackendSetting(),
   setBackendSetting: (b: unknown) => setBackendSetting(b),
   hasPromptedLocalModels: () => hasPromptedLocalModels(),
@@ -204,6 +209,8 @@ vi.mock('../composables/useDiagnostics', () => ({
   setDiagnosticsEnabled: (v: unknown) => setDiagnosticsEnabled(v),
 }));
 
+vi.mock('../theme', () => ({ applyTheme: (t: unknown) => applyTheme(t) }));
+
 import SettingsView from './SettingsView.vue';
 
 // Remove each component's window 'focus' listener between tests.
@@ -219,6 +226,8 @@ beforeEach(() => {
     Promise.resolve({ status: 200, data: {} })
   );
   getBackendSetting.mockResolvedValue('ariso');
+  getThemeSetting.mockResolvedValue('default');
+  setThemeSetting.mockResolvedValue(undefined);
   getNotesModelSetting.mockResolvedValue({ kind: 'local', id: 'gemma-3-1b-it-qat-4bit' });
   modelStatus.mockResolvedValue({ state: 'not_downloaded' });
   modelSizes.mockResolvedValue({ notes: null, speech: {} });
@@ -2386,5 +2395,80 @@ describe('SettingsView Qwen3-ASR speech row', () => {
     await flushPromises();
 
     expect(downloadStt).toHaveBeenCalledWith('qwen3-asr-0.6b-4bit');
+  });
+});
+
+describe('SettingsView appearance', () => {
+  const optionFor = (wrapper: ReturnType<typeof mount>, value: string) =>
+    wrapper.find(`[data-test="theme-select"] [data-value="${value}"]`);
+
+  it('renders an Appearance section with Default and macOS options', async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(wrapper.findAll('h2.section-title').map((h) => h.text())).toContain('Appearance');
+    const select = wrapper.find('[data-test="theme-select"]');
+    expect(select.exists()).toBe(true);
+    expect(select.text()).toContain('Default');
+    expect(select.text()).toContain('macOS');
+  });
+
+  it('selects the stored theme', async () => {
+    getThemeSetting.mockResolvedValue('macos');
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+    expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('false');
+  });
+
+  it('persists and applies the chosen theme', async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await optionFor(wrapper, 'macos').trigger('click');
+    await flushPromises();
+    expect(setThemeSetting).toHaveBeenCalledWith('macos');
+    expect(applyTheme).toHaveBeenCalledWith('macos');
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+  });
+
+  it('uses a roving tabindex and arrow keys to move and select', async () => {
+    const wrapper = mount(SettingsView, { attachTo: document.body });
+    await flushPromises();
+    expect(optionFor(wrapper, 'default').attributes('tabindex')).toBe('0');
+    expect(optionFor(wrapper, 'macos').attributes('tabindex')).toBe('-1');
+    await optionFor(wrapper, 'default').trigger('keydown', { key: 'ArrowRight' });
+    await flushPromises();
+    expect(setThemeSetting).toHaveBeenCalledWith('macos');
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+    expect(optionFor(wrapper, 'macos').attributes('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(optionFor(wrapper, 'macos').element);
+    await optionFor(wrapper, 'macos').trigger('keydown', { key: 'ArrowLeft' });
+    await flushPromises();
+    expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
+    wrapper.unmount();
+  });
+
+  it('keeps a visible focus style on the theme picker under the macOS theme', () => {
+    // jsdom computes no styles, so check the source: the macOS section must give
+    // the focused segment its own :focus-visible ring.
+    const source = Object.values(
+      import.meta.glob('./SettingsView.vue', { query: '?raw', import: 'default', eager: true }),
+    )[0] as string;
+    const marker = source.indexOf('/* macOS theme */');
+    expect(marker).toBeGreaterThan(-1);
+    const section = source.slice(marker, source.indexOf('</style>', marker));
+    const rule = section.match(
+      /:root\[data-theme="macos"\] \.theme-option:focus-visible[^{]*\{([^}]*)\}/,
+    );
+    expect(rule?.[1]).toMatch(/(outline|box-shadow)\s*:\s*(?!none)[^;]+;/);
+  });
+
+  it('reverts when persisting fails', async () => {
+    setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await optionFor(wrapper, 'macos').trigger('click');
+    await flushPromises();
+    expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
+    expect(applyTheme).toHaveBeenLastCalledWith('default');
   });
 });

@@ -91,33 +91,132 @@ function startEdit(speakerId: number): void {
 <style scoped>
 .lsp-overlay { position: fixed; inset: 0; z-index: 60; }
 .lsp-pop {
-  z-index: 61; background: #fff; border: 1px solid #e5e6e3; border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
-  color: #1c1c1c; max-height: 70vh; display: flex; flex-direction: column; overflow: hidden;
+  z-index: 61; background: var(--bg-surface); border: 1px solid var(--border-alt); border-radius: 12px;
+  box-shadow: 0 8px 24px var(--shadow-color);
+  font-family: var(--font-ui);
+  color: var(--text); max-height: 70vh; display: flex; flex-direction: column; overflow: hidden;
 }
 .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-.lsp-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #e5e6e3; }
+.lsp-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border-alt); }
 .lsp-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
-.lsp-count { font-size: 11px; color: #9b9b9b; flex: 1; }
-.lsp-close { background: none; border: none; padding: 2px; color: #6f6f6f; cursor: pointer; display: flex; }
-.lsp-close:hover { color: #1c1c1c; }
+.lsp-count { font-size: 11px; color: var(--text-hint); flex: 1; }
+.lsp-close { background: none; border: none; padding: 2px; color: var(--text-secondary); cursor: pointer; display: flex; }
+.lsp-close:hover { color: var(--text); }
 
-.lsp-err { margin: 0; padding: 8px 14px; background: #fef2f2; border-bottom: 1px solid #fecaca; font-size: 12px; color: #b91c1c; }
+.lsp-err { margin: 0; padding: 8px 14px; background: var(--danger-bg-soft); border-bottom: 1px solid var(--danger-border-pale); font-size: 12px; color: var(--danger-text); }
 
 .lsp-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; }
-.lsp-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #f0eeed; }
+.lsp-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border-list-row); }
 .lsp-row:last-child { border-bottom: none; }
 .lsp-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lsp-btn {
-  padding: 3px 9px; border-radius: 999px; border: none; background: #f0eeed; color: #535353;
+  padding: 3px 9px; border-radius: 999px; border: none; background: var(--bg-hover); color: var(--text-muted);
   font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; flex-shrink: 0;
 }
-.lsp-btn:hover { background: #e5e3e0; }
-.lsp-input { width: 140px; flex-shrink: 0; height: 32px; padding: 0 10px; border: 1px solid #d6d6d6; border-radius: 8px; font-family: inherit; font-size: 13px; }
-.lsp-input:focus { outline: none; border-color: #6c63c0; }
-.lsp-input:disabled { background: #f7f6f4; color: #9b9b9b; }
+.lsp-btn:hover { background: var(--bg-pill-hover); }
+.lsp-input { width: 140px; flex-shrink: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; font-family: inherit; font-size: 13px; }
+.lsp-input:focus { outline: none; border-color: var(--brand); }
+.lsp-input:disabled { background: var(--bg-window); color: var(--text-hint); }
 
-.lsp-foot { margin: 0; padding: 9px 14px; border-top: 1px solid #e5e6e3; background: #faf9f7; font-size: 11px; line-height: 1.4; color: #6f6f6f; flex-shrink: 0; }
+.lsp-foot { margin: 0; padding: 9px 14px; border-top: 1px solid var(--border-alt); background: var(--bg-popover-alt); font-size: 11px; line-height: 1.4; color: var(--text-secondary); flex-shrink: 0; }
+
+/* macOS theme */
+/* Popover: 10px radius, grouped popover color, system shadow; 13px rows with a
+   small Rename push button and a 22px text field. */
+:root[data-theme="macos"] .lsp-pop {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+  font-family: inherit;
+}
+
+:root[data-theme="macos"] .lsp-head {
+  padding: 10px 14px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .lsp-head h3 {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .lsp-count {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .lsp-close:hover {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .lsp-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .lsp-err {
+  border-bottom-width: 0.5px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .lsp-row {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .lsp-name {
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .lsp-btn {
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .lsp-btn:hover {
+  background: var(--bg-control);
+}
+
+:root[data-theme="macos"] .lsp-btn:active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .lsp-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .lsp-input {
+  height: 22px;
+  padding: 0 6px;
+  border-width: 0.5px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .lsp-input:focus {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .lsp-foot {
+  border-top-width: 0.5px;
+  background: transparent;
+}
+
+/* Speaker labels and the error are content people copy. */
+:root[data-theme="macos"] .lsp-name,
+:root[data-theme="macos"] .lsp-err {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

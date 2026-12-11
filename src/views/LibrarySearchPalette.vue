@@ -347,32 +347,32 @@ onUnmounted(() => {
   align-items: flex-start;
   justify-content: center;
   padding: 100px 24px 24px;
-  background: rgba(244, 243, 240, 0.58);
+  background: var(--scrim-light);
   backdrop-filter: blur(8px);
 }
 .palette-panel {
   width: min(600px, calc(100vw - 48px));
   max-height: min(442px, calc(100vh - 124px));
   overflow: hidden;
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--border-strong);
   border-radius: 13px;
-  background: #fbfbfa;
-  box-shadow: 0 18px 54px rgba(28, 28, 28, 0.18);
-  color: #1c1c1c;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
+  background: var(--bg-popover);
+  box-shadow: 0 18px 54px var(--shadow-modal);
+  color: var(--text);
+  font-family: var(--font-ui);
 }
 .palette-input-row {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 14px 18px;
-  border-bottom: 1px solid #e5e6e3;
+  border-bottom: 1px solid var(--border-alt);
 }
 .input-icon {
   width: 18px;
   height: 18px;
   flex: 0 0 auto;
-  color: #8f8c87;
+  color: var(--icon-muted);
 }
 .palette-input {
   min-width: 0;
@@ -380,17 +380,17 @@ onUnmounted(() => {
   border: 0;
   outline: none;
   background: transparent;
-  color: #1c1c1c;
+  color: var(--text);
   font: inherit;
   font-size: 17px;
   line-height: 1.3;
 }
-.palette-input::placeholder { color: #9a9a96; }
+.palette-input::placeholder { color: var(--text-tertiary); }
 .esc-chip {
-  border: 1px solid #d6d6d6;
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
-  background: #ffffff;
-  color: #6f6f6f;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   font: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -398,8 +398,8 @@ onUnmounted(() => {
   cursor: pointer;
 }
 .esc-chip:hover {
-  color: #1c1c1c;
-  background: #fbfbfb;
+  color: var(--text);
+  background: var(--bg-surface-alt);
 }
 .palette-content {
   overflow-y: auto;
@@ -415,7 +415,7 @@ onUnmounted(() => {
   border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
-  color: #1c1c1c;
+  color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -428,31 +428,31 @@ onUnmounted(() => {
 }
 .command-row.active,
 .result-row.active {
-  background: #ffffff;
-  border-color: #1c1c1c;
-  box-shadow: 3px 3px 0 #e7e5e2;
+  background: var(--bg-surface);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card-lg);
 }
 .command-row:hover,
 .result-row:hover {
-  background: rgba(0, 0, 0, 0.03);
+  background: var(--row-hover);
 }
 .command-row.active:hover,
 .result-row.active:hover {
-  background: #ffffff;
+  background: var(--bg-surface);
 }
 .row-icon {
   width: 20px;
   height: 20px;
   flex: 0 0 auto;
-  color: #8f8c87;
+  color: var(--icon-muted);
 }
-.meeting-icon { color: #8f8c87; }
+.meeting-icon { color: var(--icon-muted); }
 .empty-row {
   padding: 10px 14px 14px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
 }
-.empty-row.error { color: #dc2626; }
+.empty-row.error { color: var(--danger); }
 .result-row {
   min-height: 76px;
   padding: 9px 14px;
@@ -466,7 +466,7 @@ onUnmounted(() => {
 }
 .result-title {
   overflow: hidden;
-  color: #1c1c1c;
+  color: var(--text);
   font-size: 16px;
   font-weight: 600;
   line-height: 1.25;
@@ -475,7 +475,7 @@ onUnmounted(() => {
 }
 .result-meta {
   overflow: hidden;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -483,7 +483,7 @@ onUnmounted(() => {
 }
 .result-snippet {
   overflow: hidden;
-  color: #7b7b76;
+  color: var(--text-snippet);
   font-size: 13px;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -491,7 +491,7 @@ onUnmounted(() => {
 }
 mark {
   border-radius: 2px;
-  background: #f7efdc;
+  background: var(--warn-bg);
   color: inherit;
 }
 .palette-fade-enter-active,
@@ -501,5 +501,124 @@ mark {
 .palette-fade-enter-from,
 .palette-fade-leave-to {
   opacity: 0;
+}
+
+/* macOS theme */
+/* Spotlight-style panel: no blurred scrim, 10px popover with a system shadow,
+   13px rows whose keyboard/mouse selection is the accent fill. */
+:root[data-theme="macos"] .palette-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+:root[data-theme="macos"] .palette-panel {
+  width: min(560px, calc(100vw - 48px));
+  border: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+}
+
+:root[data-theme="macos"] .palette-input-row {
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .input-icon {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-theme="macos"] .palette-input {
+  font-size: 15px;
+}
+
+:root[data-theme="macos"] .esc-chip,
+:root[data-theme="macos"] .esc-chip:hover {
+  padding: 1px 5px;
+  border: none;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 0.5px var(--border-strong);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .palette-content {
+  padding: 5px;
+}
+
+:root[data-theme="macos"] .command-row,
+:root[data-theme="macos"] .result-row,
+:root[data-theme="macos"] .command-row:hover,
+:root[data-theme="macos"] .result-row:hover {
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .command-row {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .result-row {
+  min-height: 0;
+  padding: 6px 10px;
+}
+
+:root[data-theme="macos"] .command-row.active,
+:root[data-theme="macos"] .result-row.active,
+:root[data-theme="macos"] .command-row.active:hover,
+:root[data-theme="macos"] .result-row.active:hover {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent-text);
+}
+
+:root[data-theme="macos"] .row-icon {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-theme="macos"] .empty-row {
+  padding: 8px 10px 10px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .result-copy {
+  gap: 1px;
+}
+
+:root[data-theme="macos"] .result-title {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .result-meta,
+:root[data-theme="macos"] .result-snippet {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .active .row-icon,
+:root[data-theme="macos"] .active .result-title {
+  color: var(--on-accent-text);
+}
+
+:root[data-theme="macos"] .active .result-meta,
+:root[data-theme="macos"] .active .result-snippet {
+  color: var(--on-accent-text-muted);
+}
+
+:root[data-theme="macos"] .active mark {
+  background: var(--on-accent-divider);
+}
+
+/* Snippets are content people copy. */
+:root[data-theme="macos"] .result-snippet {
+  -webkit-user-select: text;
+  user-select: text;
 }
 </style>

@@ -338,9 +338,9 @@ onMounted(async () => {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #f7f6f4; /* Backdrop/Primary — matches the Meetings window */
-  color: #1c1c1c;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
+  background: var(--bg-window); /* Backdrop/Primary — matches the Meetings window */
+  color: var(--text);
+  font-family: var(--font-ui);
   padding: 20px;
   box-sizing: border-box;
 }
@@ -348,7 +348,7 @@ onMounted(async () => {
 .title {
   font-size: 16px;
   font-weight: 600;
-  color: #1c1c1c;
+  color: var(--text);
   margin: 0 0 16px;
 }
 
@@ -357,7 +357,7 @@ onMounted(async () => {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 1.5px;
-  color: #9a9a96;
+  color: var(--text-tertiary);
   margin: 0 0 6px;
   padding: 0 2px;
 }
@@ -368,7 +368,7 @@ onMounted(async () => {
   padding: 0;
   border: none;
   background: none;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -376,7 +376,7 @@ onMounted(async () => {
 }
 
 .link-btn:hover {
-  color: #1c1c1c;
+  color: var(--text);
   text-decoration: underline;
 }
 
@@ -386,7 +386,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
 }
 
@@ -396,15 +396,15 @@ onMounted(async () => {
   gap: 8px;
   min-height: 20px;
   margin: -8px 0 10px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
 .spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid #d6d6d6;
-  border-top-color: #1c1c1c;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -413,8 +413,8 @@ onMounted(async () => {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #d96a5a;
-  color: #f7f6f4;
+  background: var(--live-dot);
+  color: var(--on-accent-text);
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -437,13 +437,13 @@ onMounted(async () => {
   gap: 6px;
   --fade-top: 0px;
   --fade-bottom: 0px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%); /* theme-fixed */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%); /* theme-fixed */
 }
 .meeting-list.is-faded-top { --fade-top: 18px; }
 .meeting-list.is-faded-bottom { --fade-bottom: 18px; }
 .meeting-list::-webkit-scrollbar { width: 6px; }
-.meeting-list::-webkit-scrollbar-thumb { background: #d6d6d6; border-radius: 3px; }
+.meeting-list::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 
 .skip-btn:disabled {
   opacity: 0.6;
@@ -462,7 +462,7 @@ onMounted(async () => {
 .new-meeting--divided {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #e7e5e2;
+  border-top: 1px solid var(--border);
 }
 
 .title-input {
@@ -470,16 +470,16 @@ onMounted(async () => {
   box-sizing: border-box;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid #d6d6d6;
-  background: #ffffff;
-  color: #1c1c1c;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text);
   font-family: inherit;
   font-size: 14px;
 }
 
 .title-input:focus {
   outline: none;
-  border-color: #9a9a96;
+  border-color: var(--border-input-focus);
 }
 
 .new-meeting-actions {
@@ -505,31 +505,31 @@ onMounted(async () => {
 }
 
 .btn-secondary {
-  border: 1px solid #d6d6d6;
-  background: #ffffff;
-  color: #1c1c1c;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text);
 }
 
 .btn-secondary:not(:disabled):hover {
-  background: rgba(0, 0, 0, 0.03);
+  background: var(--row-hover);
 }
 
 .btn-primary {
-  border: 1px solid #1c1c1c;
-  background: #1c1c1c;
-  color: #f7f6f4;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent-text);
+  box-shadow: var(--shadow-card);
 }
 
 .btn-primary:not(:disabled):hover {
-  box-shadow: 1px 1px 0 #e7e5e2;
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 
 .create-error {
   margin: 0;
   font-size: 12px;
-  color: #d96a5a;
+  color: var(--live-dot);
 }
 
 /* Secondary by design: the meetings above are the primary choice, so this keeps
@@ -537,9 +537,9 @@ onMounted(async () => {
 .skip-btn {
   padding: 10px 14px;
   border-radius: 12px;
-  border: 1px solid #e0dedb;
+  border: 1px solid var(--border-chip);
   background: transparent;
-  color: #4a4a4a;
+  color: var(--text-chip);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -548,17 +548,139 @@ onMounted(async () => {
 }
 
 .skip-btn:not(:disabled):hover {
-  background: rgba(0, 0, 0, 0.03);
-  border-color: #d6d6d6;
-  color: #1c1c1c;
+  background: var(--row-hover);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .skip-btn:focus-visible {
-  outline: 2px solid #1c1c1c;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+/* macOS theme */
+/* Native alert/panel: 13px type, grouped rows, push buttons with an accent default. */
+:root[data-theme="macos"] .picker {
+  padding: 32px 16px 16px;
+}
+
+:root[data-theme="macos"] .title {
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+
+:root[data-theme="macos"] .section-label {
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  margin: 0 0 4px;
+}
+
+:root[data-theme="macos"] .link-btn {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .link-btn:hover {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+:root[data-theme="macos"] .link-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+:root[data-theme="macos"] .state-row {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .meeting-list {
+  gap: 4px;
+}
+
+:root[data-theme="macos"] .create-error {
+  font-size: 11px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Text entry. */
+:root[data-theme="macos"] .title-input {
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .title-input:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+/* Push buttons, 22px; Start recording is the default button. */
+:root[data-theme="macos"] .btn,
+:root[data-theme="macos"] .skip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  transition: none;
+}
+
+:root[data-theme="macos"] .btn-secondary,
+:root[data-theme="macos"] .btn-secondary:not(:disabled):hover,
+:root[data-theme="macos"] .skip-btn,
+:root[data-theme="macos"] .skip-btn:not(:disabled):hover {
+  background: var(--bg-control);
+  color: var(--text);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .btn-primary,
+:root[data-theme="macos"] .btn-primary:not(:disabled):hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .btn-secondary:active:not(:disabled),
+:root[data-theme="macos"] .skip-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .btn:focus-visible,
+:root[data-theme="macos"] .skip-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .new-meeting--divided {
+  border-top-width: 0.5px;
+  border-top-color: var(--border-alt);
+}
+
+/* Overlay-style scrollbar: WebKit can't revert a styled scroller to the native
+   overlay bar, so the thumb stays hidden until the pointer is over the scroller.
+   The track width is unchanged, so revealing it never shifts the content. */
+:root[data-theme="macos"] .meeting-list::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .meeting-list:hover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
 }
 </style>
