@@ -2439,27 +2439,26 @@ onUnmounted(() => {
   border-radius: 10px;
 }
 
-/* Start recording: the window's default button. */
+/* Start recording: a Finder-style toolbar capsule (light gray glass). */
 :root[data-theme="macos"] .add-btn,
 :root[data-theme="macos"] .add-btn:hover {
-  height: 22px;
-  padding: 0 10px 0 8px;
+  height: 24px;
+  padding: 0 11px 0 9px;
   border: none;
-  border-radius: 6px;
-  background: var(--accent);
-  box-shadow: var(--shadow-btn);
-  color: var(--accent-contrast);
+  border-radius: 12px;
+  background: var(--bg-toolbar-btn);
+  box-shadow: var(--shadow-toolbar-btn);
+  color: var(--text-strong);
   transform: none;
+}
+
+:root[data-theme="macos"] .add-btn:not(:disabled, .add-btn--recording):hover {
+  background: var(--bg-toolbar-btn-hover);
 }
 
 :root[data-theme="macos"] .add-btn-label {
   font-size: 13px;
   font-weight: 400;
-}
-
-:root[data-theme="macos"] .start-spinner {
-  border-color: var(--on-accent-spinner-track);
-  border-top-color: var(--accent-contrast);
 }
 
 /* The off-screen recording indicator keeps its red tint. */

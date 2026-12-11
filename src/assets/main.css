@@ -222,6 +222,9 @@
   --update-cta-hover: #f5b900;
   --update-cta-text: #1c1c1c;
   --shadow-update: 0 1px 1px rgba(120, 86, 0, 0.18);
+  --bg-toolbar-btn: #ffffff;
+  --bg-toolbar-btn-hover: #f2f1ee;
+  --shadow-toolbar-btn: 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 
 :root[data-theme="macos"] {
@@ -385,6 +388,10 @@
   --update-cta-hover: var(--accent);
   --update-cta-text: #ffffff;
   --shadow-update: 0 0.5px 1px rgba(0, 0, 0, 0.12);
+  /* Finder-style toolbar capsule (light glass gray, hairline edge). */
+  --bg-toolbar-btn: #f5f5f5;
+  --bg-toolbar-btn-hover: #ebebeb;
+  --shadow-toolbar-btn: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -520,6 +527,9 @@
     --bg-progress-track: rgba(255, 255, 255, 0.08);
     --bg-window-glass: rgba(30, 30, 30, 0.96);
     --shadow-update: 0 0.5px 1px rgba(0, 0, 0, 0.4);
+    --bg-toolbar-btn: #3a3a3c;
+    --bg-toolbar-btn-hover: #444446;
+    --shadow-toolbar-btn: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 1px 3px rgba(0, 0, 0, 0.3);
   }
 }
 
