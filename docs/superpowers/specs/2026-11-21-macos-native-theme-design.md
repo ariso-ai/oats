@@ -116,6 +116,13 @@ base font) go once in `main.css` under `:root[data-theme="macos"]`.
   `@media (prefers-color-scheme: dark) { :root[data-theme="macos"] { … } }` (dark values).
   Also `:root[data-theme="macos"] { color-scheme: light dark; }` so form controls and
   scrollbars follow.
+- Default is a named theme too, not the implicit base: its tokens live in
+  `:root[data-theme="default"]`, a sibling of the macOS block. The bare `:root` holds only
+  the theme-independent `SHARED_TOKENS`. Both themes define the same themed-token set
+  (enforced by `src/themeTokens.test.ts`), and `index.html` starts on
+  `<html data-theme="default">` so the first paint has tokens before `initTheme` runs.
+  View styles are unchanged: each view's plain rules are still the Default look, with a
+  scoped `/* macOS theme */` section overriding them.
 - Values: system grays (light: window `#ececec`, grouped `#ffffff`, separators
   `rgba(0,0,0,.08)`, text `#1d1d1f`, secondary `#86868b`; dark: window `#1e1e1e`, grouped
   `#2a2a2c`, separators `rgba(255,255,255,.08)`, text `#f5f5f7`, secondary `#98989d`) — exact

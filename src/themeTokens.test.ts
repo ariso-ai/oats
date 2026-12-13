@@ -78,7 +78,10 @@ function definedTokens(body: string): string[] {
   return [...body.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1])
 }
 
-const rootBody = blockBody(':root(?!\\[)')
+/** Theme-independent tokens: the bare `:root` block. */
+const sharedBody = blockBody(':root(?!\\[)')
+/** The Default theme: a named block, a sibling of the macOS one. */
+const defaultBody = blockBody(':root\\[data-theme="default"\\]')
 const macosBody = blockBody(':root\\[data-theme="macos"\\]')
 
 /** Body of the first `{ … }` after `start` in `css`, brace-nesting aware. */
@@ -94,7 +97,10 @@ function nestedBody(css: string, start: number): string {
 }
 const darkMedia = nestedBody(MAIN_CSS, MAIN_CSS.indexOf('@media (prefers-color-scheme: dark)'))
 const macosDarkBody = darkMedia.match(/:root\[data-theme="macos"\]\s*\{([^}]*)\}/)?.[1] ?? ''
-const rootTokens = definedTokens(rootBody)
+const sharedTokens = definedTokens(sharedBody)
+const defaultTokens = definedTokens(defaultBody)
+/** Every token main.css defines, in any theme. */
+const rootTokens = [...sharedTokens, ...defaultTokens]
 const macosTokens = definedTokens(macosBody)
 const macosDarkTokens = definedTokens(macosDarkBody)
 
@@ -183,12 +189,26 @@ describe('theme tokens', () => {
     expect(missing).toEqual([])
   })
 
-  it('every :root token has a [data-theme="macos"] override unless in SHARED_TOKENS', () => {
-    expect(rootTokens.length).toBeGreaterThan(0)
-    const missing = rootTokens.filter(
-      (t) => !SHARED_TOKENS.includes(t) && !macosTokens.includes(t),
+  it('the bare :root block holds exactly the theme-independent SHARED_TOKENS', () => {
+    expect([...sharedTokens].sort()).toEqual([...SHARED_TOKENS].sort())
+  })
+
+  it('Default is a named theme block that defines every themed token', () => {
+    expect(defaultTokens.length).toBeGreaterThan(0)
+    expect(defaultTokens.filter((t) => SHARED_TOKENS.includes(t))).toEqual([])
+  })
+
+  it('the Default and macOS themes define the same themed tokens', () => {
+    expect(defaultTokens.filter((t) => !macosTokens.includes(t))).toEqual([])
+    expect(macosTokens.filter((t) => !defaultTokens.includes(t))).toEqual([])
+  })
+
+  it('index.html starts on the Default theme so the first paint has its tokens', () => {
+    const html = (readFileSync as (url: URL, enc: 'utf8') => string)(
+      new URL('../index.html', import.meta.url),
+      'utf8',
     )
-    expect(missing).toEqual([])
+    expect(html).toMatch(/<html\b[^>]*\sdata-theme="default"/)
   })
 
   it('PENDING_MIGRATION lists only existing view files, sorted', () => {
@@ -210,10 +230,9 @@ describe('theme tokens', () => {
 
   it.each(['light', 'dark'])('no hard offset box-shadow in macOS (%s)', (mode) => {
     const macosBlock = MAIN_CSS.match(/:root\[data-theme="macos"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
-    const rootBlock = MAIN_CSS.match(/(?:^|\n):root\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
     const tokenValue = (name: string): string => {
       const re = new RegExp(`${name}:\\s*([^;]+);`)
-      const layers = mode === 'dark' ? [macosDarkBody, macosBlock, rootBlock] : [macosBlock, rootBlock]
+      const layers = mode === 'dark' ? [macosDarkBody, macosBlock, sharedBody] : [macosBlock, sharedBody]
       for (const l of layers) {
         const v = l.match(re)
         if (v) return v[1].trim()
@@ -256,9 +275,8 @@ describe('theme tokens', () => {
     expect(offenders).toEqual([])
   })
 
-  it('no SHARED_TOKENS entry is overridden in the macOS block, and macOS only overrides :root tokens', () => {
+  it('no SHARED_TOKENS entry is themed in the macOS block', () => {
     expect(SHARED_TOKENS.filter((t) => macosTokens.includes(t))).toEqual([])
-    expect(macosTokens.filter((t) => !rootTokens.includes(t))).toEqual([])
   })
 
   it('the macOS dark block overrides only tokens the macOS light block defines', () => {

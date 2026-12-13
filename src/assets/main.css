@@ -40,11 +40,36 @@
   font-display: swap;
 }
 
-/* Semantic color tokens. Default values are the exact literals they replace
-   (pixel-identical); macOS overrides live under data-theme="macos".
-   Tokens identical in both themes are listed in SHARED_TOKENS
-   (src/themeTokens.test.ts). */
+/* Semantic color tokens. Every theme is a named block on <html data-theme>:
+   Default below, then macOS (with its dark variant). The bare :root holds only
+   the theme-independent tokens (SHARED_TOKENS in src/themeTokens.test.ts);
+   every other token is defined by each theme. Default's values are the exact
+   literals they replaced (pixel-identical). index.html starts on
+   data-theme="default" so the first paint has a theme before initTheme runs. */
 :root {
+  --accent-contrast: #ffffff;
+  --shadow-color: rgba(0, 0, 0, 0.12);
+  --shadow-thumb: rgba(0, 0, 0, 0.25);
+  --scrim: rgba(0, 0, 0, 0.35);
+  --shadow-danger: rgba(80, 20, 16, 0.12);
+  --shadow-modal: rgba(28, 28, 28, 0.18);
+  --shadow-toast: rgba(0, 0, 0, 0.18);
+  --shadow-card-soft: rgba(28, 28, 28, 0.04);
+  --shadow-dot: rgba(28, 28, 28, 0.18);
+  --on-accent-divider: rgba(255, 255, 255, 0.22);
+  --on-accent-spinner-track: rgba(255, 255, 255, 0.4);
+  --on-dark-soft: rgba(255, 255, 255, 0.14);
+  --on-dark-hover: rgba(255, 255, 255, 0.24);
+  --shadow-prompt: 0 2px 8px rgba(0, 0, 0, 0.16);
+  --shadow-dismiss: 0 1px 3px rgba(0, 0, 0, 0.12);
+  --shadow-btn-soft: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --on-accent-divider-soft: rgba(255, 255, 255, 0.18);
+  --font-system: -apple-system, system-ui, sans-serif;
+  --shadow-menu: 0 4px 20px rgba(100, 100, 100, 0.3);
+}
+
+/* Default theme. */
+:root[data-theme="default"] {
   --bg-window: #f7f6f4;
   --bg-sidebar: transparent;
   /* Used only inside macOS sections; the Default value is never rendered. */
@@ -64,12 +89,10 @@
   --text-tertiary: #9a9a96;
   --text-faint: #8f8c86;
   --accent: #1c1c1c;
-  --accent-contrast: #ffffff;
   --accent-soft: rgba(28, 28, 28, 0.12);
   --brand: #6c63c0;
   --brand-soft: rgba(108, 99, 192, 0.1);
   --toggle-off: #d6d6d6;
-  --shadow-color: rgba(0, 0, 0, 0.12);
   --danger: #dc2626;
   --danger-light: #f87171;
   --danger-strong: #c0392b;
@@ -86,8 +109,6 @@
   --shadow-tooltip: 2px 2px 0 rgba(0, 0, 0, 0.15);
   --shadow-cta: 2px 2px 0 rgba(0, 0, 0, 0.12);
   --shadow-cta-hover: 1px 1px 0 rgba(0, 0, 0, 0.12);
-  --shadow-thumb: rgba(0, 0, 0, 0.25);
-  --scrim: rgba(0, 0, 0, 0.35);
   --scroll-thumb: #c9c9c9;
   --scroll-thumb-hover: #b0b0b0;
   --border-row: #f1f1ef;
@@ -134,20 +155,11 @@
   --shadow-card-pressed: 0 0 0 #e7e5e2;
   --shadow-card-strong: 2px 2px 0 #d6d6d6;
   --shadow-card-strong-hover: 1px 1px 0 #d6d6d6;
-  --shadow-danger: rgba(80, 20, 16, 0.12);
-  --shadow-modal: rgba(28, 28, 28, 0.18);
-  --shadow-toast: rgba(0, 0, 0, 0.18);
-  --shadow-card-soft: rgba(28, 28, 28, 0.04);
-  --shadow-dot: rgba(28, 28, 28, 0.18);
   --highlight-titlebar: rgba(255, 255, 255, 0.72);
   --highlight-card: rgba(255, 255, 255, 0.65);
   --spinner-track: rgba(28, 28, 28, 0.15);
   --on-accent-text: #f7f6f4;
   --on-accent-text-muted: rgba(247, 246, 244, 0.72);
-  --on-accent-divider: rgba(255, 255, 255, 0.22);
-  --on-accent-spinner-track: rgba(255, 255, 255, 0.4);
-  --on-dark-soft: rgba(255, 255, 255, 0.14);
-  --on-dark-hover: rgba(255, 255, 255, 0.24);
   --danger-text: #b91c1c;
   --danger-bg-soft: #fef2f2;
   --danger-text-soft: #c2413b;
@@ -194,15 +206,9 @@
   --bg-btn-primary: #000;
   --bg-btn-primary-hover: #1a1a1a;
   --shadow-btn: 2px 2px 0 rgba(0, 0, 0, 0.25);
-  --shadow-prompt: 0 2px 8px rgba(0, 0, 0, 0.16);
-  --shadow-dismiss: 0 1px 3px rgba(0, 0, 0, 0.12);
-  --shadow-btn-soft: 0 1px 2px rgba(0, 0, 0, 0.05);
   --bg-track-soft: rgba(0, 0, 0, 0.08);
-  --on-accent-divider-soft: rgba(255, 255, 255, 0.18);
   --success-update: #14a34a;
   --danger-update: #b42318;
-  --font-system: -apple-system, system-ui, sans-serif;
-  --shadow-menu: 0 4px 20px rgba(100, 100, 100, 0.3);
   --border-input-focus: #9a9a96;
   --border-chip: #e0dedb;
   --text-chip: #4a4a4a;
