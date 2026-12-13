@@ -1,0 +1,137 @@
+<h2>Native macOS direction: does this feel like a Swift app?</h2>
+<p class="subtitle">Settings and Meetings drawn the way a current SwiftUI app would look, in light and dark mode (it follows your system appearance). Blue stands in for your system accent color. Tell me in the terminal what still feels off.</p>
+
+<style>
+  .nm { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; font-size: 13px; -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
+  .nm * { box-sizing: border-box; }
+  .nm.light { --win:#ececec; --group:#ffffff; --sep:rgba(0,0,0,.08); --text:#1d1d1f; --text2:#86868b; --side:rgba(232,232,236,.72); --sel:rgba(0,0,0,.08); --toolbar:#f6f6f6; --btn:#ffffff; --btnb:rgba(0,0,0,.14); --off:#e1e1e3; --content:#ffffff; --card:#f5f5f7; }
+  .nm.dark  { --win:#1e1e1e; --group:#2a2a2c; --sep:rgba(255,255,255,.08); --text:#f5f5f7; --text2:#98989d; --side:rgba(44,44,48,.72); --sel:rgba(255,255,255,.1); --toolbar:#2c2c2e; --btn:#3a3a3c; --btnb:rgba(255,255,255,.12); --off:#48484a; --content:#1e1e1e; --card:#2a2a2c; }
+  .nm { --accent:#007aff; color: var(--text); }
+  .desk { padding: 22px; border-radius: 10px; background: linear-gradient(135deg,#6a8fd8,#c58fd6 55%,#f2b07a); display:flex; gap:22px; align-items:flex-start; justify-content:center; flex-wrap:wrap; }
+  .desk.darkdesk { background: linear-gradient(135deg,#1d2b55,#4b2a5e 55%,#6b3b2a); }
+  .win { border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 .5px rgba(0,0,0,.35), 0 18px 40px rgba(0,0,0,.35); background: var(--win); }
+  .lights { display:flex; gap:8px; } .lights i { width:12px; height:12px; border-radius:50%; display:block; }
+  .lights i:nth-child(1){background:#ff5f57} .lights i:nth-child(2){background:#febc2e} .lights i:nth-child(3){background:#28c840}
+  /* Settings */
+  .set { width: 330px; }
+  .set .tb { height: 44px; display:flex; align-items:center; padding: 0 14px; gap: 12px; }
+  .set .tb b { font-weight: 600; font-size: 13px; }
+  .set .body { padding: 4px 18px 18px; }
+  .set h4 { margin: 14px 0 6px 4px; font-size: 13px; font-weight: 600; }
+  .grp { background: var(--group); border-radius: 10px; box-shadow: 0 0 0 .5px var(--sep); }
+  .row { display:flex; align-items:center; justify-content:space-between; min-height: 36px; padding: 0 10px; position:relative; }
+  .row + .row::before { content:""; position:absolute; top:0; left:10px; right:0; height:.5px; background: var(--sep); }
+  .hint { color: var(--text2); font-size: 11px; padding: 4px 4px 0; }
+  .sw { width: 26px; height: 15px; border-radius: 8px; background: var(--accent); position: relative; }
+  .sw::after { content:""; position:absolute; top:1.5px; right:1.5px; width:12px; height:12px; border-radius:50%; background:#fff; box-shadow: 0 .5px 1.5px rgba(0,0,0,.3); }
+  .sw.off { background: var(--off); } .sw.off::after { right:auto; left:1.5px; }
+  .pop { display:inline-flex; align-items:center; gap:6px; height:20px; padding: 0 4px 0 8px; border-radius:5px; background: var(--btn); box-shadow: 0 0 0 .5px var(--btnb), 0 .5px 1px rgba(0,0,0,.12); font-size:13px; }
+  .pop span { font-size: 9px; color: var(--text2); line-height: 1; }
+  .seg { display:inline-flex; background: var(--off); border-radius: 6px; padding: 1px; }
+  .seg div { padding: 1px 10px; border-radius: 5px; font-size: 12px; }
+  .seg .on { background: var(--btn); box-shadow: 0 .5px 1.5px rgba(0,0,0,.2); }
+  .pbtn { height:22px; padding: 0 12px; display:inline-flex; align-items:center; border-radius: 6px; background: var(--btn); box-shadow: 0 0 0 .5px var(--btnb), 0 .5px 1px rgba(0,0,0,.12); }
+  .pbtn.def { background: var(--accent); color:#fff; box-shadow: 0 .5px 1px rgba(0,0,0,.2); }
+  /* Meetings */
+  .mtg { width: 560px; height: 330px; display:flex; background: var(--content); }
+  .side { width: 190px; background: var(--side); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); padding: 12px 10px; border-right: .5px solid var(--sep); }
+  .side .lights { margin: 2px 4px 16px; }
+  .search { height: 24px; border-radius: 6px; background: var(--sel); color: var(--text2); display:flex; align-items:center; padding: 0 8px; gap: 6px; margin-bottom: 12px; font-size: 12px; }
+  .stitle { font-size: 11px; font-weight: 600; color: var(--text2); margin: 10px 8px 4px; }
+  .item { padding: 5px 8px; border-radius: 6px; display:flex; flex-direction:column; gap:1px; }
+  .item small { color: var(--text2); font-size: 11px; }
+  .item.sel { background: var(--accent); color:#fff; } .item.sel small { color: rgba(255,255,255,.8); }
+  .main { flex:1; display:flex; flex-direction:column; }
+  .mtb { height: 44px; display:flex; align-items:center; justify-content:space-between; padding: 0 12px; }
+  .mtb b { font-size: 13px; font-weight: 600; }
+  .content { padding: 6px 18px; }
+  .content h1 { font-size: 22px; font-weight: 700; margin: 4px 0 12px; letter-spacing: -.2px; }
+  .card { background: var(--card); border-radius: 10px; padding: 12px; display:flex; align-items:center; justify-content:space-between; }
+  .card small { color: var(--text2); display:block; margin-top:2px; font-size: 11px; }
+</style>
+
+<div class="section">
+  <p class="label">Light</p>
+  <div class="nm light desk">
+    <div class="win set">
+      <div class="tb"><div class="lights"><i></i><i></i><i></i></div><b>Settings</b></div>
+      <div class="body">
+        <div class="grp">
+          <div class="row">Backend <span class="pop">ariso.ai <span>⌃⌄</span></span></div>
+          <div class="row">Appearance <div class="seg"><div>Default</div><div class="on">macOS</div></div></div>
+        </div>
+        <h4>Recording</h4>
+        <div class="grp">
+          <div class="row">Microphone <span class="sw"></span></div>
+          <div class="row">System audio <span class="sw"></span></div>
+          <div class="row">Auto-record meetings <span class="sw off"></span></div>
+        </div>
+        <div class="hint">Prompts you before auto-stopping a recording that's gone quiet.</div>
+        <h4>Account</h4>
+        <div class="grp"><div class="row">shawn@example.com <span class="pbtn">Sign Out…</span></div></div>
+      </div>
+    </div>
+    <div class="win mtg">
+      <div class="side">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="search">🔍 Search</div>
+        <div class="stitle">Today</div>
+        <div class="item sel">Design sync<small>10:00 AM · 32 min</small></div>
+        <div class="item">1:1 with Alex<small>2:30 PM · 25 min</small></div>
+        <div class="stitle">Yesterday</div>
+        <div class="item">Roadmap review<small>4:00 PM · 48 min</small></div>
+      </div>
+      <div class="main">
+        <div class="mtb"><b>Meetings</b><span class="pbtn def">＋ New Meeting</span></div>
+        <div class="content">
+          <h1>Saturday, November 21</h1>
+          <div class="card"><div>Ready for the next meeting?<small>No upcoming meetings</small></div><span class="pbtn">Start Recording</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">Dark (follows the system setting automatically)</p>
+  <div class="nm dark desk darkdesk">
+    <div class="win set">
+      <div class="tb"><div class="lights"><i></i><i></i><i></i></div><b>Settings</b></div>
+      <div class="body">
+        <div class="grp">
+          <div class="row">Backend <span class="pop">ariso.ai <span>⌃⌄</span></span></div>
+          <div class="row">Appearance <div class="seg"><div>Default</div><div class="on">macOS</div></div></div>
+        </div>
+        <h4>Recording</h4>
+        <div class="grp">
+          <div class="row">Microphone <span class="sw"></span></div>
+          <div class="row">System audio <span class="sw"></span></div>
+          <div class="row">Auto-record meetings <span class="sw off"></span></div>
+        </div>
+        <div class="hint">Prompts you before auto-stopping a recording that's gone quiet.</div>
+        <h4>Account</h4>
+        <div class="grp"><div class="row">shawn@example.com <span class="pbtn">Sign Out…</span></div></div>
+      </div>
+    </div>
+    <div class="win mtg">
+      <div class="side">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="search">🔍 Search</div>
+        <div class="stitle">Today</div>
+        <div class="item sel">Design sync<small>10:00 AM · 32 min</small></div>
+        <div class="item">1:1 with Alex<small>2:30 PM · 25 min</small></div>
+        <div class="stitle">Yesterday</div>
+        <div class="item">Roadmap review<small>4:00 PM · 48 min</small></div>
+      </div>
+      <div class="main">
+        <div class="mtb"><b>Meetings</b><span class="pbtn def">＋ New Meeting</span></div>
+        <div class="content">
+          <h1>Saturday, November 21</h1>
+          <div class="card"><div>Ready for the next meeting?<small>No upcoming meetings</small></div><span class="pbtn">Start Recording</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle">What changes vs. today: system font at 13pt, compact rows with inset dividers, sentence-case section titles, small native switches, native pop-up menus and push buttons, a translucent sidebar that tints with your wallpaper, your accent color, dark mode, and the regular arrow cursor (no hand pointer, no hover highlights).</p>

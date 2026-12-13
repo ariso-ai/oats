@@ -3,6 +3,7 @@ import { setupPluginListeners } from 'tauri-plugin-mcp';
 import { createApp } from 'vue';
 import { createRouter, createWebHashHistory } from 'vue-router';
 import App from './App.vue';
+import { initTheme } from './theme';
 
 // Routes are lazy-loaded so each window only fetches the view it renders, and a
 // broken import in one view stays contained to its own route instead of taking
@@ -21,6 +22,8 @@ const router = createRouter({
     { path: '/library', name: 'Library', component: () => import('./views/LibraryView.vue') },
   ],
 });
+
+await initTheme();
 
 const app = createApp(App);
 app.use(router);

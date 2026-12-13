@@ -76,14 +76,14 @@ defineExpose({
   justify-content: center;
   gap: 12px;
   padding: 10px 16px;
-  background: #ffffff;
-  border: 1px solid #d6d6d6;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: var(--shadow-card);
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
-  color: #1c1c1c;
+  color: var(--text);
   white-space: nowrap;
   cursor: pointer;
   transition: transform 0.1s, box-shadow 0.1s;
@@ -95,7 +95,7 @@ defineExpose({
 
 .google-btn:hover:not(:disabled),
 .microsoft-btn:hover:not(:disabled) {
-  box-shadow: 1px 1px 0 #e7e5e2;
+  box-shadow: var(--shadow-card-hover);
   transform: translate(1px, 1px);
 }
 
@@ -116,7 +116,7 @@ defineExpose({
   margin-top: 8px;
   font-family: inherit;
   font-size: 13px;
-  color: #f87171;
+  color: var(--danger-light);
   background: none;
   border: none;
   cursor: pointer;
@@ -130,6 +130,69 @@ defineExpose({
 .sign-in-error {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #f87171;
+  color: var(--danger-light);
+}
+
+/* macOS theme */
+/* Push buttons, 22px; provider logos shrink to fit. */
+:root[data-theme="macos"] .google-btn,
+:root[data-theme="macos"] .microsoft-btn {
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  transition: none;
+}
+
+:root[data-theme="macos"] .google-btn:hover:not(:disabled),
+:root[data-theme="macos"] .microsoft-btn:hover:not(:disabled) {
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  transform: none;
+}
+
+:root[data-theme="macos"] .google-btn:active:not(:disabled),
+:root[data-theme="macos"] .microsoft-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .google-btn:focus-visible,
+:root[data-theme="macos"] .microsoft-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .google-icon,
+:root[data-theme="macos"] .microsoft-icon {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-theme="macos"] .sign-in-cancel {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .sign-in-cancel:hover {
+  text-decoration: none;
+}
+
+:root[data-theme="macos"] .sign-in-cancel:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+:root[data-theme="macos"] .sign-in-error {
+  font-size: 11px;
+  -webkit-user-select: text;
+  user-select: text;
 }
 </style>

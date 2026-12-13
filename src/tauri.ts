@@ -4,6 +4,7 @@ import { load } from '@tauri-apps/plugin-store';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { parseNotesModel, type NotesModelId, type RemoteProvider, type CustomEndpoint } from './notesModels';
 import { parseSpeechModelKey, speechModelIdFromKey, type SpeechModelId } from './modelCatalog';
+import { parseTheme, type Theme } from './themeSetting';
 
 export type { SpeechModelId };
 
@@ -739,6 +740,16 @@ export async function getBackendSetting(): Promise<'ariso' | 'local'> {
 export async function setBackendSetting(backend: 'ariso' | 'local'): Promise<void> {
   const store = await load('settings.json', { autoSave: true });
   await store.set('backend', backend);
+}
+
+export async function getThemeSetting(): Promise<Theme> {
+  const store = await load('settings.json', { autoSave: true });
+  return parseTheme(await store.get<string>('theme'));
+}
+
+export async function setThemeSetting(t: Theme): Promise<void> {
+  const store = await load('settings.json', { autoSave: true });
+  await store.set('theme', t);
 }
 
 export async function isOnboarded(): Promise<boolean> {
