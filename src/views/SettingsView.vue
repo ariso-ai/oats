@@ -1600,15 +1600,24 @@ let savedTheme: Theme = 'default';
 let themeSaveSeq = 0;
 /** Selection number of the newest save that succeeded. */
 let savedThemeSeq = 0;
+/** The newest selection's save failed, so the picker shows `savedTheme` and
+ *  must follow it if a late read or an older save changes it. */
+let themeReverted = false;
+
+function showSavedTheme() {
+  theme.value = savedTheme;
+  applyTheme(savedTheme);
+}
 
 onMounted(async () => {
   try {
     const stored = await getThemeSetting();
-    // A selection made while the read was pending is newer than it.
-    if (themeSaveSeq === 0) {
-      theme.value = stored;
-      savedTheme = stored;
-    }
+    // The persisted value is the revert baseline until a save succeeds.
+    if (savedThemeSeq === 0) savedTheme = stored;
+    // A selection made while the read was pending is newer than it, unless
+    // that selection already failed and the picker fell back to the baseline.
+    if (themeSaveSeq === 0) theme.value = stored;
+    else if (themeReverted) showSavedTheme();
   } catch (e) {
     console.warn('Failed to read theme setting', e);
   }
@@ -1629,6 +1638,7 @@ async function stepTheme(delta: number) {
 async function selectTheme(next: Theme) {
   if (next === theme.value) return;
   const seq = ++themeSaveSeq;
+  themeReverted = false;
   theme.value = next;
   applyTheme(next);
   try {
@@ -1636,13 +1646,15 @@ async function selectTheme(next: Theme) {
     if (seq > savedThemeSeq) {
       savedThemeSeq = seq;
       savedTheme = next;
+      // The newest selection already failed: show what is actually saved.
+      if (themeReverted) showSavedTheme();
     }
   } catch (e) {
     console.error('Failed to save theme setting', e);
     // An older save failing must not undo a newer selection.
     if (seq !== themeSaveSeq) return;
-    theme.value = savedTheme;
-    applyTheme(savedTheme);
+    themeReverted = true;
+    showSavedTheme();
   }
 }
 

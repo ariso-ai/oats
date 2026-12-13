@@ -2494,6 +2494,47 @@ describe('SettingsView appearance', () => {
     expect(applyTheme).toHaveBeenLastCalledWith('macos');
   });
 
+  it('a failed save made before the initial read lands reverts to the persisted theme', async () => {
+    let resolveRead!: (v: unknown) => void;
+    getThemeSetting.mockReturnValueOnce(
+      new Promise<unknown>((r) => (resolveRead = r)) as Promise<'default'>,
+    );
+    setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    // The picker still shows its initial Default; the store holds macOS.
+    await optionFor(wrapper, 'macos').trigger('click');
+    await flushPromises();
+    resolveRead('macos');
+    await flushPromises();
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+    expect(applyTheme).toHaveBeenLastCalledWith('macos');
+  });
+
+  it('an older save that succeeds after the newest failed is what the picker shows', async () => {
+    let resolveFirst!: () => void;
+    let rejectThird!: (e: Error) => void;
+    setThemeSetting
+      .mockReturnValueOnce(new Promise<undefined>((r) => (resolveFirst = () => r(undefined))))
+      .mockRejectedValueOnce(new Error('store locked'))
+      .mockReturnValueOnce(new Promise((_, rej) => (rejectThird = rej)));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await optionFor(wrapper, 'macos').trigger('click');
+    await optionFor(wrapper, 'default').trigger('click');
+    await optionFor(wrapper, 'macos').trigger('click');
+    await flushPromises();
+    rejectThird(new Error('store locked'));
+    await flushPromises();
+    expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
+    resolveFirst();
+    await flushPromises();
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+    expect(applyTheme).toHaveBeenLastCalledWith('macos');
+  });
+
   it('reverts when persisting fails', async () => {
     setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
     const wrapper = mount(SettingsView);
