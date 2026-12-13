@@ -85,26 +85,58 @@ export async function initTheme(): Promise<() => void> {
   };
   mq?.addEventListener('change', onAppearanceChange);
 
+  // `settled`: a theme from the store (a read or a live change) has been applied,
+  // so the boot timeout must not override it. `changed`: a live change has
+  // arrived, so any read still in flight is stale and must not override it.
   let settled = false;
-  const work = (async () => {
+  let changed = false;
+  const applyRead = async () => {
+    const t = await getThemeSetting();
+    if (!changed) apply(t);
+    settled = true;
+  };
+
+  // The read and the subscription run in parallel so a hung subscription
+  // never delays the persisted theme.
+  const read = (async () => {
     try {
-      apply(await getThemeSetting());
-      settled = true;
+      await applyRead();
     } catch (e) {
-      settled = true;
       console.warn('theme: failed to read setting', e);
-      apply('default');
-      return;
-    }
-    try {
-      const store = await load('settings.json', { autoSave: true });
-      const off = await store.onKeyChange('theme', (v) => apply(parseTheme(v)));
-      if (disposed) off();
-      else unlisten = off;
-    } catch (e) {
-      console.warn('theme: failed to subscribe to changes', e);
+      if (!changed) apply('default');
+      settled = true;
     }
   })();
+
+  const subscribe = (async () => {
+    try {
+      const store = await load('settings.json', { autoSave: true });
+      const off = await store.onKeyChange('theme', (v) => {
+        changed = true;
+        settled = true;
+        apply(parseTheme(v));
+      });
+      if (disposed) {
+        off();
+        return;
+      }
+      unlisten = off;
+    } catch (e) {
+      console.warn('theme: failed to subscribe to changes', e);
+      return;
+    }
+    // A write that landed after the first read but before the listener was
+    // registered fired no event we saw: read once more now that we listen.
+    // This also recovers from a failed first read.
+    await read;
+    if (changed || disposed) return;
+    try {
+      await applyRead();
+    } catch (e) {
+      console.warn('theme: failed to re-read setting', e);
+    }
+  })();
+  const work = Promise.all([read, subscribe]);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<void>((resolve) => {

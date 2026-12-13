@@ -1594,10 +1594,21 @@ const themeOptions = [
   { value: 'macos', label: 'macOS' },
 ] as const;
 const theme = ref<Theme>('default');
+/** Last theme known to be persisted: what a failed save reverts to. */
+let savedTheme: Theme = 'default';
+/** Bumped per selection, so only the newest save's failure may revert. */
+let themeSaveSeq = 0;
+/** Selection number of the newest save that succeeded. */
+let savedThemeSeq = 0;
 
 onMounted(async () => {
   try {
-    theme.value = await getThemeSetting();
+    const stored = await getThemeSetting();
+    // A selection made while the read was pending is newer than it.
+    if (themeSaveSeq === 0) {
+      theme.value = stored;
+      savedTheme = stored;
+    }
   } catch (e) {
     console.warn('Failed to read theme setting', e);
   }
@@ -1617,15 +1628,21 @@ async function stepTheme(delta: number) {
 
 async function selectTheme(next: Theme) {
   if (next === theme.value) return;
-  const previous = theme.value;
+  const seq = ++themeSaveSeq;
   theme.value = next;
   applyTheme(next);
   try {
     await setThemeSetting(next);
+    if (seq > savedThemeSeq) {
+      savedThemeSeq = seq;
+      savedTheme = next;
+    }
   } catch (e) {
     console.error('Failed to save theme setting', e);
-    theme.value = previous;
-    applyTheme(previous);
+    // An older save failing must not undo a newer selection.
+    if (seq !== themeSaveSeq) return;
+    theme.value = savedTheme;
+    applyTheme(savedTheme);
   }
 }
 

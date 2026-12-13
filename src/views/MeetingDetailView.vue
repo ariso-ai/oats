@@ -2848,9 +2848,15 @@ const durationLabel = computed<string | null>(() => {
   color: var(--text-secondary);
 }
 
+/* Body text in label color: --text-muted measures only ~3.6:1 on the content column. */
+:root[data-theme="macos"] .transcript-content {
+  color: var(--text-body);
+}
+
 :root[data-theme="macos"] .md {
   font-size: 13px;
   line-height: 1.5;
+  color: var(--text-body);
 }
 
 :root[data-theme="macos"] .md :deep(h1) {

@@ -2462,6 +2462,38 @@ describe('SettingsView appearance', () => {
     expect(rule?.[1]).toMatch(/(outline|box-shadow)\s*:\s*(?!none)[^;]+;/);
   });
 
+  it('a late initial read does not overwrite a selection made while it was pending', async () => {
+    let resolveRead!: (v: 'default' | 'classic') => void;
+    getThemeSetting.mockReturnValueOnce(new Promise((r) => (resolveRead = r)));
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await optionFor(wrapper, 'macos').trigger('click');
+    await flushPromises();
+    resolveRead('default');
+    await flushPromises();
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+    expect(applyTheme).toHaveBeenLastCalledWith('macos');
+  });
+
+  it('an older failed save does not revert a newer selection', async () => {
+    let rejectFirst!: (e: Error) => void;
+    setThemeSetting
+      .mockReturnValueOnce(new Promise((_, rej) => (rejectFirst = rej)))
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await optionFor(wrapper, 'macos').trigger('click');
+    await optionFor(wrapper, 'default').trigger('click');
+    await optionFor(wrapper, 'macos').trigger('click');
+    await flushPromises();
+    rejectFirst(new Error('store locked'));
+    await flushPromises();
+    expect(optionFor(wrapper, 'macos').attributes('aria-checked')).toBe('true');
+    expect(applyTheme).toHaveBeenLastCalledWith('macos');
+  });
+
   it('reverts when persisting fails', async () => {
     setThemeSetting.mockRejectedValueOnce(new Error('store locked'));
     const wrapper = mount(SettingsView);

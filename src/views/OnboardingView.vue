@@ -325,7 +325,7 @@ async function handleCancelSignIn() {
 
 :root[data-theme="macos"] .subheading {
   font-size: 13px;
-  color: var(--text-secondary);
+  color: var(--text-secondary-legible);
 }
 
 :root[data-theme="macos"] .error {
@@ -336,11 +336,11 @@ async function handleCancelSignIn() {
 
 :root[data-theme="macos"] .skip-btn {
   font-weight: 400;
-  color: var(--text-secondary);
+  color: var(--text-secondary-legible);
 }
 
 :root[data-theme="macos"] .skip-btn:hover {
-  color: var(--text-secondary);
+  color: var(--text-secondary-legible);
   text-decoration: none;
 }
 

@@ -102,6 +102,38 @@ describe('initTheme', () => {
     }
   });
 
+  it('still subscribes to live changes when the initial read fails', async () => {
+    storeGet.mockResolvedValue('default');
+    storeGet.mockRejectedValueOnce(new Error('read failed'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await initTheme();
+    expect(document.documentElement.dataset.theme).toBe('default');
+    expect(onKeyChange).toHaveBeenCalledWith('theme', expect.any(Function));
+    const cb = onKeyChange.mock.calls[0][1] as (v: unknown) => void;
+    cb('macos');
+    expect(document.documentElement.dataset.theme).toBe('macos');
+  });
+
+  it('a change that arrives while the initial read is pending wins over the stale read', async () => {
+    let resolveRead!: (v: unknown) => void;
+    storeGet.mockReturnValueOnce(new Promise((r) => (resolveRead = r)));
+    const p = initTheme();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onKeyChange).toHaveBeenCalledWith('theme', expect.any(Function));
+    const cb = onKeyChange.mock.calls[0][1] as (v: unknown) => void;
+    cb('macos');
+    resolveRead('default');
+    await p;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.documentElement.dataset.theme).toBe('macos');
+  });
+
+  it('re-reads once listening, so a write between the read and the subscription is not lost', async () => {
+    storeGet.mockResolvedValueOnce('default').mockResolvedValueOnce('macos');
+    await initTheme();
+    expect(document.documentElement.dataset.theme).toBe('macos');
+  });
+
   it('follows live changes and sanitizes bogus values', async () => {
     storeGet.mockResolvedValue('default');
     await initTheme();

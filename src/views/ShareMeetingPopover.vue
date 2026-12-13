@@ -504,7 +504,7 @@ onMounted(async () => {
   background: transparent;
 }
 
-:root[data-theme="macos"] .vis-item:hover:not(:disabled) {
+:root[data-theme="macos"] .vis-item:hover:not(:disabled, :focus-visible) {
   background: transparent;
 }
 
