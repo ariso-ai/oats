@@ -25,17 +25,25 @@ concurrency:
 env:
   CODERABBIT_BOT_LOGIN: "coderabbitai[bot]"
   HUMAN_REVIEWERS: "shawnzhu"
-  # Match CodeRabbit's severity badge (🔴 Critical / 🟠 Major) and hard
-  # blockers — NOT '⚠️ Potential issue', which prefixes every finding
-  # header (including 🟡 Minor nits) and so let doc-only minors through
-  # as "majors". The keyword alternatives still catch severe issues by
-  # content even if the badge wording shifts.
-  MAJOR_PATTERN: '🛑|🔴 Critical|🟠 Major|security|data loss|race condition'
-  # CodeRabbit's 🟡 Minor badge. Minors go to Claude in their own bucket
-  # and are held to a stricter bar — fixed only when triage confirms a
-  # true positive (see .github/apply-fixes-prompt.md). 🔵 Trivial and
-  # nitpicks are still ignored.
-  MINOR_PATTERN: '🟡 Minor'
+  # Match CodeRabbit's severity badge and hard blockers — NOT '⚠️
+  # Potential issue', which prefixes every finding header (including
+  # minor nits) and so let doc-only minors through as "majors".
+  # CodeRabbit has used two badge formats; match both:
+  #   - emoji (until 2026-10):  '🟠 Major'
+  #   - icon (since 2026-10):   '**<picture><img …/major-16.svg …></picture> Major** · …'
+  # The icon file names are not the severity (Minor's is amber-16.svg),
+  # so match the word that follows </picture>. The keyword alternatives
+  # still catch severe issues by content.
+  MAJOR_PATTERN: '🛑|🔴 Critical|🟠 Major|</picture> (Critical|Major)\*\*|security|data loss|race condition'
+  # CodeRabbit's Minor badge, in both formats. Minors go to Claude in
+  # their own bucket and are held to a stricter bar — fixed only when
+  # triage confirms a true positive (see .github/apply-fixes-prompt.md).
+  MINOR_PATTERN: '🟡 Minor|</picture> Minor\*\*'
+  # Severities this workflow deliberately ignores (Trivial, nitpicks). A
+  # CodeRabbit finding matching none of the three patterns means the
+  # badge format changed again: the findings step warns instead of
+  # silently counting zero.
+  IGNORED_PATTERN: '🔵 Trivial|</picture> Trivial\*\*|nitpick'
   # GraphQL login of the identity that posts this workflow's thread
   # replies (github-actions[bot], [bot] suffix stripped).
   ACTIONS_BOT_GQL: "github-actions"
@@ -145,6 +153,7 @@ jobs:
             --arg human "$HUMAN_REVIEWERS" \
             --arg major "$MAJOR_PATTERN" \
             --arg minor "$MINOR_PATTERN" \
+            --arg ignored "$IGNORED_PATTERN" \
             '
             def finding:
               {threadId: .id, path, line,
@@ -178,9 +187,23 @@ jobs:
                   $threads[]
                   | select((.comments.nodes[0].author.login // "") | IN($humans[]))
                   | finding
+                ],
+                unmatched: [
+                  $cr_threads[]
+                  | select(.comments.nodes[0].body
+                           | (test($major; "i") or test($minor) or test($ignored; "i")) | not)
+                  | {path, line}
                 ]
               }
-            ' <<< "$threads_json" > "$RUNNER_TEMP/actionable-findings.json"
+            ' <<< "$threads_json" > "$RUNNER_TEMP/triage.json"
+
+          # Unrecognized severity => the badge format changed. Surface it
+          # rather than letting the run pass as a clean no-op.
+          unmatched=$(jq '.unmatched | length' "$RUNNER_TEMP/triage.json")
+          if [ "$unmatched" -gt 0 ]; then
+            echo "::warning::$unmatched unresolved CodeRabbit finding(s) match no severity pattern (MAJOR/MINOR/IGNORED_PATTERN); CodeRabbit's badge format may have changed: $(jq -c '.unmatched' "$RUNNER_TEMP/triage.json")"
+          fi
+          jq 'del(.unmatched)' "$RUNNER_TEMP/triage.json" > "$RUNNER_TEMP/actionable-findings.json"
 
           cr_count=$(jq '.coderabbit | length' "$RUNNER_TEMP/actionable-findings.json")
           minor_count=$(jq '.coderabbit_minor | length' "$RUNNER_TEMP/actionable-findings.json")
