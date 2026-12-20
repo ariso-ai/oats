@@ -12,7 +12,7 @@ const getCurrentWindow = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 
-import { parseTheme, initTheme, applyTheme } from './theme';
+import { parseTheme, initTheme, applyTheme, bootWaitsForTheme } from './theme';
 import { setThemeSetting } from './tauri';
 // @ts-expect-error -- no @types/node
 import { readFileSync } from 'node:fs';
@@ -34,6 +34,21 @@ describe('parseTheme', () => {
   });
   it('falls back to default for anything else', () => {
     for (const v of [undefined, 'dark', 'Classic', 42, null]) expect(parseTheme(v)).toBe('default');
+  });
+});
+
+describe('bootWaitsForTheme', () => {
+  // Rust's countdown starts when it opens these windows, so a theme wait before
+  // mount would eat into the user's time to answer.
+  it('does not hold the timed prompts', () => {
+    expect(bootWaitsForTheme('#/meeting-prompt?seconds=10')).toBe(false);
+    expect(bootWaitsForTheme('#/silence-prompt?seconds=60')).toBe(false);
+  });
+  it('holds every other window', () => {
+    expect(bootWaitsForTheme('#/settings')).toBe(true);
+    expect(bootWaitsForTheme('#/library?material=sidebar')).toBe(true);
+    expect(bootWaitsForTheme('#/meeting-picker')).toBe(true);
+    expect(bootWaitsForTheme('')).toBe(true);
   });
 });
 

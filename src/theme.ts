@@ -59,6 +59,17 @@ export function applyTheme(t: Theme): void {
   void syncNativeBackground(t);
 }
 
+/** Windows whose answer window is timed by Rust from the moment it opens them:
+ *  holding their mount for the theme would shorten the user's time to answer. */
+const TIMED_PROMPT_ROUTES = ['/meeting-prompt', '/silence-prompt'];
+
+/** Whether boot should await `initTheme` before mounting the window at `hash`.
+ *  Timed prompts mount at once and take the theme as soon as it is read. */
+export function bootWaitsForTheme(hash: string): boolean {
+  const path = hash.replace(/^#/, '').split('?')[0];
+  return !TIMED_PROMPT_ROUTES.includes(path);
+}
+
 /** How long boot waits for the settings store before mounting with 'default'. */
 const BOOT_TIMEOUT_MS = 300;
 
