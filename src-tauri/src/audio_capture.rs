@@ -92,7 +92,10 @@ mod imp {
 
     impl Drop for ComGuard {
         fn drop(&mut self) {
-            deinitialize();
+            // SAFETY: a ComGuard is only created right after a successful
+            // `initialize_mta` on this thread, and it is declared before every
+            // COM object in that scope, so it drops (and uninitializes) last.
+            unsafe { deinitialize() };
         }
     }
 
