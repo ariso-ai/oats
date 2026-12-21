@@ -38,10 +38,13 @@ has this shape:
 
 `coderabbit` entries are unresolved review threads where the root
 comment is from `coderabbitai[bot]` and matches the major-finding
-pattern (`🔴 Critical`, `🟠 Major`, `🛑`, security/data-loss/race-condition).
+pattern (a Critical or Major severity badge — `🔴 Critical` / `🟠 Major`,
+or the icon badge followed by `Critical` / `Major` — `🛑`, or
+security/data-loss/race-condition).
 
 `coderabbit_minor` entries are unresolved CodeRabbit threads carrying
-the `🟡 Minor` badge (and not matching the major pattern). These are
+a Minor severity badge (`🟡 Minor`, or the icon badge followed by
+`Minor`) and not matching the major pattern. These are
 held to a stricter bar — see "Minor findings" below.
 
 `shawnzhu` entries are unresolved review threads where the root comment
