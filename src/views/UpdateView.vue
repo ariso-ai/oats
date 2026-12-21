@@ -245,18 +245,18 @@ function isBrowserPreviewError(error: unknown): boolean {
 <style scoped>
 .update-window {
   /* Keep the update dialog on the same type and color tokens as Settings. */
-  background: #f7f6f4;
+  background: var(--bg-window);
   position: relative;
   padding: 0;
   box-sizing: border-box;
   width: 100%;
   height: 100vh;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
+  font-family: var(--font-ui);
   min-height: 100vh;
   max-height: 100vh;
   display: flex;
   flex-direction: column;
-  color: #1c1c1c;
+  color: var(--text);
   overflow: hidden;
 }
 
@@ -296,7 +296,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 24px;
   line-height: 1.12;
   font-weight: 700;
-  color: #1c1c1c;
+  color: var(--text);
   margin: 0 0 8px 0;
   letter-spacing: 0;
 }
@@ -306,7 +306,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 15px;
   line-height: 1.35;
   font-weight: 400;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .version-number {
@@ -319,7 +319,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   width: calc(100% - 72px);
   max-width: 448px;
   margin: 0 auto;
-  border-top: 1px solid #d6d6d6;
+  border-top: 1px solid var(--border-strong);
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -345,19 +345,19 @@ function isBrowserPreviewError(error: unknown): boolean {
 }
 
 .release-notes-section::-webkit-scrollbar-thumb {
-  background: #d6d6d6;
+  background: var(--border-strong);
   border-radius: 999px;
 }
 
 .release-notes-section::-webkit-scrollbar-thumb:hover {
-  background: #c4c4bf;
+  background: var(--border-thumb-hover);
 }
 
 .release-notes {
   font-size: 15px;
   line-height: 1.35;
   font-weight: 400;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .release-notes :deep(h1),
@@ -367,7 +367,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 .release-notes :deep(h5),
 .release-notes :deep(h6) {
   margin: 0 0 14px;
-  color: #1c1c1c;
+  color: var(--text);
   font-weight: 600;
   line-height: 1.2;
 }
@@ -381,7 +381,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .release-notes :deep(p) {
   margin: 0 0 12px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
 }
 
 .release-notes :deep(ul),
@@ -406,18 +406,18 @@ function isBrowserPreviewError(error: unknown): boolean {
 }
 
 .release-notes :deep(li::marker) {
-  color: #ffc20a;
+  color: var(--update-cta);
 }
 
 .release-notes :deep(a) {
   color: inherit;
   text-decoration: underline;
-  text-decoration-color: #c7c7c2;
+  text-decoration-color: var(--border-link);
   text-underline-offset: 2px;
 }
 
 .release-notes :deep(code) {
-  background: #f0eeed;
+  background: var(--bg-hover);
   border-radius: 4px;
   padding: 1px 5px;
   font-size: 0.9em;
@@ -429,7 +429,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .notes-empty {
   margin: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
   font-weight: 400;
   line-height: 1.35;
@@ -440,7 +440,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   grid-template-columns: 46px 1fr;
   gap: 18px;
   align-items: center;
-  border-top: 1px solid #d6d6d6;
+  border-top: 1px solid var(--border-strong);
   flex: 0 0 auto;
   padding: 18px 10px 16px;
 }
@@ -456,7 +456,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .current-section p {
   margin: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.35;
   font-weight: 400;
@@ -467,13 +467,13 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 18px;
   line-height: 1.2;
   font-weight: 700;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .status-icon {
   width: 36px;
   height: 36px;
-  color: #14a34a;
+  color: var(--success-update);
   stroke-width: 1.9;
 }
 
@@ -481,7 +481,7 @@ function isBrowserPreviewError(error: unknown): boolean {
   width: 36px;
   height: 36px;
   fill: none;
-  stroke: #6f6f6f;
+  stroke: var(--text-secondary);
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -489,7 +489,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 
 .benefit-section p {
   margin: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.35;
   font-weight: 400;
@@ -498,7 +498,7 @@ function isBrowserPreviewError(error: unknown): boolean {
 .error-line {
   margin: 12px 48px 0;
   font-size: 12px;
-  color: #b42318;
+  color: var(--danger-update);
   text-align: center;
   font-weight: 500;
 }
@@ -509,8 +509,8 @@ function isBrowserPreviewError(error: unknown): boolean {
   flex: 0 0 auto;
   min-height: 78px;
   padding: 16px 36px 17px;
-  background: rgba(247, 246, 244, 0.96);
-  border-top: 1px solid #d6d6d6;
+  background: var(--bg-window-glass);
+  border-top: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -527,20 +527,20 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 14px;
   line-height: 1.2;
   font-weight: 600;
-  color: #1c1c1c;
+  color: var(--text);
 }
 
 .progress-track {
   width: 100%;
   height: 8px;
-  background: #e4e0da;
+  background: var(--bg-progress-track);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: #ffcb14;
+  background: var(--update-cta-progress);
   transition: width 0.2s;
 }
 
@@ -556,8 +556,8 @@ function isBrowserPreviewError(error: unknown): boolean {
   flex: 0 0 auto;
   min-height: 78px;
   padding: 0 32px 0 36px;
-  background: rgba(247, 246, 244, 0.96);
-  border-top: 1px solid #d6d6d6;
+  background: var(--bg-window-glass);
+  border-top: 1px solid var(--border-strong);
 }
 
 .left-actions {
@@ -569,13 +569,13 @@ function isBrowserPreviewError(error: unknown): boolean {
 .link-action {
   font-size: 14px;
   font-weight: 500;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   text-decoration: none;
   cursor: pointer;
 }
 
 .link-action:hover {
-  color: #1d1d1f;
+  color: var(--text-body);
 }
 
 .install-btn,
@@ -586,20 +586,151 @@ function isBrowserPreviewError(error: unknown): boolean {
   font-size: 14px;
   padding: 12px 23px 13px;
   border-radius: 9px;
-  border: 1px solid #f7b800;
-  background: #ffc20a;
-  color: #1c1c1c;
+  border: 1px solid var(--update-cta-border);
+  background: var(--update-cta);
+  color: var(--update-cta-text);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 1px 1px rgba(120, 86, 0, 0.18);
+  box-shadow: var(--shadow-update);
 }
 
 .install-btn:hover {
-  background: #f5b900;
+  background: var(--update-cta-hover);
 }
 
 .done-btn {
   margin-left: auto;
+}
+
+/* macOS theme */
+/* Software-Update panel: system type scale, hairline rules, push buttons with
+   the accent default button. */
+:root[data-theme="macos"] .title {
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+:root[data-theme="macos"] .subtitle,
+:root[data-theme="macos"] .notes-empty,
+:root[data-theme="macos"] .current-section p,
+:root[data-theme="macos"] .benefit-section p {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .current-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .update-content,
+:root[data-theme="macos"] .benefit-section,
+:root[data-theme="macos"] .progress-row,
+:root[data-theme="macos"] .actions {
+  border-top-width: 0.5px;
+  border-top-color: var(--border-alt);
+}
+
+:root[data-theme="macos"] .release-notes {
+  font-size: 13px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .release-notes :deep(h1),
+:root[data-theme="macos"] .release-notes :deep(h2),
+:root[data-theme="macos"] .release-notes :deep(h3),
+:root[data-theme="macos"] .release-notes :deep(h4),
+:root[data-theme="macos"] .release-notes :deep(h5),
+:root[data-theme="macos"] .release-notes :deep(h6) {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+:root[data-theme="macos"] .notes-empty {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .error-line {
+  font-size: 11px;
+  font-weight: 400;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-theme="macos"] .progress-row {
+  min-height: 52px;
+  padding: 12px 20px;
+}
+
+:root[data-theme="macos"] .progress-copy {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .progress-track {
+  height: 4px;
+}
+
+:root[data-theme="macos"] .actions {
+  min-height: 52px;
+  padding: 0 20px;
+}
+
+:root[data-theme="macos"] .left-actions {
+  gap: 12px;
+}
+
+:root[data-theme="macos"] .link-action {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .link-action:hover {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .link-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+:root[data-theme="macos"] .install-btn,
+:root[data-theme="macos"] .done-btn,
+:root[data-theme="macos"] .install-btn:hover {
+  min-width: 0;
+  height: 22px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-btn);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .install-btn:focus-visible,
+:root[data-theme="macos"] .done-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Overlay-style scrollbar: WebKit can't revert a styled scroller to the native
+   overlay bar, so the thumb stays hidden until the pointer is over the scroller.
+   The track width is unchanged, so revealing it never shifts the content. */
+:root[data-theme="macos"] .release-notes-section::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .release-notes-section:hover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+}
+
+:root[data-theme="macos"] .release-notes-section::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
 }
 </style>

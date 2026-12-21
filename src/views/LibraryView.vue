@@ -422,6 +422,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -1661,6 +1662,13 @@ async function recoverActiveRecording(): Promise<void> {
   }
 }
 
+// The macOS theme creates this window with a native sidebar vibrancy material
+// and passes ?material=sidebar so CSS can make the page background transparent.
+const route = useRoute();
+if (route.query.material === 'sidebar') {
+  document.documentElement.dataset.material = 'sidebar';
+}
+
 onMounted(() => {
   if (isWindows.value) {
     void syncLibraryWindowMaximized();
@@ -1750,9 +1758,9 @@ onUnmounted(() => {
   display: flex;
   height: 100vh;
   position: relative;
-  background: #f7f6f4; /* Backdrop/Primary */
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
-  color: #1c1c1c;
+  background: var(--bg-window); /* Backdrop/Primary */
+  font-family: var(--font-ui);
+  color: var(--text);
   box-sizing: border-box;
 }
 
@@ -1768,7 +1776,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   padding: 3px 5px 0 78px;
-  background: transparent;
+  background: var(--bg-titlebar);
 }
 .recording-start-error {
   position: absolute;
@@ -1781,11 +1789,11 @@ onUnmounted(() => {
   max-width: min(520px, calc(100% - 32px));
   padding: 10px 12px;
   transform: translateX(-50%);
-  border: 1px solid #e4aaa6;
+  border: 1px solid var(--danger-notice-border);
   border-radius: 10px;
-  background: #fff4f3;
-  box-shadow: 0 6px 20px rgba(80, 20, 16, 0.12);
-  color: #8f2722;
+  background: var(--danger-notice-bg);
+  box-shadow: 0 6px 20px var(--shadow-danger);
+  color: var(--danger-notice-text);
   font-size: 13px;
   line-height: 1.35;
 }
@@ -1805,9 +1813,9 @@ onUnmounted(() => {
 .titlebar--windows {
   height: 40px;
   padding: 0;
-  background: rgba(247, 246, 244, 0.98);
-  border-bottom: 1px solid #e4e2de;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.72) inset;
+  background: var(--bg-titlebar-win);
+  border-bottom: 1px solid var(--border-titlebar);
+  box-shadow: 0 1px 0 var(--highlight-titlebar) inset;
   user-select: none;
 }
 .titlebar-brand {
@@ -1816,7 +1824,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   padding-left: 12px;
-  color: #363431;
+  color: var(--text-titlebar);
 }
 .titlebar-logo {
   width: 18px;
@@ -1832,7 +1840,7 @@ onUnmounted(() => {
   width: 1px;
   height: 18px;
   margin-left: 11px;
-  background: #d8d5d0;
+  background: var(--border-divider);
 }
 .panel-toggle {
   display: flex;
@@ -1844,12 +1852,12 @@ onUnmounted(() => {
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #8a8a86;
+  color: var(--text-inactive);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
-.panel-toggle:hover { background: #ecebe8; color: #1c1c1c; }
-.panel-toggle[aria-pressed='true'] { color: #1c1c1c; }
+.panel-toggle:hover { background: var(--bg-subtle); color: var(--text); }
+.panel-toggle[aria-pressed='true'] { color: var(--text); }
 .titlebar--windows .panel-toggle {
   width: 34px;
   height: 30px;
@@ -1871,19 +1879,19 @@ onUnmounted(() => {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #3d3b38;
+  color: var(--text-window-control);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: default;
   transition: background 80ms ease, color 80ms ease;
 }
-.window-control:hover { background: #e6e3df; }
-.window-control--close:hover { background: #c42b1c; color: #ffffff; }
+.window-control:hover { background: var(--bg-control-hover); }
+.window-control--close:hover { background: var(--danger-close); color: var(--accent-contrast); }
 .titlebar--windows .panel-toggle:focus-visible,
 .titlebar--windows .add-btn:focus-visible,
 .window-control:focus-visible {
-  outline: 2px solid #3b6fc4;
+  outline: 2px solid var(--focus-outline);
   outline-offset: -3px;
 }
 .window-control svg {
@@ -1917,18 +1925,18 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .date { display: flex; align-items: baseline; gap: 8px; }
-.date-day { font-size: 20px; font-weight: 700; color: #1c1c1c; }
-.date-month { font-size: 13px; font-weight: 500; letter-spacing: 2px; color: #1c1c1c; }
+.date-day { font-size: 20px; font-weight: 700; color: var(--text); }
+.date-month { font-size: 13px; font-weight: 500; letter-spacing: 2px; color: var(--text); }
 .add-btn {
   margin-left: auto;
   height: 22px;
   padding: 0 9px 0 7px;
   gap: 5px;
   border-radius: 11px;
-  background: #ffffff;
-  border: 1px solid #d6d6d6;
-  box-shadow: 1px 1px 0 #e7e5e2;
-  color: #1a1a1a;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+  color: var(--text-strong);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1941,12 +1949,12 @@ onUnmounted(() => {
   line-height: 1;
   white-space: nowrap;
 }
-.add-btn:hover { box-shadow: 0 0 0 #e7e5e2; transform: translate(1px, 1px); }
+.add-btn:hover { box-shadow: var(--shadow-card-pressed); transform: translate(1px, 1px); }
 .add-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
-.add-btn:disabled:hover { box-shadow: 1px 1px 0 #e7e5e2; transform: none; }
+.add-btn:disabled:hover { box-shadow: var(--shadow-card-hover); transform: none; }
 .add-btn--starting {
   min-width: 166px;
 }
@@ -1954,23 +1962,23 @@ onUnmounted(() => {
   width: 12px;
   height: 12px;
   flex: 0 0 auto;
-  border: 2px solid #d6d6d6;
-  border-top-color: #1c1c1c;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: start-spin 0.8s linear infinite;
 }
 @keyframes start-spin { to { transform: rotate(360deg); } }
 /* Recording indicator: same pill, tinted red, pausing-glyph + "Recording". */
 .add-btn--recording {
-  color: #c5352f;
-  border-color: #f0c5c3;
-  background: #fdf3f2;
+  color: var(--rec-text);
+  border-color: var(--rec-border);
+  background: var(--rec-bg);
 }
-.add-btn--recording .add-btn-label { color: #c5352f; }
+.add-btn--recording .add-btn-label { color: var(--rec-text); }
 /* Same pill as a non-interactive badge (an unattached recording has no meeting
    to re-dock on), so it must not invite a click it can't honor. */
 .add-btn--static { cursor: default; }
-.add-btn--static:hover { box-shadow: 1px 1px 0 #e7e5e2; transform: none; }
+.add-btn--static:hover { box-shadow: var(--shadow-card-hover); transform: none; }
 /* Backend indicator: a compact pill beside the sidebar toggle, matching the
    Start recording pill at the other end of the titlebar. Name first, then the
    backend's icon, as in Settings' backend picker. */
@@ -1986,10 +1994,10 @@ onUnmounted(() => {
   padding: 0 7px 0 9px;
   gap: 5px;
   border-radius: 11px;
-  background: #ffffff;
-  border: 1px solid #d6d6d6;
-  box-shadow: 1px 1px 0 #e7e5e2;
-  color: #1a1a1a;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+  color: var(--text-strong);
   font-family: inherit;
   display: flex;
   align-items: center;
@@ -1997,9 +2005,9 @@ onUnmounted(() => {
   transition: transform 0.1s, box-shadow 0.1s;
 }
 .titlebar--windows .account-pill { height: 26px; border-radius: 13px; }
-.account-pill:hover { box-shadow: 0 0 0 #e7e5e2; transform: translate(1px, 1px); }
+.account-pill:hover { box-shadow: var(--shadow-card-pressed); transform: translate(1px, 1px); }
 .account-pill:focus-visible {
-  outline: 2px solid #3b6fc4;
+  outline: 2px solid var(--focus-outline);
   outline-offset: 2px;
 }
 .account-pill-icon {
@@ -2033,10 +2041,10 @@ onUnmounted(() => {
   min-width: 160px;
   box-sizing: border-box;
   padding: 4px;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 12px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: var(--shadow-card);
 }
 .backend-menu-item {
   width: 100%;
@@ -2048,60 +2056,60 @@ onUnmounted(() => {
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: #1c1c1c;
+  color: var(--text);
   font-family: inherit;
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
 }
-.backend-menu-item:hover:not(:disabled) { background: rgba(0, 0, 0, 0.03); }
+.backend-menu-item:hover:not(:disabled) { background: var(--row-hover); }
 .backend-menu-item:focus-visible {
-  background: #f5f5f7;
-  outline: 2px solid #6366f1;
+  background: var(--bg-active);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .backend-menu-item--active,
 .backend-menu-item--active:hover:not(:disabled),
 .backend-menu-item--active:focus-visible {
-  background: #1c1c1c;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 .backend-menu-item:disabled { opacity: 0.5; cursor: not-allowed; }
 /* ariso.ai without a session: grayed, but still clickable, since it leads to
    the sign-in box. Local never checks the session, so it reads as signed out
    there too. When it's the active backend, a light fill still marks it. */
-.backend-menu-item--signed-out { color: #8a8a86; }
+.backend-menu-item--signed-out { color: var(--text-inactive); }
 .backend-menu-item--signed-out.backend-menu-item--active,
 .backend-menu-item--signed-out.backend-menu-item--active:hover:not(:disabled),
 .backend-menu-item--signed-out.backend-menu-item--active:focus-visible {
-  background: #efeeeb;
-  color: #8a8a86;
+  background: var(--bg-signed-out);
+  color: var(--text-inactive);
 }
 .backend-menu-hint {
   margin: 4px 10px;
   font-size: 11px;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 .backend-menu-sep {
   height: 1px;
   margin: 4px 6px;
-  background: #e5e6e3;
+  background: var(--border-alt);
 }
 .sign-in-popover {
   width: 260px;
   box-sizing: border-box;
   padding: 14px;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 8px 24px var(--shadow-color);
 }
 .sign-in-popover-title {
   margin: 0 0 12px;
   font-size: 13px;
   font-weight: 600;
-  color: #1c1c1c;
+  color: var(--text);
 }
 /* Mini live waveform: four bars pulsing on a staggered cycle. */
 .rec-wave {
@@ -2133,10 +2141,10 @@ onUnmounted(() => {
   min-height: 42px;
   margin: 0 0 10px;
   padding: 0 12px;
-  border: 1px solid #d7d6d2;
+  border: 1px solid var(--border-control);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.62);
-  color: #76736e;
+  background: var(--bg-input-glass);
+  color: var(--text-search-trigger);
   font-family: inherit;
   font-size: 15px;
   font-weight: 500;
@@ -2144,9 +2152,9 @@ onUnmounted(() => {
   transition: background 0.12s, border-color 0.12s, color 0.12s;
 }
 .search-trigger:hover {
-  border-color: #bdbbb6;
-  background: #ffffff;
-  color: #1c1c1c;
+  border-color: var(--border-control-hover);
+  background: var(--bg-surface);
+  color: var(--text);
 }
 .search-trigger-icon {
   width: 18px;
@@ -2157,13 +2165,13 @@ onUnmounted(() => {
   margin-left: auto;
   border: 0;
   background: transparent;
-  color: #8f8c87;
+  color: var(--icon-muted);
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
 }
 
-.hint { flex: 1; font-size: 14px; color: #6f6f6f; padding: 0 6px; }
+.hint { flex: 1; font-size: 14px; color: var(--text-secondary); padding: 0 6px; }
 
 /* Meeting list with top/bottom fade so the first/last rows dissolve into the
    backdrop on scroll, matching the design. */
@@ -2176,17 +2184,17 @@ onUnmounted(() => {
   gap: 6px;
   /* No left padding: rows start flush with the search box and nav pill. */
   padding: 6px 6px 6px 0;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%); /* theme-fixed */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%); /* theme-fixed */
 }
 .meeting-list::-webkit-scrollbar { width: 6px; }
-.meeting-list::-webkit-scrollbar-thumb { background: #d6d6d6; border-radius: 3px; }
+.meeting-list::-webkit-scrollbar-thumb { background: var(--toggle-off); border-radius: 3px; }
 
 .group-label {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 1.5px;
-  color: #9a9a96;
+  color: var(--text-tertiary);
   padding: 14px 10px 4px;
 }
 
@@ -2204,11 +2212,11 @@ onUnmounted(() => {
   cursor: pointer;
   transition: background 0.12s;
 }
-.meeting-item:hover { background: rgba(0, 0, 0, 0.03); }
+.meeting-item:hover { background: var(--row-hover); }
 .meeting-item.selected {
-  background: #ffffff;
-  border-color: #1c1c1c;
-  box-shadow: 3px 3px 0 #e7e5e2;
+  background: var(--bg-surface);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card-lg);
 }
 /* Title hugs the left, rel-label pushed right. */
 .mi-head { display: flex; align-items: baseline; gap: 8px; }
@@ -2222,7 +2230,7 @@ onUnmounted(() => {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #e0443e;
+  background: var(--rec-dot);
   animation: rec-pulse 1s infinite;
 }
 @keyframes rec-pulse {
@@ -2232,7 +2240,7 @@ onUnmounted(() => {
 .mi-title {
   font-size: 15px;
   font-weight: 500;
-  color: #1c1c1c;
+  color: var(--text);
   line-height: 1.25;
   min-width: 0;
   overflow: hidden;
@@ -2243,19 +2251,19 @@ onUnmounted(() => {
    matching how the web app renders a canceled meeting's title. */
 .mi-title--canceled {
   text-decoration: line-through;
-  color: #8a8a8a;
+  color: var(--text-canceled);
 }
-.mi-rel { flex-shrink: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.3px; color: #6f6f6f; }
-.mi-rel--now { color: #2e8b4f; }
-.mi-sub { font-size: 12px; color: #6f6f6f; }
+.mi-rel { flex-shrink: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.3px; color: var(--text-secondary); }
+.mi-rel--now { color: var(--success); }
+.mi-sub { font-size: 12px; color: var(--text-secondary); }
 /* Todos sidebar filter rows: meeting title, open count pushed right. */
 .todo-filter .mi-title { flex: 1; min-width: 0; }
 .todo-count {
-  flex-shrink: 0; margin-left: auto; font-size: 12px; font-weight: 500; color: #6f6f6f;
+  flex-shrink: 0; margin-left: auto; font-size: 12px; font-weight: 500; color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 .detail-slot { flex: 1; min-width: 0; min-height: 0; display: flex; }
-.mi-sub--now { color: #2e8b4f; font-weight: 500; }
+.mi-sub--now { color: var(--success); font-weight: 500; }
 /* Sits where the time/duration sub-line normally does, so a processing row is
    the same height as every other one. */
 .mi-sub--processing {
@@ -2267,8 +2275,8 @@ onUnmounted(() => {
   flex: 0 0 10px;
   width: 10px;
   height: 10px;
-  border: 1.5px solid #dedbd6;
-  border-bottom-color: #6f6f6f;
+  border: 1.5px solid var(--border-soft);
+  border-bottom-color: var(--text-secondary);
   border-radius: 50%;
   animation: mi-spin 0.7s linear infinite;
 }
@@ -2291,10 +2299,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 999px;
-  box-shadow: 2px 2px 0 #e7e5e2;
+  box-shadow: var(--shadow-card);
   padding: 5px;
 }
 .nav-tab {
@@ -2308,30 +2316,30 @@ onUnmounted(() => {
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
 }
-.nav-tab:hover { color: #1c1c1c; }
-.nav-tab--active { background: #1c1c1c; color: #ffffff; }
-.nav-tab--active:hover { color: #ffffff; }
+.nav-tab:hover { color: var(--text); }
+.nav-tab--active { background: var(--accent); color: var(--accent-contrast); }
+.nav-tab--active:hover { color: var(--accent-contrast); }
 .nav-tab:disabled { opacity: 0.45; cursor: default; }
-.nav-tab:disabled:hover { color: #6f6f6f; }
+.nav-tab:disabled:hover { color: var(--text-secondary); }
 .nav-icon-btn {
   width: 32px;
   height: 32px;
   border-radius: 50%;
   border: none;
   background: transparent;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
-.nav-icon-btn:hover { color: #1c1c1c; }
+.nav-icon-btn:hover { color: var(--text); }
 .nav-ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
 /* Detail card area: the recorder strip floats bottom-centered over the card
@@ -2351,5 +2359,290 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+/* macOS theme */
+/* Native sidebar app: a full-height sidebar column (translucent under the
+   window's vibrancy material, --bg-sidebar otherwise) beside an opaque content
+   column; the transparent titlebar is a 44px toolbar band over both. */
+:root[data-theme="macos"][data-material="sidebar"] .library,
+:root[data-theme="macos"][data-material="sidebar"] .sidebar {
+  background: transparent;
+}
+
+/* Toolbar band. Controls stay on the native traffic lights' line, which the
+   Overlay title bar keeps at the top of the band. */
+:root[data-theme="macos"] .titlebar:not(.titlebar--windows) {
+  height: 44px;
+  align-items: flex-start;
+  padding-top: 4px;
+}
+
+:root[data-theme="macos"] .panel-toggle,
+:root[data-theme="macos"] .panel-toggle:hover,
+:root[data-theme="macos"] .panel-toggle[aria-pressed='true'] {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .panel-toggle:active {
+  background: var(--bg-active);
+}
+
+/* Backend pill: a push button. */
+:root[data-theme="macos"] .account-pill,
+:root[data-theme="macos"] .account-pill:hover {
+  height: 22px;
+  padding: 0 7px 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  transform: none;
+}
+
+:root[data-theme="macos"] .account-pill-label {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Backend menu: the native menu used in Settings. */
+:root[data-theme="macos"] .backend-menu {
+  padding: 5px;
+  border: 0.5px solid var(--border-alt);
+  border-radius: 6px;
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-menu);
+}
+
+:root[data-theme="macos"] .backend-menu-item {
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .backend-menu-item:hover:not(:disabled, :focus-visible, .backend-menu-item--active) {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .backend-menu-hint {
+  margin: 4px 8px;
+}
+
+:root[data-theme="macos"] .backend-menu-sep {
+  height: 0.5px;
+  margin: 5px 8px;
+}
+
+:root[data-theme="macos"] .sign-in-popover {
+  border-width: 0.5px;
+  border-radius: 10px;
+}
+
+/* Start recording: a Finder-style toolbar capsule (light gray glass). */
+:root[data-theme="macos"] .add-btn,
+:root[data-theme="macos"] .add-btn:hover {
+  height: 24px;
+  padding: 0 11px 0 9px;
+  border: none;
+  border-radius: 12px;
+  background: var(--bg-toolbar-btn);
+  box-shadow: var(--shadow-toolbar-btn);
+  color: var(--text-strong);
+  transform: none;
+}
+
+:root[data-theme="macos"] .add-btn:not(:disabled, .add-btn--recording):hover {
+  background: var(--bg-toolbar-btn-hover);
+}
+
+:root[data-theme="macos"] .add-btn-label {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* The off-screen recording indicator keeps its red tint. */
+:root[data-theme="macos"] .add-btn--recording,
+:root[data-theme="macos"] .add-btn--recording:hover {
+  background: var(--rec-bg);
+  box-shadow: 0 0 0 0.5px var(--rec-border);
+  color: var(--rec-text);
+}
+
+:root[data-theme="macos"] .recording-start-error {
+  top: 50px;
+  border-width: 0.5px;
+}
+
+/* Sidebar column. */
+:root[data-theme="macos"] .sidebar {
+  width: 250px;
+  padding: 44px 10px 10px;
+  background: var(--bg-sidebar);
+  border-right: 0.5px solid var(--border);
+}
+
+:root[data-theme="macos"] .search-trigger,
+:root[data-theme="macos"] .search-trigger:hover {
+  min-height: 24px;
+  height: 24px;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .search-trigger-icon {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .search-trigger kbd {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+:root[data-theme="macos"] .hint {
+  font-size: 13px;
+  padding: 0 8px;
+}
+
+/* Plain list: no fade mask, compact rows. */
+:root[data-theme="macos"] .meeting-list {
+  gap: 1px;
+  padding: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+:root[data-theme="macos"] .group-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  padding: 10px 8px 4px;
+}
+
+:root[data-theme="macos"] .meeting-item,
+:root[data-theme="macos"] .meeting-item:hover {
+  gap: 1px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+}
+
+:root[data-theme="macos"] .mi-title {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .mi-sub,
+:root[data-theme="macos"] .todo-count {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .mi-rel {
+  letter-spacing: normal;
+}
+
+:root[data-theme="macos"] .mi-rec-dot {
+  top: 6px;
+  right: 6px;
+}
+
+/* Selected row: accent fill, on-accent text. */
+:root[data-theme="macos"] .meeting-item.selected,
+:root[data-theme="macos"] .meeting-item.selected:hover {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+:root[data-theme="macos"] .meeting-item.selected .mi-title {
+  color: var(--on-accent-text);
+}
+
+:root[data-theme="macos"] .meeting-item.selected .mi-sub,
+:root[data-theme="macos"] .meeting-item.selected .mi-rel,
+:root[data-theme="macos"] .meeting-item.selected .mi-title--canceled,
+:root[data-theme="macos"] .meeting-item.selected .todo-count {
+  color: var(--on-accent-text-muted);
+}
+
+:root[data-theme="macos"] .meeting-item.selected .mi-spinner {
+  border-color: var(--on-accent-spinner-track);
+  border-bottom-color: var(--on-accent-text);
+}
+
+/* Today / Meetings / Todos: a segmented control. */
+:root[data-theme="macos"] .bottom-nav {
+  padding-top: 10px;
+}
+
+:root[data-theme="macos"] .nav-pill {
+  gap: 0;
+  padding: 1px;
+  border: none;
+  border-radius: 6px;
+  background: var(--toggle-off);
+  box-shadow: none;
+}
+
+:root[data-theme="macos"] .nav-tab,
+:root[data-theme="macos"] .nav-tab:hover,
+:root[data-theme="macos"] .nav-tab--active,
+:root[data-theme="macos"] .nav-tab--active:hover,
+:root[data-theme="macos"] .nav-tab:disabled:hover {
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .nav-tab--active {
+  background: var(--bg-control);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .nav-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .nav-ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* Content column: opaque --bg-content (the mockup content color),
+   flush under the toolbar band. */
+:root[data-theme="macos"] .detail-wrap {
+  padding: 44px 0 0;
+  background: var(--bg-content);
+}
+
+/* Meeting titles are content people copy. */
+:root[data-theme="macos"] .mi-title {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Overlay-style scrollbar: WebKit can't revert a styled scroller to the native
+   overlay bar, so the thumb stays hidden until the pointer is over the scroller.
+   The track width is unchanged, so revealing it never shifts the content. */
+:root[data-theme="macos"] .meeting-list::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .meeting-list:hover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
 }
 </style>
