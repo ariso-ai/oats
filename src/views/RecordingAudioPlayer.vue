@@ -87,9 +87,9 @@ onBeforeUnmount(() => {
   font-size: 13px;
   padding: 5px 14px;
   border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: white;
-  color: #1d1d1f;
+  border: 1px solid var(--border-locate);
+  background: var(--bg-surface);
+  color: var(--text-body);
   cursor: pointer;
   flex-shrink: 0;
   white-space: nowrap;
@@ -99,8 +99,8 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 .play-btn--error {
-  color: #dc2626;
-  border-color: #fca5a5;
+  color: var(--danger);
+  border-color: var(--danger-border-mid);
 }
 /* Flex to fill the remaining row width beside the Note/Transcript buttons;
    min-width: 0 lets it shrink instead of pushing the buttons off the line. */
@@ -108,5 +108,36 @@ onBeforeUnmount(() => {
   height: 32px;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* macOS theme */
+/* Play: a push button (the tab-row copy in MeetingDetailView matches). */
+:root[data-theme="macos"] .play-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  transform: none;
+}
+
+:root[data-theme="macos"] .play-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .play-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .play-btn--error {
+  color: var(--danger);
 }
 </style>
