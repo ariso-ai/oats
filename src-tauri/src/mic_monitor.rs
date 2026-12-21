@@ -577,7 +577,9 @@ mod windows_audio {
         }
 
         let result = query_external_input_pids(our_pid).unwrap_or_default();
-        deinitialize();
+        // SAFETY: balances the successful `initialize_mta` above on this thread;
+        // the query owns and drops every COM object before returning.
+        unsafe { deinitialize() };
         result
     }
 
@@ -626,7 +628,9 @@ mod windows_audio {
 
         let excluded = super::process_tree(our_pid, &process_list());
         let result = query_output_active(&excluded).unwrap_or(false);
-        deinitialize();
+        // SAFETY: balances the successful `initialize_mta` above on this thread;
+        // the query owns and drops every COM object before returning.
+        unsafe { deinitialize() };
         result
     }
 
