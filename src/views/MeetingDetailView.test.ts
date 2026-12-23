@@ -82,7 +82,10 @@ function resolveProcessing(id: string): void {
   processingMock.tracked!.value = next;
   processingMock.version!.value++;
 }
+const liveTranscriptRead = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
 vi.mock('../tauri', () => ({
+  LIVE_TRANSCRIPT_UPDATED: 'live-transcript-updated',
   api: {
     request: (...a: unknown[]) => apiRequest(...a),
     fetchSpeakerAudio: (...a: unknown[]) => fetchSpeakerAudio(...a),
@@ -92,6 +95,7 @@ vi.mock('../tauri', () => ({
   getDesktopConfig: () => getDesktopConfigMock(),
   local: {
     recordingStatus: (id: string) => recordingStatus(id),
+    liveTranscriptRead: (...a: unknown[]) => liveTranscriptRead(...a),
     readRecordingFile: (id: string, kind: string) => readRecordingFile(id, kind),
     retryTranscription: (id: string) => retryTranscription(id),
     retryNotes: (id: string) => retryNotes(id),
@@ -1271,6 +1275,68 @@ describe('MeetingDetailView local generation progress', () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(wrapper.emitted('contentReady')).toEqual([[{ id: '7' }]]);
+  });
+
+  describe('live draft', () => {
+    const saved = '**Speaker 1** [00:00:01]\n\nSaved words.\n';
+    const draft = (over = {}) => ({
+      session: 1, status: 'listening', appended: false,
+      segments: [{ startMs: 5000, text: 'Live words.' }],
+      partial: { startMs: 9000, text: 'and more' }, ...over,
+    });
+    const status = (s: string) => recordingStatus.mockResolvedValue({
+      status: s, hasTranscript: false, hasNote: false, notesStatus: 'pending',
+    });
+    afterEach(() => liveTranscriptRead.mockReset());
+
+    async function openTranscript(d: MeetingDetail) {
+      const wrapper = await mountLocal(d);
+      await flushPromises();
+      const tab = wrapper.findAll('.seg-btn').find((b) => b.text() === 'Transcript')!;
+      expect(tab.attributes('disabled')).toBeUndefined();
+      await tab.trigger('click');
+      return wrapper;
+    }
+
+    it('opens the Transcript tab before anything is saved, marking unfinished speech', async () => {
+      status('recording');
+      liveTranscriptRead.mockResolvedValue(draft());
+      const wrapper = await openTranscript(detail({ isLocal: true }));
+      expect(wrapper.findAll('.live-transcript .transcript-content').map((e) => e.text()))
+        .toEqual(['Live words.', 'and more']);
+      expect(wrapper.find('.transcript-content--partial').text()).toBe('and more');
+      expect(wrapper.text()).not.toContain('No transcript available.');
+    });
+
+    it('stands in for the checkpointed preview of the same recording', async () => {
+      status('recording');
+      liveTranscriptRead.mockResolvedValue(draft());
+      const wrapper = await openTranscript(
+        detail({ isLocal: true, hasTranscript: true, transcript: saved }));
+      expect(wrapper.text()).toContain('Live words.');
+      expect(wrapper.text()).not.toContain('Saved words.');
+    });
+
+    it('follows the saved transcript when continuing a recording', async () => {
+      status('done');
+      liveTranscriptRead.mockResolvedValue(draft({ appended: true }));
+      const wrapper = await openTranscript(
+        detail({ isLocal: true, hasTranscript: true, transcript: saved }));
+      expect(wrapper.text()).toMatch(/Saved words\.[^]*Live words\./);
+    });
+
+    it('stays up during the full pass, then gives way to its result', async () => {
+      liveTranscriptRead.mockResolvedValue(draft({ status: 'ended', partial: null }));
+      status('transcribing');
+      const during = await openTranscript(detail({ isLocal: true }));
+      expect(during.text()).toContain('Live words.');
+
+      status('done');
+      const after = await openTranscript(
+        detail({ isLocal: true, hasTranscript: true, transcript: saved }));
+      expect(after.text()).toContain('Saved words.');
+      expect(after.text()).not.toContain('Live words.');
+    });
   });
 
   it('re-reads the transcript and note when a checkpoint lands, without reloading the pane', async () => {
