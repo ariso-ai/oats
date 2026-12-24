@@ -39,11 +39,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             sidecar: src-tauri/binaries/ariso-stt-aarch64-apple-darwin
           - os: windows-latest
             sidecar: src-tauri/binaries/ariso-stt-x86_64-pc-windows-msvc.exe
-    # macos-15 is a GitHub-hosted Apple Silicon (arm64) runner.
+    # macos-26 is a GitHub-hosted Apple Silicon (arm64) runner.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -83,9 +83,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline
 
-      # mlx-audio-swift (Qwen3-ASR) needs Swift 6.2 / Xcode 26+. Select it
+      # The sidecar needs the macOS 26.4 SDK (see the action). Select its Xcode
       # before the fingerprint so the sidecar cache key names the Xcode used.
-      - name: Select Xcode 26+
+      - name: Select Xcode 26.4+
         if: runner.os == 'macOS'
         uses: ./.github/actions/select-xcode
 

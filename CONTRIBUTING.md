@@ -46,7 +46,7 @@ config lives in `.claude/` and `.claude-plugin/`.
 - [Rust](https://rustup.rs/) toolchain
 - Node.js + npm
 - From the monorepo root: `npm install`
-- **macOS Local backend:** [Xcode](https://apps.apple.com/app/xcode/id497799835) (full install, not just Command Line Tools) and **Apple Silicon, macOS 14+**. `xcodebuild` is required to compile the sidecar's MLX Metal shaders (`mlx-swift_Cmlx.bundle`); `swift build` alone cannot.
+- **macOS Local backend:** [Xcode](https://apps.apple.com/app/xcode/id497799835) 26.4 or later (full install, not just Command Line Tools) and **Apple Silicon, macOS 14+**. `xcodebuild` is required to compile the sidecar's MLX Metal shaders (`mlx-swift_Cmlx.bundle`); `swift build` alone cannot.
 - **Windows Local backend:** Windows 11, Visual Studio Build Tools with the C++ workload, and the `x86_64-pc-windows-msvc` Rust target. The build helper discovers the newest compatible Visual Studio installation with `vswhere`.
 
 ## Development scripts
@@ -204,7 +204,7 @@ Use these prefixes so the changelog and version bumps stay accurate.
 
 Three workflows validate and package the desktop targets:
 
-- **`Desktop App`** — CI validation. Its `macos-15` and `windows-latest` matrix builds the frontend, platform sidecar, and Tauri host without exposing signing secrets.
+- **`Desktop App`** — CI validation. Its `macos-26` and `windows-latest` matrix builds the frontend, platform sidecar, and Tauri host without exposing signing secrets.
 - **`Release`** — the **macOS** release pipeline on push to `main` (see [Cutting a release](#cutting-a-release)).
 - **`Release (Windows)`** — the **Windows** release pipeline, dispatched by `Release` and re-runnable on its own.
 

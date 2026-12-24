@@ -197,15 +197,15 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline
 
-      # mlx-audio-swift (Qwen3-ASR) needs Swift 6.2 / Xcode 26+. Select it
+      # The sidecar needs the macOS 26.4 SDK (see the action). Select its Xcode
       # before the fingerprint so the sidecar cache key names the Xcode used.
-      - name: Select Xcode 26+
+      - name: Select Xcode 26.4+
         uses: ./.github/actions/select-xcode
 
       # The sidecar artifacts (Metal/MLX) are toolchain-specific, and this cache
       # is shared with desktop.yaml's validate job. Key it on the Xcode toolchain
       # so a sidecar built by another runner's Xcode (e.g. desktop.yaml's
-      # GitHub-hosted macos-15) is never restored into this signed/notarized build.
+      # GitHub-hosted macos-26) is never restored into this signed/notarized build.
       - name: Fingerprint Xcode toolchain
         id: toolchain
         run: echo "fp=$(xcodebuild -version | tr '\n ' '-_')" >> "$GITHUB_OUTPUT"
