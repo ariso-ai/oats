@@ -813,9 +813,6 @@ async function resumeFailed() {
   lastCheckpointByte = 0;
   nextCheckpointAt = CHECKPOINT_INTERVAL_S;
   await startRecording();
-  // An explicit "Continue" keeps its id across the resume, so the id watcher
-  // that normally starts the draft stays quiet.
-  if (localAppendId) startLiveTranscript();
   broadcastState();
 }
 

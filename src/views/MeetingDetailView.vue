@@ -415,10 +415,18 @@
           <div v-else-if="!showLive && progress.stage.value === 'recording'" class="content-empty">
             No live transcript yet. The transcript is saved as you record and completed after you stop.
           </div>
+          <div
+            v-else-if="!showLive && (progress.stage.value === 'transcribing' || progress.stage.value === 'pending-models')"
+            class="content-empty"
+          >
+            The transcript is not ready yet.
+          </div>
           <div v-else-if="!showLive" class="content-empty">No transcript available.</div>
 
           <section v-if="showLive" class="live-transcript" aria-label="Live transcript">
-            <p class="live-note">Live draft. Speaker names are added after the recording ends.</p>
+            <p class="live-note">{{ live.status.value === 'failed'
+              ? 'Live transcription stopped. This draft is incomplete.'
+              : 'Live draft. Speaker names are added after the recording ends.' }}</p>
             <ol v-if="liveRows.length" class="transcript">
               <li v-for="r in liveRows" :key="r.key" class="transcript-line">
                 <span class="transcript-ts">{{ r.ts }}</span>
@@ -1319,8 +1327,11 @@ const liveRows = computed(() => {
   return rows;
 });
 // A draft covers its whole recording, so it stands in for the checkpointed
-// preview — except when continuing a recording, whose transcript stays above it.
-const showSavedTranscript = computed(() => !showLive.value || live.appended.value);
+// preview — except when continuing a recording, whose transcript stays above it,
+// or when the draft failed and the checkpoints are the only text still growing.
+const showSavedTranscript = computed(
+  () => !showLive.value || live.appended.value || live.status.value === 'failed'
+);
 
 // Follow new live text only while the reader is at the bottom; someone who has
 // scrolled back to catch up on something must not be yanked away from it.
