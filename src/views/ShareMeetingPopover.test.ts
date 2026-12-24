@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
+import { reactive } from 'vue';
 
 const shareMeeting = vi.fn();
 const listShareEmails = vi.fn();
@@ -101,7 +102,8 @@ describe('ShareMeetingPopover', () => {
 
   it('shares workspace immediately and exposes a copy link', async () => {
     shareMeeting.mockResolvedValue({ shareUrl: 'https://app.test/meeting-notes/abc', shortCode: 'abc', publicShareExpiresAt: null });
-    const detail = makeDetail();
+    // The popover updates `detail` in place; MeetingDetailView passes it from a ref.
+    const detail = reactive(makeDetail());
     wrapper = mountPop(detail);
     await flushPromises();
     q('.vis-toggle').click();
