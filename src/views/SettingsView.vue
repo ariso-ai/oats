@@ -597,15 +597,34 @@
           Shows the transcript as you record.
         </p>
 
-        <template v-if="translationSupported">
+        <!-- macOS only for now. -->
+        <template v-if="platformCapabilities.os === 'macos'">
           <div class="setting-row" style="margin-top: 16px">
-            <span class="setting-label">Translation</span>
+            <span class="label-with-help">
+              <span class="setting-label">Translation</span>
+              <span class="help">
+                <button
+                  type="button"
+                  class="help-btn"
+                  data-test="translation-help"
+                  aria-label="About translation"
+                  aria-describedby="translation-help-text"
+                >
+                  ?
+                </button>
+                <span id="translation-help-text" role="tooltip" class="help-tooltip">
+                  Only available when this Mac supports Apple Intelligence and it
+                  is turned on in System Settings.
+                </span>
+              </span>
+            </span>
             <label class="toggle">
               <input
                 type="checkbox"
                 class="toggle-input"
                 aria-label="Transcript translation"
-                :checked="translationEnabled"
+                :checked="translationEnabled && translationSupported"
+                :disabled="!translationSupported"
                 @change="onToggleTranslation"
               />
               <span class="toggle-track">
@@ -1011,7 +1030,7 @@ const autoRecordSupported = ref(true);
 const silenceDetectionEnabled = ref(true);
 const liveTranscriptEnabled = ref(true);
 const translationEnabled = ref(false);
-// macOS only for now: hidden wherever there is nothing to translate into.
+// Whether Apple Intelligence is available and on.
 const translationSupported = ref(false);
 const meetingEndReminder = ref(true);
 const micStatus = ref<PermissionStatus>('');
@@ -1734,6 +1753,17 @@ async function refreshRecordingState() {
 
 function onWindowFocus() {
   void refreshRecordingState();
+  // The user may be coming back from turning Apple Intelligence on or off.
+  void refreshTranslationSupport();
+}
+
+async function refreshTranslationSupport() {
+  try {
+    translationSupported.value = (await local.translationLanguages()).length > 0;
+  } catch (e) {
+    translationSupported.value = false;
+    console.warn('Failed to check for translation support', e);
+  }
 }
 
 watch(recordingActive, (active) => {
@@ -2198,10 +2228,7 @@ onMounted(async () => {
     console.warn('Failed to load transcript settings', e);
   }
   // Not awaited: it asks the sidecar, which must not hold up the rest.
-  local
-    .translationLanguages()
-    .then((languages) => (translationSupported.value = languages.length > 0))
-    .catch((e) => console.warn('Failed to check for translation support', e));
+  void refreshTranslationSupport();
 
   meetingNotifications.value = await isMeetingNotificationsEnabled();
   // Isolated: a settings-store read failure must leave diagnostics off, not

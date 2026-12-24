@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import NaturalLanguage
 import Translation
 
@@ -7,7 +8,8 @@ import Translation
 /// Text travels on stdin so it never shows up in the process list.
 ///
 /// `ariso-stt translate-languages`: the possible targets, as a JSON array.
-/// Empty where the framework can't run without a UI (before macOS 26).
+/// Empty unless Apple Intelligence is available and switched on, whose models
+/// translate without the user having to download languages.
 enum Translator {
     struct Request: Decodable {
         let target: String
@@ -31,7 +33,9 @@ enum Translator {
     static let minConfidence = 0.8
 
     static func languages() async -> [String] {
-        guard #available(macOS 26.0, *) else { return [] }
+        guard #available(macOS 26.0, *),
+            case .available = SystemLanguageModel.default.availability
+        else { return [] }
         // Regional variants ("de-AT") collapse into one entry per language and
         // script, which keeps Simplified and Traditional Chinese apart.
         let ids = await availability().supportedLanguages.map(targetID)
@@ -97,16 +101,14 @@ enum Translator {
         return reply
     }
 
-    // Ask for the Apple Intelligence models: they need no language downloads, and
-    // the framework falls back to the downloadable ones where they're off. The
-    // default varies with how the binary was built. Needs the macOS 26.4 SDK.
+    // Ask for the Apple Intelligence models: the default varies with how the
+    // binary was built. Before macOS 26.4 there is no choice, and the languages
+    // may have to be downloaded first.
     @available(macOS 26.0, *)
     static func availability() -> LanguageAvailability {
-        #if compiler(>=6.3)
         if #available(macOS 26.4, *) {
             return LanguageAvailability(preferredStrategy: .highFidelity)
         }
-        #endif
         return LanguageAvailability()
     }
 
@@ -114,12 +116,10 @@ enum Translator {
     static func session(
         from source: Locale.Language, to target: Locale.Language
     ) -> TranslationSession {
-        #if compiler(>=6.3)
         if #available(macOS 26.4, *) {
             return TranslationSession(
                 installedSource: source, target: target, preferredStrategy: .highFidelity)
         }
-        #endif
         return TranslationSession(installedSource: source, target: target)
     }
 

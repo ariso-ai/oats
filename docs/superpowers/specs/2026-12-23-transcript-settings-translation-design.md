@@ -9,8 +9,9 @@ Local backend only. Stacked on #554 (live transcript).
 - **Live** (on by default): draft the transcript while recording. Off means the
   behavior before #554: text at the 5-minute checkpoints and after Stop. Read
   when a recording starts, so a change applies from the next one.
-- **Translation** (off by default): macOS only for now. The row is absent where
-  Apple Translation isn't available (Windows, macOS before 26).
+- **Translation** (off by default): macOS only for now, and absent on Windows.
+  Disabled until Apple Intelligence is available and turned on, which the "?"
+  beside it explains. Rechecked when the Settings window gets focus.
 
 **Transcript tab**, with Translation on: a "Translate to" menu. It starts on
 Off, and each meeting remembers its own language. Each translation appears under
@@ -23,7 +24,8 @@ original language.
 ## Approaches
 
 1. **Apple Translation in the `ariso-stt` sidecar (chosen).** On-device, about 20
-   languages, nothing for oats to download or host. Needs macOS 26.
+   languages, nothing for oats to download or host. Needs macOS 26
+   and Apple Intelligence.
 2. The Gemma notes model: covers Windows and older macOS, but it is a 1B model
    that is slower and expected to translate worse. Not tested.
 3. The user's notes API provider: sends transcripts off the device, which breaks
@@ -53,14 +55,14 @@ with a timeout each, and long speaker turns are split at sentences.
 - The source language is detected per line. Lines too short to judge use the
   language of the transcript around them. Lines already in the target language
   get no translation.
-- With Apple Intelligence no download is needed. Without it, the languages must
-  be installed in System Settings → General → Language & Region → Translation
-  Languages; the tab says so and offers Try again.
+- The Apple Intelligence models need no language downloads. macOS 26.0 to 26.3
+  can't select them, so there the languages may have to be installed in System
+  Settings → General → Language & Region → Translation Languages. The tab says
+  so and offers Try again.
 
 ## Building
 
-Choosing the Apple Intelligence models explicitly needs the macOS 26.4 SDK
-(Xcode 26.4). An older Xcode still builds the sidecar, but translation then uses
-the framework's default, which needed the languages installed when tested, even
-on a Mac with Apple Intelligence. GitHub's `macos-15` runners had Xcode 26.3 as
-of 2026-12-23.
+Selecting the Apple Intelligence models needs the macOS 26.4 SDK, so the sidecar
+needs Xcode 26.4 or later. CI runs on GitHub's `macos-26` image because
+`macos-15` stops at Xcode 26.3, and the `select-xcode` action enforces the
+minimum everywhere, including the self-hosted release Mac.

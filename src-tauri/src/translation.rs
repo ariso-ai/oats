@@ -7,9 +7,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::RwLock;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
-use tokio::sync::OnceCell;
 
 /// The window sends far less; these only bound a runaway caller.
 const MAX_TEXTS: usize = 50;
@@ -70,18 +70,19 @@ async fn run<T: serde::de::DeserializeOwned>(
         .map_err(|_| format!("ariso-stt {command} timed out"))?
 }
 
-async fn languages() -> Result<&'static [String], String> {
-    static LANGUAGES: OnceCell<Vec<String>> = OnceCell::const_new();
+/// The languages last offered, which are the only targets accepted.
+static OFFERED: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// Asks every time: Apple Intelligence can be switched on or off while oats runs.
+async fn languages() -> Result<Vec<String>, String> {
     if !cfg!(target_os = "macos") {
-        return Ok(&[]);
+        return Ok(Vec::new());
     }
-    LANGUAGES
-        .get_or_try_init(|| async {
-            let bin = crate::transcribe::sidecar_path()?;
-            run(&bin, "translate-languages", Vec::new(), LANGUAGES_TIMEOUT).await
-        })
-        .await
-        .map(Vec::as_slice)
+    let bin = crate::transcribe::sidecar_path()?;
+    let languages: Vec<String> =
+        run(&bin, "translate-languages", Vec::new(), LANGUAGES_TIMEOUT).await?;
+    *OFFERED.write().unwrap_or_else(|e| e.into_inner()) = languages.clone();
+    Ok(languages)
 }
 
 fn check_request(
@@ -114,11 +115,11 @@ async fn translate(
     Ok(reply)
 }
 
-/// Languages a transcript can be translated into. Empty when translation isn't
-/// available on this computer.
+/// Languages a transcript can be translated into. Empty where translation isn't
+/// available: not a Mac, or Apple Intelligence is missing or switched off.
 #[tauri::command]
 pub async fn translation_languages() -> Result<Vec<String>, String> {
-    languages().await.map(<[String]>::to_vec)
+    languages().await
 }
 
 /// Translate transcript lines into `target`. `context` is transcript from around
@@ -129,7 +130,8 @@ pub async fn translate_transcript(
     texts: Vec<String>,
     context: String,
 ) -> Result<Translation, String> {
-    check_request(languages().await?, &target, &texts, &context)?;
+    let offered = OFFERED.read().unwrap_or_else(|e| e.into_inner()).clone();
+    check_request(&offered, &target, &texts, &context)?;
     let bin = crate::transcribe::sidecar_path()?;
     translate(&bin, &target, &texts, &context).await
 }

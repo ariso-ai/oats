@@ -184,9 +184,10 @@ vi.mock('../composables/useAutoRecord', () => ({
   setAutoRecordEnabled: vi.fn(),
   isAutoRecordSupported: () => Promise.resolve(true),
 }));
+const platformOs = vi.hoisted(() => ({ value: 'macos' }));
 vi.mock('../composables/usePlatformCapabilities', () => {
   const capabilities = () => ({
-    os: 'macos',
+    os: platformOs.value,
     localBackend: { supported: true, engine: 'swift-mlx' },
     systemAudio: {
       supported: true,
@@ -2593,9 +2594,28 @@ describe('SettingsView transcript section', () => {
     expect(translation.element.checked).toBe(false);
   });
 
-  it('has no Translation row where this computer cannot translate', async () => {
-    translationLanguages.mockResolvedValueOnce([]);
+  it('disables Translation without Apple Intelligence, and says why', async () => {
+    translationLanguages.mockResolvedValue([]);
     const section = (await mountOn('local')).get(SECTION);
-    expect(section.findAll('.setting-label').map((l) => l.text())).toEqual(['Live']);
+    const translation = section.findAll<HTMLInputElement>('input.toggle-input')[1];
+    expect(translation.element.disabled).toBe(true);
+    const help = section.get('[data-test="translation-help"]');
+    expect(section.get(`#${help.attributes('aria-describedby')}`).text()).toContain('Apple Intelligence');
+
+    // Turned on in System Settings, then back to this window.
+    translationLanguages.mockResolvedValue(['es']);
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(translation.element.disabled).toBe(false);
+  });
+
+  it('has no Translation row on Windows', async () => {
+    platformOs.value = 'windows';
+    try {
+      const section = (await mountOn('local')).get(SECTION);
+      expect(section.findAll('.setting-label').map((l) => l.text())).toEqual(['Live']);
+    } finally {
+      platformOs.value = 'macos';
+    }
   });
 });
