@@ -30,7 +30,7 @@ jobs:
       prs: ${{ steps.release.outputs.prs }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a  # v5.0.2
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc  # v5.0.4
         id: release
         with:
           # The default GITHUB_TOKEN is sufficient: the macOS release/publish
@@ -375,7 +375,7 @@ jobs:
       # on its own schedule; either platform may finish first, and either may
       # fail without the other, so each owns only its own line.
       - name: Add macOS download links to GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5  # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
         with:
           tag_name: ${{ needs.release-please.outputs.tag_name }}
           append_body: true
