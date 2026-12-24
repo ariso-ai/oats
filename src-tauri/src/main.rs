@@ -11,6 +11,7 @@ mod notes_model;
 mod speech_model;
 mod remote_notes;
 mod deep_link;
+mod live_transcript;
 mod meeting_notifications;
 mod mic_monitor;
 mod platform;
@@ -244,6 +245,10 @@ fn main() {
             transcribe::local_recording_id_for_start,
             transcribe::local_finalize_recording,
             transcribe::local_checkpoint_recording,
+            live_transcript::live_transcript_start,
+            live_transcript::live_transcript_push,
+            live_transcript::live_transcript_stop,
+            live_transcript::live_transcript_read,
             transcribe::retry_local_transcription,
             transcribe::retry_local_notes,
             model_manager::local_model_status,
@@ -374,6 +379,7 @@ fn main() {
             // rebuilds and the title refresher read RecordingState and
             // FeaturedMeetingState.
             app.manage(recording_state::RecordingState::new());
+            app.manage(live_transcript::LiveTranscripts::default());
             app.manage(tray_meeting::TrayMeetingManager::new());
             app.manage(tray_meeting::FeaturedMeetingState::new());
 

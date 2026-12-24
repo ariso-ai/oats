@@ -23,12 +23,12 @@ const NOTES_TIMEOUT: Duration = Duration::from_secs(1800);
 /// Keeps console-subsystem inference binaries behind the GUI application
 /// boundary while preserving their piped output for errors and diagnostics.
 #[cfg(windows)]
-fn configure_background_process(command: &mut Command) {
+pub(crate) fn configure_background_process(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW.0);
 }
 
 #[cfg(not(windows))]
-fn configure_background_process(_command: &mut Command) {}
+pub(crate) fn configure_background_process(_command: &mut Command) {}
 
 /// Per-recording mutex table. Serializes every writer that mutates one
 /// recording's directory: checkpoints (`checkpoint_core`), both finalize paths,

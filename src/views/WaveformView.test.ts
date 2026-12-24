@@ -43,6 +43,12 @@ const recorderStartedAt = { value: '2026-06-09T10:00:00Z' };
 // Mutable buffer backing the encoder-output accessors so tests can grow it
 // mid-recording (Task 13's checkpoint loop reads through these).
 const encoded = { bytes: new Uint8Array(0) };
+const setFrameSink = vi.fn();
+const liveFeed = { write: vi.fn(), stop: vi.fn() };
+const createLiveFeed = vi.fn((_id: string, _appended: boolean) => liveFeed);
+vi.mock('../composables/liveTranscriptFeed', () => ({
+  createLiveTranscriptFeed: (id: string, appended: boolean) => createLiveFeed(id, appended),
+}));
 vi.mock('../composables/useRecorder', () => ({
   useRecorder: () => ({
     isRecording: recorderIsRecording,
@@ -52,6 +58,7 @@ vi.mock('../composables/useRecorder', () => ({
     lastSoundAt: { value: 0 },
     startedAt: recorderStartedAt,
     getAnalyser,
+    setFrameSink: (...a: unknown[]) => setFrameSink(...a),
     startRecording: (...a: unknown[]) => startRecording(...a),
     stopRecording: () => stopRecording(),
     pauseRecording: vi.fn(),
@@ -1203,6 +1210,38 @@ describe('WaveformView unmatched auto-trigger (#355)', () => {
     expect(createAudioMeeting).toHaveBeenCalledTimes(1); // no retry
     expect(err).toHaveBeenCalled();
     expect(closeWin).not.toHaveBeenCalled();
+  });
+});
+
+describe('live transcript', () => {
+  beforeEach(() => {
+    createLiveFeed.mockClear();
+    setFrameSink.mockClear();
+    liveFeed.stop.mockClear();
+  });
+
+  it('streams a local recording from the start and ends the draft with it', async () => {
+    const w = mount(WaveformView);
+    await flushPromises();
+    expect(createLiveFeed.mock.calls).toEqual([['2026-06-09T10-00-00Z', false]]);
+    expect(setFrameSink).toHaveBeenLastCalledWith(liveFeed.write);
+    w.unmount();
+    expect(liveFeed.stop).toHaveBeenCalledTimes(1);
+    expect(setFrameSink).toHaveBeenLastCalledWith(null);
+  });
+
+  it('drafts a "Continue this meeting" session as an addition', async () => {
+    routeQuery = { localAppendId: '2026-06-01T09-00-00Z' };
+    mount(WaveformView);
+    await flushPromises();
+    expect(createLiveFeed.mock.calls).toEqual([['2026-06-01T09-00-00Z', true]]);
+  });
+
+  it('never streams a cloud recording', async () => {
+    backendKind.value = 'ariso';
+    mount(WaveformView);
+    await flushPromises();
+    expect(createLiveFeed).not.toHaveBeenCalled();
   });
 });
 

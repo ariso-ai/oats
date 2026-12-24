@@ -428,6 +428,16 @@ guard ["parakeet-tdt-0.6b-v3", "qwen3-asr-0.6b-4bit"].contains(asrModel) else {
     fail("unknown --asr-model: \(asrModel)")
 }
 
+if arguments.count > 1 && arguments[1] == "live" {
+    runToCompletion {
+        do {
+            try await LiveServer.run(asrModel: asrModel, parakeetDir: asrDir, modelsURL: modelsURL)
+        } catch {
+            fail("live error: \(error)")
+        }
+    }
+}
+
 guard let audioPath = argValue("--audio") else { fail("missing --audio") }
 let audioURL = URL(fileURLWithPath: audioPath)
 

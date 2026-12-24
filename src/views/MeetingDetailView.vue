@@ -270,7 +270,7 @@
       </div>
 
       <!-- Content -->
-      <div class="card-content">
+      <div ref="contentEl" class="card-content">
         <div v-if="!availableTabs.length" class="content-empty">
           {{ detail.isLocal ? 'No notes or transcript yet for this recording.' : 'No notes available for this meeting yet.' }}
         </div>
@@ -401,8 +401,8 @@
           </div>
 
           <div v-if="loadingTranscript" class="card-state"><span class="spinner" /><span>Loading transcript…</span></div>
-          <div v-else-if="transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
-          <ol v-else-if="displayedChunks?.length" class="transcript">
+          <div v-else-if="showSavedTranscript && transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
+          <ol v-else-if="showSavedTranscript && displayedChunks?.length" class="transcript">
             <li v-for="r in transcriptRows" :key="r.key" class="transcript-line">
               <span class="transcript-ts">{{ r.ts }}</span>
               <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> {{ r.text }}</span>
@@ -412,7 +412,29 @@
             <p>Transcript failed.</p>
             <p v-if="transcriptFailureDetail" class="transcript-failure-detail">{{ transcriptFailureDetail }}</p>
           </div>
-          <div v-else class="content-empty">No transcript available.</div>
+          <div v-else-if="!showLive && progress.stage.value === 'recording'" class="content-empty">
+            No live transcript yet. The transcript is saved as you record and completed after you stop.
+          </div>
+          <div
+            v-else-if="!showLive && (progress.stage.value === 'transcribing' || progress.stage.value === 'pending-models')"
+            class="content-empty"
+          >
+            The transcript is not ready yet.
+          </div>
+          <div v-else-if="!showLive" class="content-empty">No transcript available.</div>
+
+          <section v-if="showLive" class="live-transcript" aria-label="Live transcript">
+            <p class="live-note">{{ live.status.value === 'failed'
+              ? 'Live transcription stopped. This draft is incomplete.'
+              : 'Live draft. Speaker names are added after the recording ends.' }}</p>
+            <ol v-if="liveRows.length" class="transcript">
+              <li v-for="r in liveRows" :key="r.key" class="transcript-line">
+                <span class="transcript-ts">{{ r.ts }}</span>
+                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }">{{ r.text }}</span>
+              </li>
+            </ol>
+            <p v-else class="content-empty">{{ live.status.value === 'loading' ? 'Loading the speech model…' : 'Listening…' }}</p>
+          </section>
         </div>
 
         <div v-show="activeTab === 'mynote'" class="tab-pane tab-pane--editor">
@@ -502,6 +524,7 @@ import { parseLocalTranscript } from './localTranscript';
 import { shareTextNative, local, pickMarkdownSavePath, pickAudioSavePath, getDesktopConfig } from '../tauri';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ariJoinChip, isTranscriptionFailedMeetingStatus } from '../composables/meetingStatus';
+import { useLiveTranscript } from '../composables/useLiveTranscript';
 import {
   useLocalRecordingProgress,
   type LocalProgressStage,
@@ -865,6 +888,21 @@ let detailBackend: Backend | null = null;
 // Local recordings generate their transcript + AI notes asynchronously after
 // recording stops. This poller drives the inline status chip and tab enabling.
 const progress = useLocalRecordingProgress(() => (detail.value?.isLocal ? detail.value.id : null));
+
+// The draft transcript of the recording in progress, a few seconds behind
+// speech. Shown while capturing and until the full pass replaces it.
+const live = useLiveTranscript(() => (detail.value?.isLocal ? detail.value.id : null));
+const showLive = computed(() => {
+  if (!detail.value?.isLocal || live.status.value === null) return false;
+  const running = live.status.value === 'loading' || live.status.value === 'listening';
+  if (!running && !live.segments.value.length) return false;
+  return (
+    running ||
+    progress.stage.value === 'recording' ||
+    progress.stage.value === 'transcribing' ||
+    progress.stage.value === 'pending-models'
+  );
+});
 
 // Cloud meetings have no server-side "processing" status to read, so the chip
 // keys off this session's own upload tracking instead (useMeetingProcessing).
@@ -1274,6 +1312,40 @@ const transcriptRows = computed(() =>
     ts: formatTimestamp(c.start_ms),
     ...splitSpeakerLine(c.content),
   }))
+);
+
+const liveRows = computed(() => {
+  const rows = live.segments.value.map((s, i) => ({
+    key: i,
+    ts: formatTimestamp(s.startMs),
+    text: s.text,
+    partial: false,
+  }));
+  const p = live.partial.value;
+  // Keyed as the segment it is about to become, so the row is updated in place.
+  if (p) rows.push({ key: rows.length, ts: formatTimestamp(p.startMs), text: p.text, partial: true });
+  return rows;
+});
+// A draft covers its whole recording, so it stands in for the checkpointed
+// preview — except when continuing a recording, whose transcript stays above it,
+// or when the draft failed and the checkpoints are the only text still growing.
+const showSavedTranscript = computed(
+  () => !showLive.value || live.appended.value || live.status.value === 'failed'
+);
+
+// Follow new live text only while the reader is at the bottom; someone who has
+// scrolled back to catch up on something must not be yanked away from it.
+const contentEl = ref<HTMLElement | null>(null);
+watch(
+  liveRows,
+  async () => {
+    const el = contentEl.value;
+    if (!el || !showLive.value || activeTab.value !== 'transcript') return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    await nextTick();
+    if (atBottom) el.scrollTop = el.scrollHeight;
+  },
+  { flush: 'pre' }
 );
 
 // Resolve a single clip's audio bytes. Legacy clips use the whole-meeting
@@ -1775,10 +1847,15 @@ const availableTabs = computed<{ key: TabKey; label: string; disabled?: boolean 
   if (d.isLocal) {
     out.push({ key: 'note', label: 'AI Notes', disabled: !d.note });
     // A failed transcript keeps the tab open: it holds the reason and the audio.
+    // So does capture itself, whether or not a live draft could start.
     out.push({
       key: 'transcript',
       label: 'Transcript',
-      disabled: !d.hasTranscript && progress.stage.value !== 'transcript-failed',
+      disabled:
+        !d.hasTranscript &&
+        !showLive.value &&
+        progress.stage.value !== 'recording' &&
+        progress.stage.value !== 'transcript-failed',
     });
     if ((props.item && notesPersistence.canEdit(props.item)) || d.hasIndividualNote) {
       out.push({ key: 'mynote', label: 'My Notes' });
@@ -2381,6 +2458,9 @@ const durationLabel = computed<string | null>(() => {
 .transcript-line { display: flex; gap: 12px; align-items: baseline; font-size: 14px; line-height: 1.6; }
 .transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-dim); padding-top: 1px; }
 .transcript-content { color: var(--text-muted); }
+.transcript-content--partial { opacity: 0.6; }
+.live-note { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
+.transcript + .live-transcript, .md + .live-transcript { margin-top: 20px; }
 /* The label carries the line's structure, so it takes the weight and the
    darker ink; the words stay in the body colour. */
 .transcript-speaker { font-weight: 600; color: var(--text-name); }
@@ -2664,6 +2744,9 @@ const durationLabel = computed<string | null>(() => {
 :root[data-theme="macos"] .card-tabs {
   gap: 8px;
   padding: 10px 18px;
+  /* Fits the tallest control, the 24px audio player in its 2px-padded box, so
+     the tabs stay put when the Transcript tab's controls come and go. */
+  min-height: 48px;
 }
 
 :root[data-theme="macos"] .segment {

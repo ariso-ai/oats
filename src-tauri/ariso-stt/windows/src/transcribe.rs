@@ -44,14 +44,9 @@ struct Segment {
     end: f64,
 }
 
-/// Coordinates decoding, Parakeet, and required diarization into one host-facing
-/// result. When speaker-level recognition is unreliable, the complete recording
-/// is transcribed as one speaker so a diarization problem cannot omit speech.
-pub(crate) fn transcribe(audio_path: &Path, models: &Path) -> Result<TranscriptOutput> {
+/// Loads Parakeet, for one recording or for a whole live session.
+pub(crate) fn create_recognizer(models: &Path) -> Result<OfflineRecognizer> {
     let paths = ParakeetPaths::discover(models)?;
-    let audio = decode_audio(audio_path)?;
-    let diarization = DiarizationPaths::discover(models);
-
     let mut config = OfflineRecognizerConfig::default();
     config.model_config.transducer = OfflineTransducerModelConfig {
         encoder: Some(paths.encoder.to_string_lossy().to_string()),
@@ -69,8 +64,16 @@ pub(crate) fn transcribe(audio_path: &Path, models: &Path) -> Result<TranscriptO
         .unwrap_or_else(default_threads);
     config.decoding_method = Some("greedy_search".to_string());
 
-    let recognizer =
-        OfflineRecognizer::create(&config).ok_or_else(|| anyhow!("create Parakeet recognizer"))?;
+    OfflineRecognizer::create(&config).ok_or_else(|| anyhow!("create Parakeet recognizer"))
+}
+
+/// Coordinates decoding, Parakeet, and required diarization into one host-facing
+/// result. When speaker-level recognition is unreliable, the complete recording
+/// is transcribed as one speaker so a diarization problem cannot omit speech.
+pub(crate) fn transcribe(audio_path: &Path, models: &Path) -> Result<TranscriptOutput> {
+    let recognizer = create_recognizer(models)?;
+    let audio = decode_audio(audio_path)?;
+    let diarization = DiarizationPaths::discover(models);
     let duration = audio.duration_seconds();
 
     match diarization.and_then(|paths| transcribe_diarized(&recognizer, &audio, &paths, duration)) {
@@ -82,7 +85,7 @@ pub(crate) fn transcribe(audio_path: &Path, models: &Path) -> Result<TranscriptO
 /// Provides the smallest reusable ASR operation for both whole recordings and
 /// diarized clips. Speaker assignment and timestamps stay outside this helper so
 /// Parakeet remains unaware of the transcript composition policy.
-fn recognize_text(
+pub(crate) fn recognize_text(
     recognizer: &OfflineRecognizer,
     sample_rate: i32,
     samples: &[f32],
