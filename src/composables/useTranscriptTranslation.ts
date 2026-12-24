@@ -57,6 +57,8 @@ export function useTranscriptTranslation(source: {
   // when the meeting changes, so a reply discarded for another meeting doesn't
   // leave its lines skipped.
   const tried = new Set<string>();
+  // Counts picks, Off included, so a saved-language read can tell it is stale.
+  let picks = 0;
 
   const available = computed(() => enabled.value && targets.value.length > 0);
   const languages = computed(() =>
@@ -131,6 +133,7 @@ export function useTranscriptTranslation(source: {
 
   function select(next: string): void {
     const id = source.id();
+    picks += 1;
     language.value = next;
     retry();
     if (!id) return;
@@ -150,10 +153,11 @@ export function useTranscriptTranslation(source: {
         done.value = new Map();
       }
       if (!id || !on || language.value) return;
+      const picked = picks;
       try {
         const saved = await getMeetingLanguage(id);
-        // Not if the meeting changed, or a language was picked, meanwhile.
-        if (source.id() !== id || language.value) return;
+        // Not if the meeting changed, or a language (Off included) was picked, meanwhile.
+        if (source.id() !== id || language.value || picks !== picked) return;
         if (targets.value.includes(saved)) language.value = saved;
       } catch (e) {
         console.error('Failed to read the transcript language', e);

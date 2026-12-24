@@ -102,6 +102,18 @@ describe('useTranscriptTranslation', () => {
     expect(t.language.value).toBe('es');
   });
 
+  it('keeps Off when it is picked while the saved language is still loading', async () => {
+    let resolve = (_: string) => {};
+    m.getLanguage.mockReturnValue(new Promise<string>((r) => (resolve = r)));
+    const t = await setup();
+    t.select('fr');
+    t.select('');
+    resolve('es');
+    await flushPromises();
+    expect(t.language.value).toBe('');
+    expect(m.translate).not.toHaveBeenCalledWith('es', expect.anything(), expect.anything());
+  });
+
   it('sends only lines it has not translated yet', async () => {
     m.getLanguage.mockResolvedValue('es');
     await setup();
