@@ -400,12 +400,36 @@
             <p v-if="clipDeleteError" class="clip-delete-error" role="alert">⚠ {{ clipDeleteError }}</p>
           </div>
 
+          <div v-if="showTranslation" class="translate-row">
+            <label class="translate-label">
+              Translate to
+              <select
+                class="translate-select"
+                :value="translation.language.value"
+                @change="translation.select(($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">Off</option>
+                <option v-for="l in translation.languages.value" :key="l.id" :value="l.id">{{ l.name }}</option>
+              </select>
+            </label>
+            <span v-if="translation.needsDownload.value.length" class="translate-status" role="status">
+              To translate from {{ translation.needsDownload.value.join(', ') }}, add both languages in System
+              Settings → General → Language &amp; Region → Translation Languages.
+              <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+            </span>
+            <span v-else-if="translation.failed.value" class="translate-status translate-status--err" role="status">
+              Translation failed.
+              <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+            </span>
+            <span v-else-if="translation.busy.value" class="translate-status" role="status">Translating…</span>
+          </div>
+
           <div v-if="loadingTranscript" class="card-state"><span class="spinner" /><span>Loading transcript…</span></div>
           <div v-else-if="showSavedTranscript && transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
           <ol v-else-if="showSavedTranscript && displayedChunks?.length" class="transcript">
             <li v-for="r in transcriptRows" :key="r.key" class="transcript-line">
               <span class="transcript-ts">{{ r.ts }}</span>
-              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> {{ r.text }}</span>
+              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> {{ r.text }}<span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span>
             </li>
           </ol>
           <div v-else-if="transcriptFailed" class="content-empty transcript-failure" role="alert">
@@ -430,7 +454,7 @@
             <ol v-if="liveRows.length" class="transcript">
               <li v-for="r in liveRows" :key="r.key" class="transcript-line">
                 <span class="transcript-ts">{{ r.ts }}</span>
-                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }">{{ r.text }}</span>
+                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }">{{ r.text }}<span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span>
               </li>
             </ol>
             <p v-else class="content-empty">{{ live.status.value === 'loading' ? 'Loading the speech model…' : 'Listening…' }}</p>
@@ -525,6 +549,7 @@ import { shareTextNative, local, pickMarkdownSavePath, pickAudioSavePath, getDes
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ariJoinChip, isTranscriptionFailedMeetingStatus } from '../composables/meetingStatus';
 import { useLiveTranscript } from '../composables/useLiveTranscript';
+import { useTranscriptTranslation } from '../composables/useTranscriptTranslation';
 import {
   useLocalRecordingProgress,
   type LocalProgressStage,
@@ -1307,11 +1332,15 @@ const displayedChunks = computed<TranscriptChunk[] | null>(() => {
 // so the label the transcript emphasizes is always the one the rest of the app
 // treats as a speaker.
 const transcriptRows = computed(() =>
-  (displayedChunks.value ?? []).map((c) => ({
-    key: c.chunk_index,
-    ts: formatTimestamp(c.start_ms),
-    ...splitSpeakerLine(c.content),
-  }))
+  (displayedChunks.value ?? []).map((c) => {
+    const line = splitSpeakerLine(c.content);
+    return {
+      key: c.chunk_index,
+      ts: formatTimestamp(c.start_ms),
+      ...line,
+      translation: translation.textFor(line.text),
+    };
+  })
 );
 
 const liveRows = computed(() => {
@@ -1320,10 +1349,11 @@ const liveRows = computed(() => {
     ts: formatTimestamp(s.startMs),
     text: s.text,
     partial: false,
+    translation: translation.textFor(s.text),
   }));
   const p = live.partial.value;
   // Keyed as the segment it is about to become, so the row is updated in place.
-  if (p) rows.push({ key: rows.length, ts: formatTimestamp(p.startMs), text: p.text, partial: true });
+  if (p) rows.push({ key: rows.length, ts: formatTimestamp(p.startMs), text: p.text, partial: true, translation: null });
   return rows;
 });
 // A draft covers its whole recording, so it stands in for the checkpointed
@@ -1331,6 +1361,22 @@ const liveRows = computed(() => {
 // or when the draft failed and the checkpoints are the only text still growing.
 const showSavedTranscript = computed(
   () => !showLive.value || live.appended.value || live.status.value === 'failed'
+);
+
+// Local only, and only the lines on screen. The live line still being spoken
+// changes every couple of seconds, so it waits until it is final.
+const translation = useTranscriptTranslation({
+  id: () => (detail.value?.isLocal ? detail.value.id : null),
+  lines: () => [
+    ...(showSavedTranscript.value ? (displayedChunks.value ?? []) : []).map(
+      (c) => splitSpeakerLine(c.content).text
+    ),
+    ...(showLive.value ? live.segments.value.map((s) => s.text) : []),
+  ],
+  visible: () => activeTab.value === 'transcript',
+});
+const showTranslation = computed(
+  () => !!detail.value?.isLocal && translation.available.value && !transcriptMarkdown.value
 );
 
 // Follow new live text only while the reader is at the bottom; someone who has
@@ -2459,6 +2505,17 @@ const durationLabel = computed<string | null>(() => {
 .transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-dim); padding-top: 1px; }
 .transcript-content { color: var(--text-muted); }
 .transcript-content--partial { opacity: 0.6; }
+.transcript-translation { display: block; color: var(--text); }
+.translate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
+.translate-label { display: inline-flex; align-items: center; gap: 8px; }
+.translate-select {
+  height: 28px; padding: 0 8px;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px;
+  font-family: inherit; font-size: 13px; color: var(--text-strong);
+}
+.translate-status { font-size: 12px; color: var(--text-dim); }
+.translate-status--err { color: var(--danger); }
+.translate-retry { padding: 0; border: none; background: none; font: inherit; text-decoration: underline; color: var(--text-strong); cursor: pointer; }
 .live-note { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
 .transcript + .live-transcript, .md + .live-transcript { margin-top: 20px; }
 /* The label carries the line's structure, so it takes the weight and the

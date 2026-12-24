@@ -35,6 +35,19 @@ and sends each piece on stdin; the sidecar answers with one line of JSON.
 This text is a draft without speaker labels. The one-shot mode still produces the
 saved transcript after the recording stops.
 
+## Translation (macOS)
+
+`ariso-stt translate` translates transcript lines with Apple's on-device
+Translation framework (macOS 26 or later). It takes no `--models`.
+
+- stdin: `{"target":"es","texts":["..."],"context":"..."}`
+- stdout: `{"texts":["..."],"needsDownload":[]}`, with `texts` in request order. A
+  null means the line is already in the target language or couldn't be translated.
+  `needsDownload` lists source languages to install in System Settings first.
+
+`ariso-stt translate-languages` prints the target languages as a JSON array. The
+Windows sidecar has neither command.
+
 ## Model layout and versions
 
 The local Gemma path is identical on both platforms:

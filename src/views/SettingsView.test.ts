@@ -87,6 +87,15 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
   emit: (...args: unknown[]) => emit(...args),
 }));
+const translationLanguages = vi.fn(() => Promise.resolve(['es']));
+const setLiveTranscriptEnabled = vi.fn((_: boolean) => Promise.resolve());
+const setTranslationEnabled = vi.fn((_: boolean) => Promise.resolve());
+vi.mock('../composables/useTranscriptSettings', () => ({
+  isLiveTranscriptEnabled: () => Promise.resolve(true),
+  isTranslationEnabled: () => Promise.resolve(false),
+  setLiveTranscriptEnabled: (v: boolean) => setLiveTranscriptEnabled(v),
+  setTranslationEnabled: (v: boolean) => setTranslationEnabled(v),
+}));
 vi.mock('../tauri', () => ({
   AUTH_CHANGED_EVENT: 'auth://changed',
   SIGN_IN_CANCELED_ERROR: 'Sign-in canceled',
@@ -127,6 +136,7 @@ vi.mock('../tauri', () => ({
   setVaultDir: (path: string) => setVaultDir(path),
   pickVaultFolder: (current?: string) => pickVaultFolder(current),
   local: {
+    translationLanguages: () => translationLanguages(),
     modelStatus: () => modelStatus(),
     downloadStt: (model?: unknown) => downloadStt(model),
     downloadLlm: () => downloadLlm(),
@@ -2543,5 +2553,49 @@ describe('SettingsView appearance', () => {
     await flushPromises();
     expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
     expect(applyTheme).toHaveBeenLastCalledWith('default');
+  });
+});
+
+describe('SettingsView transcript section', () => {
+  const SECTION = '[data-test="transcript-section"]';
+  async function mountOn(backend: 'local' | 'ariso') {
+    getBackendSetting.mockResolvedValue(backend as never);
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    return wrapper;
+  }
+  beforeEach(() => {
+    setLiveTranscriptEnabled.mockClear();
+    setTranslationEnabled.mockClear();
+  });
+
+  it('is only there for the Local backend', async () => {
+    expect((await mountOn('ariso')).find(SECTION).exists()).toBe(false);
+    expect((await mountOn('local')).find(SECTION).exists()).toBe(true);
+  });
+
+  it('has Live on and Translation off, and saves changes', async () => {
+    const section = (await mountOn('local')).get(SECTION);
+    const [live, translation] = section.findAll<HTMLInputElement>('input.toggle-input');
+    expect([live.element.checked, translation.element.checked]).toEqual([true, false]);
+    await live.setValue(false);
+    await translation.setValue(true);
+    expect(setLiveTranscriptEnabled).toHaveBeenCalledWith(false);
+    expect(setTranslationEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it('puts the toggle back when saving fails', async () => {
+    setTranslationEnabled.mockRejectedValueOnce(new Error('disk full'));
+    const section = (await mountOn('local')).get(SECTION);
+    const translation = section.findAll<HTMLInputElement>('input.toggle-input')[1];
+    await translation.setValue(true);
+    await flushPromises();
+    expect(translation.element.checked).toBe(false);
+  });
+
+  it('has no Translation row where this computer cannot translate', async () => {
+    translationLanguages.mockResolvedValueOnce([]);
+    const section = (await mountOn('local')).get(SECTION);
+    expect(section.findAll('.setting-label').map((l) => l.text())).toEqual(['Live']);
   });
 });
