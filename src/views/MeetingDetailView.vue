@@ -429,10 +429,14 @@
 
           <div v-if="loadingTranscript" class="card-state"><span class="spinner" /><span>Loading transcript…</span></div>
           <div v-else-if="showSavedTranscript && transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
-          <ol v-else-if="showSavedTranscript && displayedChunks?.length" class="transcript">
+          <ol
+            v-else-if="showSavedTranscript && displayedChunks?.length"
+            class="transcript"
+            :class="{ 'transcript--translated': showTranslation && translation.language.value }"
+          >
             <li v-for="r in transcriptRows" :key="r.key" class="transcript-line">
               <span class="transcript-ts">{{ r.ts }}</span>
-              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> {{ r.text }}<span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span>
+              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> <span class="transcript-words">{{ r.text }}<span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
             </li>
           </ol>
           <div v-else-if="transcriptFailed" class="content-empty transcript-failure" role="alert">
@@ -2528,6 +2532,11 @@ const durationLabel = computed<string | null>(() => {
 .transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-dim); padding-top: 1px; }
 .transcript-content { color: var(--text-muted); }
 .transcript-content--partial { opacity: 0.6; }
+/* The speaker gets a column of its own, so a translation lines up with the
+   words it translates rather than with the label. */
+.transcript--translated .transcript-content { flex: 1; display: flex; align-items: baseline; gap: 0.3em; min-width: 0; }
+.transcript--translated .transcript-speaker { flex-shrink: 0; max-width: 40%; }
+.transcript--translated .transcript-words { min-width: 0; }
 .transcript-translation { display: block; color: var(--text); }
 .translate-status { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
 .translate-status--err { color: var(--danger); }

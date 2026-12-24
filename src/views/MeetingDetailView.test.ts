@@ -1354,7 +1354,9 @@ describe('MeetingDetailView local generation progress', () => {
         expect(wrapper.find('.transcript-translation').exists()).toBe(false);
         await wrapper.find('.card-tabs .translate-select').setValue('es');
         await flushPromises();
-        expect(wrapper.find('.transcript-translation').text()).toBe('es:Saved words.');
+        // Beside the words, not under the speaker label.
+        expect(wrapper.find('.transcript--translated .transcript-words .transcript-translation').text())
+          .toBe('es:Saved words.');
         expect(wrapper.text()).toContain('Speaker 1: Saved words.');
 
         // The menu belongs to the Transcript tab alone.
