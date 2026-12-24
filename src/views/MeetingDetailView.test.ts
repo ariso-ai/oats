@@ -1350,12 +1350,16 @@ describe('MeetingDetailView local generation progress', () => {
       it('shows a saved line, without its speaker label, in the chosen language', async () => {
         status('done');
         const wrapper = await openTranscript(
-          detail({ isLocal: true, hasTranscript: true, transcript: saved }));
+          detail({ isLocal: true, hasTranscript: true, transcript: saved, note: '## Note' }));
         expect(wrapper.find('.transcript-translation').exists()).toBe(false);
-        await wrapper.find('.translate-select').setValue('es');
+        await wrapper.find('.card-tabs .translate-select').setValue('es');
         await flushPromises();
         expect(wrapper.find('.transcript-translation').text()).toBe('es:Saved words.');
         expect(wrapper.text()).toContain('Speaker 1: Saved words.');
+
+        // The menu belongs to the Transcript tab alone.
+        await wrapper.findAll('.seg-btn').find((b) => b.text() === 'AI Notes')!.trigger('click');
+        expect(wrapper.find('.translate-select').exists()).toBe(false);
       });
 
       it('translates finished live lines but not the one still being spoken', async () => {

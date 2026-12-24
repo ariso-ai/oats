@@ -197,7 +197,8 @@
            own: a cloud meeting still being processed has no tabs yet, and the
            chip is the only thing that tells it apart from one that will never
            have notes. -->
-      <div v-if="availableTabs.length || showStatusChip" class="card-tabs">
+      <div v-if="availableTabs.length || showStatusChip" class="card-tabs" :class="{ 'card-tabs--translate': showTranslation }">
+        <div class="tab-lead">
         <div class="segment">
           <button
             v-for="t in availableTabs"
@@ -208,6 +209,22 @@
             :disabled="t.disabled"
             @click="onTabClick(t)"
           >{{ t.label }}</button>
+        </div>
+        <!-- Shares a wrapper with the tabs so it always matches their height. -->
+        <div v-if="showTranslation" class="tab-translate" :aria-busy="translation.busy.value">
+          <select
+            class="translate-select"
+            aria-label="Translate to"
+            title="Translate to"
+            :value="translation.language.value"
+            @change="translation.select(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ translation.language.value ? 'Off' : 'Translate to…' }}</option>
+            <option v-for="l in translation.languages.value" :key="l.id" :value="l.id">{{ l.name }}</option>
+          </select>
+          <span v-if="translation.busy.value" class="spinner translate-mark" />
+          <svg v-else viewBox="0 0 24 24" class="ic translate-mark" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </div>
         </div>
         <div v-if="showStatusChip" class="tab-status">
           <span v-if="statusGenerating" class="spinner spinner--sm" />
@@ -250,7 +267,7 @@
           @click="onDownloadAudioClick"
         >
           <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
-          Download audio
+          <span class="tab-download-label" data-short="Audio">Download audio</span>
         </button>
         <!-- Download = copy the recording's existing transcript.md to a path the user
              picks. Sits in the tab row beside Regenerate notes, and like it is shown only
@@ -265,7 +282,7 @@
           @click="onDownloadTranscriptClick"
         >
           <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
-          Download
+          <span class="tab-download-label" data-short="Text">Download</span>
         </button>
       </div>
 
@@ -400,29 +417,15 @@
             <p v-if="clipDeleteError" class="clip-delete-error" role="alert">⚠ {{ clipDeleteError }}</p>
           </div>
 
-          <div v-if="showTranslation" class="translate-row">
-            <label class="translate-label">
-              Translate to
-              <select
-                class="translate-select"
-                :value="translation.language.value"
-                @change="translation.select(($event.target as HTMLSelectElement).value)"
-              >
-                <option value="">Off</option>
-                <option v-for="l in translation.languages.value" :key="l.id" :value="l.id">{{ l.name }}</option>
-              </select>
-            </label>
-            <span v-if="translation.needsDownload.value.length" class="translate-status" role="status">
-              To translate from {{ translation.needsDownload.value.join(', ') }}, add both languages in System
-              Settings → General → Language &amp; Region → Translation Languages.
-              <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
-            </span>
-            <span v-else-if="translation.failed.value" class="translate-status translate-status--err" role="status">
-              Translation failed.
-              <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
-            </span>
-            <span v-else-if="translation.busy.value" class="translate-status" role="status">Translating…</span>
-          </div>
+          <p v-if="showTranslation && translation.needsDownload.value.length" class="translate-status" role="status">
+            To translate from {{ translation.needsDownload.value.join(', ') }}, add both languages in System
+            Settings → General → Language &amp; Region → Translation Languages.
+            <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+          </p>
+          <p v-else-if="showTranslation && translation.failed.value" class="translate-status translate-status--err" role="status">
+            Translation failed.
+            <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+          </p>
 
           <div v-if="loadingTranscript" class="card-state"><span class="spinner" /><span>Loading transcript…</span></div>
           <div v-else-if="showSavedTranscript && transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
@@ -1376,7 +1379,11 @@ const translation = useTranscriptTranslation({
   visible: () => activeTab.value === 'transcript',
 });
 const showTranslation = computed(
-  () => !!detail.value?.isLocal && translation.available.value && !transcriptMarkdown.value
+  () =>
+    !!detail.value?.isLocal &&
+    activeTab.value === 'transcript' &&
+    translation.available.value &&
+    !transcriptMarkdown.value
 );
 
 // Follow new live text only while the reader is at the bottom; someone who has
@@ -2401,6 +2408,22 @@ const durationLabel = computed<string | null>(() => {
 /* The tabs and Download hold their size; the player is the one that gives. Without this the
    browser would shrink whichever flex item it liked, including Download. */
 .segment, .tab-download { flex-shrink: 0; }
+/* The language menu gives way before the tabs do. */
+.tab-lead { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.tab-translate { position: relative; display: flex; flex: 0 1 132px; min-width: 64px; }
+.translate-select {
+  width: 100%; min-width: 0; margin: 0; padding: 0 26px 0 10px; appearance: none;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 10px;
+  font-family: inherit; font-size: 14px; color: var(--text-strong); text-overflow: ellipsis; cursor: pointer;
+}
+.translate-mark { position: absolute; top: 0; bottom: 0; right: 8px; margin: auto 0; width: 12px; height: 12px; pointer-events: none; }
+/* Beside the language menu the full labels only fit in a wide window. */
+.card-tabs--translate { container-type: inline-size; gap: 8px; }
+@container (max-width: 860px) {
+  .card-tabs--translate .tab-download-label { font-size: 0; }
+  .card-tabs--translate .tab-download-label::after { content: attr(data-short); font-size: 13px; }
+  .card-tabs--translate .tab-download, .card-tabs--translate .tab-audio :deep(.play-btn) { padding: 0 8px; }
+}
 /* When the generation chip is also present it owns the row's free space; the
    button then sits directly beside it instead of splitting the gap. */
 .tab-status ~ .tab-download { margin-left: 0; }
@@ -2506,14 +2529,7 @@ const durationLabel = computed<string | null>(() => {
 .transcript-content { color: var(--text-muted); }
 .transcript-content--partial { opacity: 0.6; }
 .transcript-translation { display: block; color: var(--text); }
-.translate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
-.translate-label { display: inline-flex; align-items: center; gap: 8px; }
-.translate-select {
-  height: 28px; padding: 0 8px;
-  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px;
-  font-family: inherit; font-size: 13px; color: var(--text-strong);
-}
-.translate-status { font-size: 12px; color: var(--text-dim); }
+.translate-status { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
 .translate-status--err { color: var(--danger); }
 .translate-retry { padding: 0; border: none; background: none; font: inherit; text-decoration: underline; color: var(--text-strong); cursor: pointer; }
 .live-note { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
@@ -2811,6 +2827,25 @@ const durationLabel = computed<string | null>(() => {
   padding: 1px;
   border-radius: 6px;
   background: var(--toggle-off);
+}
+
+:root[data-theme="macos"] .translate-select {
+  padding: 0 22px 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 12px;
+}
+
+:root[data-theme="macos"] .translate-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .translate-mark {
+  right: 6px;
 }
 
 :root[data-theme="macos"] .seg-btn {
