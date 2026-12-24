@@ -69,6 +69,14 @@ export function useRecorder() {
   // Ring buffer for incoming mic audio (already 44.1kHz — no resample needed)
   let micAudioBuffer: Int16Array = new Int16Array(0);
 
+  // Receives each recorded frame's 44.1 kHz PCM (mic and/or system) alongside
+  // the encoder, for the live transcript. Null when nothing is listening.
+  let frameSink: ((mic: Int16Array | null, system: Int16Array | null) => void) | null = null;
+
+  function setFrameSink(sink: typeof frameSink): void {
+    frameSink = sink;
+  }
+
   function getAnalyser(): AnalyserNode | null {
     return analyserNode;
   }
@@ -325,6 +333,14 @@ export function useRecorder() {
 
         if (mp3buf.length > 0) {
           mp3Chunks.push(new Int8Array(mp3buf));
+        }
+
+        try {
+          frameSink?.(useMic ? micInt16 : null, useSystemAudio ? drainPeakRef : null);
+        } catch (err) {
+          // The recording outranks its live transcript.
+          console.error('Live audio sink failed; dropping it', err);
+          frameSink = null;
         }
 
         // Silence backstop: note the time if this frame carried real sound on
@@ -584,6 +600,7 @@ export function useRecorder() {
     frameLevels,
     systemAudioSupported,
     getAnalyser,
+    setFrameSink,
     startRecording,
     pauseRecording,
     resumeRecording,

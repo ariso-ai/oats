@@ -35,6 +35,7 @@ import {
   MEETING_END_PROMPT_TIMEOUT_MS,
 } from '../composables/meetingEndWatch';
 import { localRecordingIdFromStart } from '../composables/localRecordingId';
+import { createLiveTranscriptFeed, type LiveTranscriptFeed } from '../composables/liveTranscriptFeed';
 import { resolveAssociation } from '../composables/useAutoTrigger';
 import { useMeetingApi } from '../composables/useMeetingApi';
 
@@ -425,6 +426,25 @@ watch(
   },
 );
 
+// Draft the transcript live while recording (local backend). Purely additive:
+// if it can't start or dies, checkpoints and the pass after Stop still run.
+let liveFeed: LiveTranscriptFeed | null = null;
+function stopLiveTranscript(): void {
+  recorder.setFrameSink(null);
+  liveFeed?.stop();
+  liveFeed = null;
+}
+function startLiveTranscript(): void {
+  stopLiveTranscript();
+  const id = effectiveLocalRecordingId.value;
+  const startAt = recorder.startedAt.value;
+  if (!id || !startAt || isStopping.value) return;
+  liveFeed = createLiveTranscriptFeed(id, id !== localRecordingIdFromStart(startAt));
+  recorder.setFrameSink(liveFeed.write);
+}
+watch(() => effectiveLocalRecordingId.value, startLiveTranscript, { immediate: true });
+onUnmounted(stopLiveTranscript);
+
 // Persist + transcribe the audio captured since the last checkpoint. Errors are
 // swallowed: a recording must never be interrupted by a preview failure.
 async function runCheckpoint(): Promise<void> {
@@ -491,6 +511,7 @@ async function discardRecording() {
   // Stop scheduling checkpoints; the in-flight one (if any) is not awaited —
   // Rust orders it against finalize with the per-recording lock.
   checkpointsEnabled = false;
+  stopLiveTranscript();
   if (closeTimer) {
     clearTimeout(closeTimer);
     closeTimer = null;
@@ -533,6 +554,7 @@ async function handleStop() {
   // Stop scheduling checkpoints; the in-flight one (if any) is not awaited —
   // Rust orders it against finalize with the per-recording lock.
   checkpointsEnabled = false;
+  stopLiveTranscript();
   // Tear down the backstop timer so it can't fire post-stop.
   if (silenceTimer) {
     clearInterval(silenceTimer);

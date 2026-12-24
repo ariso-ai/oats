@@ -6,6 +6,7 @@
 //! are owned by the Tauri host, matching the macOS sidecar boundary.
 
 mod audio;
+mod live;
 mod models;
 mod notes;
 mod transcribe;
@@ -24,6 +25,7 @@ fn usage() -> &'static str {
     "ariso-stt Windows local inference sidecar\n\n\
      Contract:\n\
        ariso-stt --audio <path> --models <dir> --format json\n\
+       ariso-stt live --models <dir>   (see live.rs)\n\
        ariso-stt notes --transcript <path> --models <dir> [--previous-notes <path>]\n"
 }
 
@@ -56,6 +58,7 @@ fn run() -> Result<()> {
             models,
             previous_notes,
         } => run_notes(&transcript, &models, previous_notes.as_deref()),
+        SidecarCommand::Live { models } => live::run_live(&models),
         SidecarCommand::Transcribe {
             audio,
             models,
@@ -84,6 +87,10 @@ enum SidecarCommand {
         /// preview-only, so it emits an empty title and skips the title pass.
         previous_notes: Option<PathBuf>,
     },
+    /// Long-running: pieces of audio on stdin, one JSON line each on stdout.
+    Live {
+        models: PathBuf,
+    },
     Transcribe {
         audio: PathBuf,
         models: PathBuf,
@@ -100,6 +107,12 @@ fn parse_args(args: &[String]) -> Result<SidecarCommand> {
             transcript: required_path_arg(&args[1..], "--transcript")?,
             models: required_path_arg(&args[1..], "--models")?,
             previous_notes: optional_path_arg(&args[1..], "--previous-notes")?,
+        });
+    }
+
+    if args.first().is_some_and(|arg| arg == "live") {
+        return Ok(SidecarCommand::Live {
+            models: required_path_arg(&args[1..], "--models")?,
         });
     }
 
@@ -164,6 +177,17 @@ mod tests {
                 audio: PathBuf::from("meeting.mp3"),
                 models: PathBuf::from("models"),
                 format: "json".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn parses_live_contract() {
+        let args = ["live", "--models", "models"].map(String::from);
+        assert_eq!(
+            parse_args(&args).unwrap(),
+            SidecarCommand::Live {
+                models: PathBuf::from("models"),
             }
         );
     }

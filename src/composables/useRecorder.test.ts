@@ -414,3 +414,27 @@ describe('checkpoint slicing', () => {
     expect(result.bytes[0]).toBe(255);
   });
 });
+
+describe('frame sink', () => {
+  it('receives the recorded PCM, and a throwing sink never stops the recording', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = useRecorder();
+    const frames: Array<[Int16Array | null, Int16Array | null]> = [];
+    r.setFrameSink((mic, system) => frames.push([mic, system]));
+    await r.startRecording('mic');
+    pushMicFrame(8000);
+    fireAudioFrame();
+    expect(frames).toHaveLength(1);
+    expect(frames[0][0]![0]).toBe(8000);
+    expect(frames[0][1]).toBeNull();
+
+    const sink = vi.fn(() => { throw new Error('boom'); });
+    r.setFrameSink(sink);
+    fireAudioFrame();
+    fireAudioFrame();
+    expect(sink).toHaveBeenCalledTimes(1);
+    expect(encodeCalls).toHaveLength(3);
+    await r.stopRecording();
+    err.mockRestore();
+  });
+});

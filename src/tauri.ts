@@ -422,6 +422,27 @@ export interface LocalCheckpointResult {
   stale: boolean;
 }
 
+export interface LiveTranscriptSegment {
+  /** Offset into this session's recorded audio (pauses excluded). */
+  startMs: number;
+  text: string;
+}
+
+/** Mirrors the Rust `LiveView`. */
+export interface LiveTranscriptView {
+  /** Changes when a new session starts on the same recording id. */
+  session: number;
+  status: 'loading' | 'listening' | 'ended' | 'failed';
+  /** The session continues a recording whose own transcript still stands. */
+  appended: boolean;
+  segments: LiveTranscriptSegment[];
+  /** Provisional text of the speech still going on; replaced as it grows. */
+  partial: LiveTranscriptSegment | null;
+}
+
+/** Emitted with the recording id whenever its live draft changes. */
+export const LIVE_TRANSCRIPT_UPDATED = 'live-transcript-updated';
+
 /** Which downloadable local model a size/delete call names. Mirrors the Rust
  *  `LocalModelKind` — a closed set, never a path. */
 export type LocalModelKind = 'notes' | 'speech';
@@ -493,6 +514,27 @@ export const local = {
       audio,
       rawMetaOptions({ id, createdAt, title, startByte })
     );
+  },
+  /** Start drafting a live transcript of the recording in progress. Rejects
+   *  when the speech model isn't installed. `appended`: the session continues
+   *  an existing recording rather than starting its own. */
+  liveTranscriptStart(id: string, appended: boolean): Promise<void> {
+    return invoke('live_transcript_start', { id, appended });
+  },
+  /** Mono 16 kHz Int16 PCM, sent in order. Rejects once the draft has ended. */
+  liveTranscriptPush(id: string, pcm: Int16Array): Promise<void> {
+    return invoke(
+      'live_transcript_push',
+      new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength),
+      rawMetaOptions({ id })
+    );
+  },
+  liveTranscriptStop(id: string): Promise<void> {
+    return invoke('live_transcript_stop', { id });
+  },
+  /** The draft of `id` from segment `from` on; null when it has none. */
+  liveTranscriptRead(id: string, from: number): Promise<LiveTranscriptView | null> {
+    return invoke<LiveTranscriptView | null>('live_transcript_read', { id, from });
   },
   listRecordings(): Promise<RecordingSummary[]> {
     return invoke<RecordingSummary[]>('list_local_recordings');

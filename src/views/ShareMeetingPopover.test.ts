@@ -102,8 +102,7 @@ describe('ShareMeetingPopover', () => {
 
   it('shares workspace immediately and exposes a copy link', async () => {
     shareMeeting.mockResolvedValue({ shareUrl: 'https://app.test/meeting-notes/abc', shortCode: 'abc', publicShareExpiresAt: null });
-    // The popover mutates `detail` in place. MeetingDetailView passes a deep ref;
-    // test-utils 2.6+ only makes props shallowly reactive, so match the real caller.
+    // The popover updates `detail` in place; MeetingDetailView passes it from a ref.
     const detail = reactive(makeDetail());
     wrapper = mountPop(detail);
     await flushPromises();
