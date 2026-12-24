@@ -436,7 +436,7 @@
           >
             <li v-for="r in transcriptRows" :key="r.key" class="transcript-line">
               <span class="transcript-ts">{{ r.ts }}</span>
-              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> <span class="transcript-words">{{ r.text }}<span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
+              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> <span class="transcript-words"><span :class="{ 'transcript-original': r.translation }">{{ r.text }}</span><span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
             </li>
           </ol>
           <div v-else-if="transcriptFailed" class="content-empty transcript-failure" role="alert">
@@ -458,10 +458,14 @@
             <p class="live-note">{{ live.status.value === 'failed'
               ? 'Live transcription stopped. This draft is incomplete.'
               : 'Live draft. Speaker names are added after the recording ends.' }}</p>
-            <ol v-if="liveRows.length" class="transcript">
+            <ol
+              v-if="liveRows.length"
+              class="transcript"
+              :class="{ 'transcript--translated': showTranslation && translation.language.value }"
+            >
               <li v-for="r in liveRows" :key="r.key" class="transcript-line">
                 <span class="transcript-ts">{{ r.ts }}</span>
-                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }">{{ r.text }}<span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span>
+                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }"><span class="transcript-words"><span :class="{ 'transcript-original': r.translation }">{{ r.text }}</span><span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
               </li>
             </ol>
             <p v-else class="content-empty">{{ live.status.value === 'loading' ? 'Loading the speech model…' : 'Listening…' }}</p>
@@ -2537,6 +2541,11 @@ const durationLabel = computed<string | null>(() => {
 .transcript--translated .transcript-content { flex: 1; display: flex; align-items: baseline; gap: 0.3em; min-width: 0; }
 .transcript--translated .transcript-speaker { flex-shrink: 0; max-width: 40%; }
 .transcript--translated .transcript-words { min-width: 0; }
+/* Most readers follow one language: the translation is the body text, and the
+   original recedes above it. Rows sit further apart than the two lines within
+   one, so each pair reads as a unit. */
+.transcript--translated { gap: 18px; }
+.transcript-original { font-size: 12px; color: var(--text-muted); }
 .transcript-translation { display: block; color: var(--text); }
 .translate-status { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
 .translate-status--err { color: var(--danger); }
@@ -3018,6 +3027,15 @@ const durationLabel = computed<string | null>(() => {
 /* Transcript and rendered notes: 13px body. */
 :root[data-theme="macos"] .transcript {
   gap: 8px;
+}
+
+:root[data-theme="macos"] .transcript--translated {
+  gap: 16px;
+}
+
+/* Lighter than the translation, but still above 4.5:1; --text-secondary is not. */
+:root[data-theme="macos"] .transcript-original {
+  color: color-mix(in srgb, var(--text-body) 65%, transparent);
 }
 
 :root[data-theme="macos"] .transcript-line {

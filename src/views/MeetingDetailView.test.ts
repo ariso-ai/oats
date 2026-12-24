@@ -1358,6 +1358,7 @@ describe('MeetingDetailView local generation progress', () => {
         expect(wrapper.find('.transcript--translated .transcript-words .transcript-translation').text())
           .toBe('es:Saved words.');
         expect(wrapper.text()).toContain('Speaker 1: Saved words.');
+        expect(wrapper.find('.transcript-original').text()).toBe('Saved words.');
 
         // The menu belongs to the Transcript tab alone.
         await wrapper.findAll('.seg-btn').find((b) => b.text() === 'AI Notes')!.trigger('click');
@@ -1373,6 +1374,9 @@ describe('MeetingDetailView local generation progress', () => {
         expect(translateTranscript.mock.calls.map((c) => c[1])).toEqual([['Live words.']]);
         expect(wrapper.findAll('.transcript-translation').map((e) => e.text()))
           .toEqual(['es:Live words.']);
+        // Only a line that has a translation steps back behind it.
+        expect(wrapper.findAll('.transcript-original').map((e) => e.text()))
+          .toEqual(['Live words.']);
       });
     });
 
