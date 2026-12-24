@@ -72,14 +72,19 @@ block2 = "0.6"
 wasapi = "=0.28.0"
 # Use the native capture interface directly so silent loopback packets can be
 # released without dereferencing the null data pointer permitted by WASAPI.
-windows = { version = "=0.62.2", features = [
+windows = { version = "=0.101.0", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_System_Console",
     # Walk our own process tree (WebView2 children) to exclude its playback.
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Com",
+    # IMMDevice::Activate takes an optional PROPVARIANT (windows >= 0.100).
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
     "Win32_System_Threading",
+    # CreateEventA takes optional SECURITY_ATTRIBUTES (windows >= 0.100).
+    "Win32_Security",
     # The native recorder pill: a layered Win32 window drawn with Direct2D.
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common",
@@ -93,7 +98,7 @@ windows = { version = "=0.62.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # Direct2D's point/matrix types, which `windows` uses but does not re-export.
-windows-numerics = "=0.3.1"
+windows-numerics = "=0.101.0"
 # Desktop shortcuts should focus the running app instead of creating another
 # hidden tray process. Register this before every other Tauri plugin in main.
 tauri-plugin-single-instance = "=2.5.5"

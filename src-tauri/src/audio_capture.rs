@@ -197,7 +197,11 @@ mod imp {
                 stream_flags,
                 min_period,
                 0,
-                ptr::addr_of!(format.wave_fmt.Format),
+                // `wasapi` builds on an older `windows` release, so its
+                // WAVEFORMATEX is a distinct Rust type with the identical
+                // `repr(C, packed(1))` Win32 layout; Initialize only reads
+                // the extensible struct through this pointer.
+                ptr::addr_of!(format.wave_fmt.Format).cast(),
                 None,
             )
         }

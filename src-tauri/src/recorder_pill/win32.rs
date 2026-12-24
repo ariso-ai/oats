@@ -681,7 +681,7 @@ const RETRY_INDIGO: D2D1_COLOR_F = rgb(0x818cf8);
 const WHITE: D2D1_COLOR_F = rgb(0xffffff);
 
 fn v(x: f32, y: f32) -> Vector2 {
-    Vector2 { X: x, Y: y }
+    Vector2 { x, y }
 }
 
 fn d2d_rect(r: Rect) -> D2D_RECT_F {
@@ -1020,9 +1020,9 @@ impl Renderer {
             let (nx, ny) = (end.cos(), end.sin());
             let head = self.factory.CreatePathGeometry()?;
             let sink = head.Open()?;
-            sink.BeginFigure(v(tip.X + tx * 3.0, tip.Y + ty * 3.0), D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLine(v(tip.X + nx * 3.0 - tx, tip.Y + ny * 3.0 - ty));
-            sink.AddLine(v(tip.X - nx * 3.0 - tx, tip.Y - ny * 3.0 - ty));
+            sink.BeginFigure(v(tip.x + tx * 3.0, tip.y + ty * 3.0), D2D1_FIGURE_BEGIN_FILLED);
+            sink.AddLine(v(tip.x + nx * 3.0 - tx, tip.y + ny * 3.0 - ty));
+            sink.AddLine(v(tip.x - nx * 3.0 - tx, tip.y - ny * 3.0 - ty));
             sink.EndFigure(D2D1_FIGURE_END_CLOSED);
             sink.Close()?;
             self.target.FillGeometry(&head, self.fill(RETRY_INDIGO), None);
