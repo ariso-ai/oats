@@ -53,6 +53,10 @@ export function useTranscriptTranslation(source: {
   const missing = ref<string[]>([]);
   // Null: looked at, and there is nothing to show for it.
   const done = shallowRef(new Map<string, string | null>());
+  // Keys sent during the current run. Cleared when a run starts, on retry, and
+  // when the meeting changes, so a reply discarded for another meeting doesn't
+  // leave its lines skipped.
+  const tried = new Set<string>();
 
   const available = computed(() => enabled.value && targets.value.length > 0);
   const languages = computed(() =>
@@ -64,7 +68,7 @@ export function useTranscriptTranslation(source: {
 
   const key = (target: string, line: string) => `${target}\n${line}`;
 
-  function nextBatch(target: string, tried: Set<string>): string[] {
+  function nextBatch(target: string): string[] {
     const batch: string[] = [];
     let chars = 0;
     for (const line of new Set(source.lines())) {
@@ -82,12 +86,12 @@ export function useTranscriptTranslation(source: {
   async function run(): Promise<void> {
     if (busy.value) return;
     busy.value = true;
-    const tried = new Set<string>();
+    tried.clear();
     try {
       for (;;) {
         const target = language.value;
         if (!target || !available.value || !source.visible()) break;
-        const batch = nextBatch(target, tried);
+        const batch = nextBatch(target);
         if (!batch.length) break;
         batch.forEach((line) => tried.add(key(target, line)));
         const meeting = source.id();
@@ -119,6 +123,7 @@ export function useTranscriptTranslation(source: {
   }
 
   function retry(): void {
+    tried.clear();
     failed.value = false;
     missing.value = [];
     void run();
@@ -139,6 +144,7 @@ export function useTranscriptTranslation(source: {
     async ([id, on], [previousId]) => {
       if (id !== previousId) {
         language.value = '';
+        tried.clear();
         failed.value = false;
         missing.value = [];
         done.value = new Map();
@@ -191,6 +197,7 @@ export function useTranscriptTranslation(source: {
     needsDownload,
     select,
     retry,
-    textFor: (line) => done.value.get(key(language.value, line)) ?? null,
+    // Kept in memory while translation is off, so switching it back on is instant.
+    textFor: (line) => (available.value ? (done.value.get(key(language.value, line)) ?? null) : null),
   };
 }
