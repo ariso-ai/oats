@@ -1308,6 +1308,15 @@ describe('MeetingDetailView local generation progress', () => {
       expect(wrapper.text()).not.toContain('No transcript available.');
     });
 
+    it('keeps the Transcript tab open while recording when there is no live draft', async () => {
+      status('recording');
+      liveTranscriptRead.mockResolvedValue(null);
+      const wrapper = await openTranscript(detail({ isLocal: true }));
+      expect(wrapper.find('.live-transcript').exists()).toBe(false);
+      expect(wrapper.text()).toContain('No live transcript yet.');
+      expect(wrapper.text()).not.toContain('No transcript available.');
+    });
+
     it('stands in for the checkpointed preview of the same recording', async () => {
       status('recording');
       liveTranscriptRead.mockResolvedValue(draft());

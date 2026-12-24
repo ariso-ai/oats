@@ -412,6 +412,9 @@
             <p>Transcript failed.</p>
             <p v-if="transcriptFailureDetail" class="transcript-failure-detail">{{ transcriptFailureDetail }}</p>
           </div>
+          <div v-else-if="!showLive && progress.stage.value === 'recording'" class="content-empty">
+            No live transcript yet. The transcript is saved as you record and completed after you stop.
+          </div>
           <div v-else-if="!showLive" class="content-empty">No transcript available.</div>
 
           <section v-if="showLive" class="live-transcript" aria-label="Live transcript">
@@ -1833,11 +1836,15 @@ const availableTabs = computed<{ key: TabKey; label: string; disabled?: boolean 
   if (d.isLocal) {
     out.push({ key: 'note', label: 'AI Notes', disabled: !d.note });
     // A failed transcript keeps the tab open: it holds the reason and the audio.
+    // So does capture itself, whether or not a live draft could start.
     out.push({
       key: 'transcript',
       label: 'Transcript',
       disabled:
-        !d.hasTranscript && !showLive.value && progress.stage.value !== 'transcript-failed',
+        !d.hasTranscript &&
+        !showLive.value &&
+        progress.stage.value !== 'recording' &&
+        progress.stage.value !== 'transcript-failed',
     });
     if ((props.item && notesPersistence.canEdit(props.item)) || d.hasIndividualNote) {
       out.push({ key: 'mynote', label: 'My Notes' });
@@ -2726,6 +2733,9 @@ const durationLabel = computed<string | null>(() => {
 :root[data-theme="macos"] .card-tabs {
   gap: 8px;
   padding: 10px 18px;
+  /* Fits the tallest control, the 24px audio player in its 2px-padded box, so
+     the tabs stay put when the Transcript tab's controls come and go. */
+  min-height: 48px;
 }
 
 :root[data-theme="macos"] .segment {
