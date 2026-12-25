@@ -157,7 +157,10 @@ mod imp {
 
     impl Drop for ComGuard {
         fn drop(&mut self) {
-            deinitialize();
+            // SAFETY: a ComGuard is only created right after a successful
+            // `initialize_mta` on this thread, and it is declared before every
+            // COM object in that scope, so it drops (and uninitializes) last.
+            unsafe { deinitialize() };
         }
     }
 
@@ -192,11 +195,11 @@ mod imp {
         let _com = initialize_com()?;
         let enumerator = DeviceEnumerator::new().map_err(|error| error.to_string())?;
         let default_id = enumerator
-            .get_default_device(&Direction::Capture)
+            .get_default_device(Direction::Capture)
             .and_then(|device| device.get_id())
             .ok();
         let collection = enumerator
-            .get_device_collection(&Direction::Capture)
+            .get_device_collection(Direction::Capture)
             .map_err(|error| error.to_string())?;
         let mut devices = Vec::new();
         for device in &collection {
@@ -288,7 +291,11 @@ mod imp {
         let format_result = if raw_format.is_null() {
             Err("Windows microphone returned a null mix format".to_string())
         } else {
-            WaveFormat::parse(unsafe { &*raw_format })
+            // `wasapi` builds on an older `windows` release, so its WAVEFORMATEX
+            // is a distinct Rust type with the identical Win32 layout.
+            // SAFETY: GetMixFormat returned this non-null, fully initialized
+            // format, and it is freed only after parsing.
+            unsafe { WaveFormat::parse(raw_format.cast()) }
                 .map_err(|error| format!("parse Windows microphone mix format: {error}"))
         };
         if !raw_format.is_null() {
@@ -303,7 +310,9 @@ mod imp {
                 stream_flags,
                 SHARED_EVENT_BUFFER_DURATION_HNS,
                 SHARED_EVENT_PERIODICITY_HNS,
-                ptr::addr_of!(format.wave_fmt.Format),
+                // Same layout, distinct Rust type (see above); Initialize only
+                // reads the extensible struct through this pointer.
+                ptr::addr_of!(format.wave_fmt.Format).cast(),
                 None,
             )
         }
@@ -541,21 +550,21 @@ mod imp {
 
         #[test]
         fn accepts_native_bluetooth_hands_free_mix_format() {
-            let format = WaveFormat::new(32, 32, &SampleType::Float, 16_000, 1, None);
+            let format = WaveFormat::new(32, 32, SampleType::Float, 16_000, 1, None);
             assert_eq!(capture_layout(&format).unwrap(), (4, 1, 16_000));
         }
 
         #[test]
         fn preserves_native_channel_and_sample_rate_layout() {
-            let format = WaveFormat::new(32, 32, &SampleType::Float, 48_000, 2, None);
+            let format = WaveFormat::new(32, 32, SampleType::Float, 48_000, 2, None);
             assert_eq!(capture_layout(&format).unwrap(), (8, 2, 48_000));
         }
 
         #[test]
         fn rejects_integer_or_invalid_native_mix_formats() {
-            let integer = WaveFormat::new(16, 16, &SampleType::Int, 16_000, 1, None);
+            let integer = WaveFormat::new(16, 16, SampleType::Int, 16_000, 1, None);
             assert!(capture_layout(&integer).is_err());
-            let zero_rate = WaveFormat::new(32, 32, &SampleType::Float, 0, 1, None);
+            let zero_rate = WaveFormat::new(32, 32, SampleType::Float, 0, 1, None);
             assert!(capture_layout(&zero_rate).is_err());
         }
 

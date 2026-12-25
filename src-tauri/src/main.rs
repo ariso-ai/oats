@@ -6,9 +6,17 @@ mod audio_util;
 mod audio_capture;
 mod mic_capture;
 mod commands;
+mod credentials;
+mod notes_model;
+mod speech_model;
+mod remote_notes;
+mod deep_link;
+mod live_transcript;
+mod translation;
 mod meeting_notifications;
 mod mic_monitor;
 mod platform;
+mod raw_ipc;
 mod recorder_pill;
 mod storage;
 mod transcribe;
@@ -189,13 +197,16 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::google_sign_in,
-            commands::cancel_google_sign_in,
+            commands::microsoft_sign_in,
+            commands::cancel_sign_in,
+            commands::connect_google_calendar,
             commands::check_session,
             commands::sign_out,
             commands::api_request,
             commands::upload_file,
             commands::set_tray_recording,
             commands::is_recording_active,
+            commands::set_recording_meeting,
             commands::create_settings_window,
             commands::create_onboarding_window,
             commands::start_recording_window,
@@ -203,6 +214,8 @@ fn main() {
             commands::put_presigned,
             commands::get_desktop_config,
             commands::list_local_recordings,
+            commands::list_vault_tasks,
+            commands::set_vault_task_done,
             commands::get_vault_dir,
             commands::set_vault_dir,
             commands::local_recording_status,
@@ -215,7 +228,13 @@ fn main() {
             commands::read_recording_note_title,
             commands::write_recording_note_title,
             commands::open_recording_file,
+            commands::copy_recording_file,
+            commands::copy_recording_audio,
             commands::rename_local_recording,
+            commands::list_local_speakers,
+            commands::rename_local_speaker,
+            commands::local_begin_recording,
+            commands::delete_local_recording,
             commands::buffer_pending_audio,
             commands::discard_pending_audio,
             commands::list_pending_uploads,
@@ -223,14 +242,36 @@ fn main() {
             commands::reveal_pending_upload,
             commands::pending_uploads_path,
             commands::fetch_meeting_audio,
+            commands::fetch_speaker_audio,
             commands::share_text_native,
             transcribe::local_recording_id_for_start,
             transcribe::local_finalize_recording,
+            transcribe::local_checkpoint_recording,
+            live_transcript::live_transcript_start,
+            live_transcript::live_transcript_push,
+            live_transcript::live_transcript_stop,
+            live_transcript::live_transcript_read,
+            translation::translation_languages,
+            translation::translate_transcript,
             transcribe::retry_local_transcription,
             transcribe::retry_local_notes,
             model_manager::local_model_status,
             model_manager::download_local_stt,
             model_manager::download_local_llm,
+            model_manager::local_model_sizes,
+            model_manager::delete_local_model,
+            credentials::set_llm_api_key,
+            credentials::llm_api_key_providers,
+            credentials::clear_llm_api_key,
+            notes_model::set_notes_model,
+            notes_model::set_custom_endpoint,
+            notes_model::get_custom_endpoint,
+            notes_model::clear_custom_endpoint,
+            credentials::set_custom_llm_key,
+            credentials::has_custom_llm_key,
+            credentials::clear_custom_llm_key,
+            remote_notes::test_custom_notes_endpoint,
+            speech_model::set_speech_model,
             meeting_notifications::sync_meeting_notifications,
             meeting_notifications::stop_meeting_notifications,
             meeting_notifications::take_pending_meeting_prep,
@@ -283,10 +324,21 @@ fn main() {
                     crate::vault::set_vault_override(std::path::PathBuf::from(dir));
                 }
             }
+            // Same reason as the vault override: notes generation runs detached
+            // from any window and cannot read the store itself.
+            crate::notes_model::load_selected(app.handle());
+            crate::notes_model::load_custom_endpoint(app.handle());
+            crate::speech_model::load_selected(app.handle());
             // One-time upgrade migration MUST run before ensure_vault (which
             // creates `.oats/recordings`). Best-effort: log and continue.
             if let Err(e) = crate::vault::migrate_legacy_recordings() {
                 eprintln!("migrate legacy recordings: {e}");
+            }
+            // One-time upgrade: move per-provider API-key credentials (macOS
+            // Keychain / Windows Credential Manager) into the single combined
+            // item. Best-effort: log and continue.
+            if let Err(e) = crate::credentials::migrate_legacy_keys() {
+                eprintln!("migrate legacy api keys: {e}");
             }
             // Best-effort: create the vault (+ Attachments/, .oats/, .obsidian)
             // up front so it can be opened in Obsidian before the first
@@ -295,14 +347,52 @@ fn main() {
                 eprintln!("ensure vault: {e}");
             }
 
+            // No recorder and no notes task survives a relaunch, so settle every
+            // recording left mid-pipeline before any window can read it.
+            // Best-effort: log and continue.
+            match crate::vault::meta_root()
+                .and_then(|root| crate::storage::reconcile_interrupted_recordings(&root))
+            {
+                Ok(0) => {}
+                Ok(n) => eprintln!("reconciled {n} interrupted recording(s)"),
+                Err(e) => eprintln!("reconcile interrupted recordings: {e}"),
+            }
+
+            // Best-effort: resume any recording left pending on a model that
+            // happens to already be ready by this launch (e.g. it finished
+            // downloading in a session oats wasn't running to observe).
+            // Readiness lives under the models root (`~/.ariso`); recordings
+            // live under the (possibly overridden) vault's meta root — these
+            // are genuinely different paths, so both must be resolved here.
+            if let (Ok(models_root), Ok(meta_root)) =
+                (crate::storage::ariso_root(), crate::vault::meta_root())
+            {
+                if crate::model_manager::is_ready(&models_root) {
+                    let r = meta_root.clone();
+                    tauri::async_runtime::spawn(async move {
+                        crate::transcribe::retry_recordings_pending_stt(&r).await;
+                    });
+                }
+                if crate::model_manager::llm_is_ready(&models_root) {
+                    tauri::async_runtime::spawn(async move {
+                        crate::transcribe::retry_recordings_pending_llm(&meta_root).await;
+                    });
+                }
+            }
+
             // Managed state must exist before the tray is created: tray menu
             // rebuilds and the title refresher read RecordingState and
             // FeaturedMeetingState.
             app.manage(recording_state::RecordingState::new());
+            app.manage(live_transcript::LiveTranscripts::default());
             app.manage(tray_meeting::TrayMeetingManager::new());
             app.manage(tray_meeting::FeaturedMeetingState::new());
 
             tray::create_tray(app.handle())?;
+
+            // Feed recorder broadcasts to the native recorder pill, where the
+            // platform has one.
+            recorder_pill::install(app.handle());
 
             // Native next-meeting tray orchestrator. Self-gates on Ariso
             // backend + session; re-synced from BootstrapView on SYNC_EVENT.
@@ -431,6 +521,8 @@ fn main() {
                         eprintln!("Failed to open meetings window on dock reopen: {e}");
                     }
                 }
+                // An `oats://` URL — the browser handing back after sign-in.
+                tauri::RunEvent::Opened { urls } => deep_link::handle_opened_urls(_app, urls),
                 // Keep the Dock / Stage Manager presence in sync with the
                 // visible windows: promote to Regular while a real window is up,
                 // demote to Accessory once they're all gone. Focused covers

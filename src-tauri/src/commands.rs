@@ -11,11 +11,11 @@ const APP_USER_AGENT: &str = "ArisoDesktop/0.2.1";
 // tray, and webview requests arrive together.
 static SETTINGS_WINDOW_CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static LIBRARY_WINDOW_CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-// Serializes each temporary Windows z-order presentation with its deferred
-// cleanup. The generation lets a cleanup detect that a newer presentation
-// superseded it, while the mutex prevents either side from changing the
-// topmost state between that validation and the corresponding window calls.
-#[cfg(target_os = "windows")]
+// Serializes each temporary z-order presentation of the Meetings window with
+// its deferred cleanup. The generation lets a cleanup detect that a newer
+// presentation superseded it, while the mutex prevents either side from
+// changing the topmost state between that validation and the corresponding
+// window calls.
 static LIBRARY_PRESENTATION_GENERATION: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
 
 pub(crate) fn http_client() -> reqwest::Client {
@@ -143,11 +143,13 @@ pub(crate) fn local_models_ready() -> bool {
     }
 }
 
-/// Surface the (pre-created) Settings window and emit `tray://show-model-prompt`
-/// so its on-device-models section auto-starts the missing downloads. Shared by
-/// every recording entry point that gates on Local model readiness.
-pub(crate) fn surface_model_download(app: &tauri::AppHandle) {
-    let _ = open_settings_window(app);
+/// Emit `tray://show-model-prompt` so the (pre-created, always-mounted) Settings
+/// window auto-starts any missing on-device model download in the background.
+/// Safe to call on every local recording attempt while a model is missing: the
+/// per-target download guards in `model_manager.rs` de-dupe a download already
+/// in flight. Deliberately does not open/focus Settings — recording itself is
+/// never blocked on model state.
+pub(crate) fn request_local_model_downloads(app: &tauri::AppHandle) {
     let _ = app.emit("tray://show-model-prompt", ());
 }
 
@@ -213,15 +215,31 @@ pub async fn is_session_valid(app: &tauri::AppHandle) -> bool {
     false
 }
 
+/// Broadcast to every window whenever the stored session changes. Carries no
+/// payload: the token stays scoped to the webview that signed in, so listeners
+/// re-read state through `check_session`.
+pub(crate) const AUTH_CHANGED_EVENT: &str = "auth://changed";
+
+// Both writers go through here. The tray's idle menu offers sign-in only while
+// no session is stored, and every window's account UI follows the session too.
+// The token also changes from native code (a server rejection clears it) that
+// no window hears about otherwise.
+fn on_session_changed(app: &tauri::AppHandle) {
+    crate::tray::refresh(app, true);
+    let _ = app.emit(AUTH_CHANGED_EVENT, ());
+}
+
 fn set_session_token(app: &tauri::AppHandle, token: &str) -> Result<(), String> {
     let store = app.store(STORE_PATH).map_err(|e| e.to_string())?;
     store.set(SESSION_KEY, serde_json::json!(token));
+    on_session_changed(app);
     store.save().map_err(|e| e.to_string())
 }
 
 pub(crate) fn clear_session_token(app: &tauri::AppHandle) -> Result<(), String> {
     let store = app.store(STORE_PATH).map_err(|e| e.to_string())?;
     store.delete(SESSION_KEY);
+    on_session_changed(app);
     store.save().map_err(|e| e.to_string())
 }
 
@@ -233,18 +251,52 @@ pub(crate) const SIGN_IN_CANCELED: &str = "Sign-in canceled";
 /// magic-link token before the flow fails with a retryable error.
 const SIGN_IN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// At most one browser sign-in flow is pending at a time; starting a new one
-/// (or canceling) aborts the previous listener task. The attempt is tracked
-/// from the moment `google_sign_in` is invoked — before the prepare-state
-/// request, not just once the loopback listener task exists — so a cancel
-/// that arrives while prepare-state is in flight still has something to
-/// cancel instead of being silently dropped.
+/// Which browser flow owns the slot. Cancel must resolve the frontend promise
+/// that is actually waiting, and the two flows listen on different events.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum BrowserFlow {
+    SignIn,
+    CalendarConnect,
+}
+
+impl BrowserFlow {
+    fn result_event(self) -> &'static str {
+        match self {
+            BrowserFlow::SignIn => "oauth-result",
+            BrowserFlow::CalendarConnect => "calendar-connect-result",
+        }
+    }
+
+    /// The loopback success page for this flow. Connect runs while the user is
+    /// already signed in, so it must not claim a sign-in happened; it also
+    /// stays neutral about the grant, because the browser hop reaches this page
+    /// whether or not the user left Calendar ticked on the consent screen.
+    fn callback_ok_response(self) -> &'static str {
+        match self {
+            BrowserFlow::SignIn => CALLBACK_SIGNED_IN_RESPONSE,
+            BrowserFlow::CalendarConnect => CALLBACK_DONE_RESPONSE,
+        }
+    }
+}
+
 struct PendingSignIn {
     id: u64,
+    flow: BrowserFlow,
+    /// Label of the webview that started the attempt. Its results, and the
+    /// silent cancel when it is canceled or superseded, go to this webview
+    /// only: a sign-in result carries the session token.
+    owner: String,
     handle: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
 static SIGN_IN_ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// At most one browser sign-in flow is pending at a time; starting a new one
+/// (or canceling) aborts the previous listener task. The attempt is tracked
+/// from the moment a sign-in command is invoked — before the prepare-state
+/// request, not just once the loopback listener task exists — so a cancel
+/// that arrives while prepare-state is in flight still has something to
+/// cancel instead of being silently dropped.
 static PENDING_SIGN_IN: std::sync::Mutex<Option<PendingSignIn>> = std::sync::Mutex::new(None);
 
 fn abort_pending_handle(handle: tauri::async_runtime::JoinHandle<()>) {
@@ -253,23 +305,45 @@ fn abort_pending_handle(handle: tauri::async_runtime::JoinHandle<()>) {
     }
 }
 
-/// Register a new attempt and take the slot, aborting whatever attempt (with
-/// or without a listener task yet) was previously in it. Returns the new
-/// attempt's id, checked at each subsequent await via `sign_in_attempt_active`.
-fn begin_sign_in_attempt() -> u64 {
+/// Register a new attempt owned by the webview labeled `owner` and take the
+/// slot, aborting whatever attempt (with or without a listener task yet) was
+/// previously in it. Returns the new attempt's id, checked at each subsequent
+/// await via `sign_in_attempt_active`, and the superseded attempt's flow and
+/// owner so the caller can tell that window it was canceled (see
+/// `superseded_notice`).
+fn begin_sign_in_attempt(flow: BrowserFlow, owner: &str) -> (u64, Option<(BrowserFlow, String)>) {
     let id = SIGN_IN_ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     let mut slot = PENDING_SIGN_IN.lock().unwrap();
-    if let Some(prev) = slot.take() {
+    let superseded = slot.take().map(|prev| {
         if let Some(handle) = prev.handle {
             abort_pending_handle(handle);
         }
-    }
-    *slot = Some(PendingSignIn { id, handle: None });
-    id
+        (prev.flow, prev.owner)
+    });
+    *slot = Some(PendingSignIn {
+        id,
+        flow,
+        owner: owner.to_string(),
+        handle: None,
+    });
+    (id, superseded)
+}
+
+/// Which superseded attempt, if any, must be told it was canceled when `owner`
+/// starts `flow`. Without the notice, a window whose attempt was replaced by
+/// another window's stays on "Continue in your browser…" forever. Skipped when
+/// the same window restarts the same flow: its new invocation already listens
+/// on that event, so the cancel would resolve the new attempt's promise.
+fn superseded_notice(
+    prev: Option<(BrowserFlow, String)>,
+    flow: BrowserFlow,
+    owner: &str,
+) -> Option<(BrowserFlow, String)> {
+    prev.filter(|(prev_flow, prev_owner)| !(*prev_flow == flow && prev_owner == owner))
 }
 
 /// Whether `id` is still the active attempt, i.e. it hasn't been superseded
-/// by a newer `google_sign_in` call or dropped by `cancel_google_sign_in`.
+/// by a newer sign-in call or dropped by `cancel_sign_in`.
 fn sign_in_attempt_active(id: u64) -> bool {
     matches!(&*PENDING_SIGN_IN.lock().unwrap(), Some(p) if p.id == id)
 }
@@ -285,18 +359,22 @@ fn attach_sign_in_handle(id: u64, handle: tauri::async_runtime::JoinHandle<()>) 
     }
 }
 
-/// Cancel whatever sign-in attempt is pending, if any. Returns true if there
-/// was one (whether or not its listener task existed yet).
-fn abort_pending_sign_in() -> bool {
-    match PENDING_SIGN_IN.lock().unwrap().take() {
-        Some(p) => {
-            if let Some(handle) = p.handle {
-                abort_pending_handle(handle);
-            }
-            true
-        }
-        None => false,
+/// Cancel the pending browser attempt if the webview labeled `owner` started
+/// it. Another window's attempt is left alone: a stale Cancel click, or a
+/// window cleaning up after itself, must not abort a flow someone else is
+/// waiting on. Returns the flow that was cancelled so the caller emits on the
+/// event its waiter is listening to — cancelling a calendar connect with an
+/// `oauth-result` would leave the frontend promise hanging until the timeout.
+fn abort_pending_sign_in(owner: &str) -> Option<BrowserFlow> {
+    let mut slot = PENDING_SIGN_IN.lock().unwrap();
+    if !matches!(slot.as_ref(), Some(p) if p.owner == owner) {
+        return None;
     }
+    let p = slot.take()?;
+    if let Some(handle) = p.handle {
+        abort_pending_handle(handle);
+    }
+    Some(p.flow)
 }
 
 /// Atomically retire attempt `id` — clear the slot only if it still holds
@@ -305,7 +383,7 @@ fn abort_pending_sign_in() -> bool {
 /// `JoinHandle::abort` to stop, since abort only takes effect at an await
 /// point) still prevents the stale result from being published, and so a
 /// naturally completed attempt doesn't linger in the slot for a later
-/// `cancel_google_sign_in` to emit a bogus cancellation over.
+/// `cancel_sign_in` to emit a bogus cancellation over.
 fn retire_sign_in_attempt(id: u64) -> bool {
     let mut slot = PENDING_SIGN_IN.lock().unwrap();
     match slot.as_ref() {
@@ -315,6 +393,93 @@ fn retire_sign_in_attempt(id: u64) -> bool {
         }
         _ => false,
     }
+}
+
+/// Owns the slot for the stretch between `begin_sign_in_attempt` and the
+/// moment the loopback listener task takes over. Every fallible step in that
+/// prologue — bind, prepare-state, URL validation, opening the browser — would
+/// otherwise leave the attempt parked in the slot on the way out, and a later
+/// `cancel_sign_in` would emit a result for a flow that already died.
+/// Call `release` once the listener task exists; until then, any early return
+/// retires the attempt on drop.
+struct SignInAttemptGuard(Option<u64>);
+
+impl SignInAttemptGuard {
+    /// See `begin_sign_in_attempt`; also returns the attempt it superseded.
+    fn begin(flow: BrowserFlow, owner: &str) -> (Self, Option<(BrowserFlow, String)>) {
+        let (id, superseded) = begin_sign_in_attempt(flow, owner);
+        (Self(Some(id)), superseded)
+    }
+
+    fn id(&self) -> u64 {
+        self.0.expect("attempt id read after release")
+    }
+
+    /// Hand the attempt to the listener task: it now owns retiring the slot,
+    /// so dropping this guard must no longer do it.
+    fn release(mut self) -> u64 {
+        self.0.take().expect("attempt released twice")
+    }
+}
+
+impl Drop for SignInAttemptGuard {
+    fn drop(&mut self) {
+        if let Some(id) = self.0 {
+            retire_sign_in_attempt(id);
+        }
+    }
+}
+
+/// Deliver a browser-flow result to the webview labeled `owner`, and only to
+/// it. `Emitter::emit` on a window broadcasts to every webview, so every
+/// window waiting on the same event would resolve with this result — and a
+/// sign-in result carries the session token.
+fn emit_flow_result<S: Serialize + Clone>(
+    window: &tauri::WebviewWindow,
+    owner: &str,
+    flow: BrowserFlow,
+    payload: S,
+) {
+    let _ = window.emit_to(
+        tauri::EventTarget::webview_window(owner),
+        flow.result_event(),
+        payload,
+    );
+}
+
+/// Resolve `owner`'s pending wait for `flow` with the silent-cancel result.
+fn emit_flow_canceled(window: &tauri::WebviewWindow, owner: &str, flow: BrowserFlow) {
+    match flow {
+        BrowserFlow::SignIn => emit_flow_result(
+            window,
+            owner,
+            flow,
+            SignInResult {
+                success: None,
+                session_token: None,
+                error: Some(SIGN_IN_CANCELED.into()),
+            },
+        ),
+        BrowserFlow::CalendarConnect => emit_flow_result(
+            window,
+            owner,
+            flow,
+            calendar_connect_error(SIGN_IN_CANCELED),
+        ),
+    }
+}
+
+/// Take the slot for a new attempt by `window` and tell the attempt it
+/// superseded, if another window (or another flow) owned it, that it was
+/// canceled. Runs before the command's first await, so the notice always
+/// follows the slot swap.
+fn begin_owned_attempt(window: &tauri::WebviewWindow, flow: BrowserFlow) -> SignInAttemptGuard {
+    let owner = window.label();
+    let (attempt, superseded) = SignInAttemptGuard::begin(flow, owner);
+    if let Some((prev_flow, prev_owner)) = superseded_notice(superseded, flow, owner) {
+        emit_flow_canceled(window, &prev_owner, prev_flow);
+    }
+    attempt
 }
 
 /// Constant-time-ish nonce check: comparing SHA-256 digests instead of the
@@ -341,10 +506,10 @@ fn desktop_auth_redirect(port: u16, nonce: &str) -> String {
 }
 
 /// The auth URL handed to the default browser comes from server data (the
-/// identity provider's own consent URL, e.g. accounts.google.com — its host
-/// isn't known ahead of time, so https is allowed generally). The plain-http
-/// loopback exception is for local dev API builds only; production must
-/// never open a local HTTP auth URL.
+/// identity provider's own consent URL, e.g. accounts.google.com or
+/// login.microsoftonline.com — its host isn't known ahead of time, so https is
+/// allowed generally). The plain-http loopback exception is for local dev API
+/// builds only; production must never open a local HTTP auth URL.
 fn validate_browser_auth_url(url: &Url) -> Result<(), String> {
     match url.scheme() {
         "https" => Ok(()),
@@ -354,9 +519,18 @@ fn validate_browser_auth_url(url: &Url) -> Result<(), String> {
     }
 }
 
-/// Parse an HTTP request line (`GET /callback?token=…&nonce=… HTTP/1.1`) from
-/// the loopback listener. Returns `(token, nonce)` for well-formed callbacks.
-fn parse_loopback_callback(request_line: &str) -> Option<(String, String)> {
+/// What a loopback callback delivered. Sign-in returns a magic-link token;
+/// the Workspace connect hop returns only a status marker and no secret.
+#[derive(Debug, PartialEq)]
+pub(crate) enum LoopbackDelivery {
+    Token(String),
+    Status(String),
+}
+
+/// Parse an HTTP request line (`GET /callback?token=…&nonce=… HTTP/1.1`, or
+/// `?status=…&nonce=…` for the connect hop) from the loopback listener.
+/// Returns `(delivery, nonce)` for well-formed callbacks.
+fn parse_loopback_callback(request_line: &str) -> Option<(LoopbackDelivery, String)> {
     let mut parts = request_line.split_whitespace();
     if parts.next() != Some("GET") {
         return None;
@@ -367,24 +541,80 @@ fn parse_loopback_callback(request_line: &str) -> Option<(String, String)> {
         return None;
     }
     let mut token = None;
+    let mut status = None;
     let mut nonce = None;
     for (key, value) in url.query_pairs() {
         match key.as_ref() {
             "token" if !value.is_empty() => token = Some(value.into_owned()),
+            "status" if !value.is_empty() => status = Some(value.into_owned()),
             "nonce" if !value.is_empty() => nonce = Some(value.into_owned()),
             _ => {}
         }
     }
-    Some((token?, nonce?))
+    // A token always wins: a callback carrying one is a sign-in delivery even
+    // if it also carries a status, so a status parameter can never downgrade
+    // sign-in into the token-less path.
+    let delivery = match (token, status) {
+        (Some(token), _) => LoopbackDelivery::Token(token),
+        (None, Some(status)) => LoopbackDelivery::Status(status),
+        (None, None) => return None,
+    };
+    Some((delivery, nonce?))
 }
 
-// Loopback responses. The success page must never echo the token.
-const CALLBACK_OK_RESPONSE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n\
-<!doctype html><html><head><title>oats</title></head>\
-<body style=\"font-family:-apple-system,system-ui,sans-serif;background:#f5f5f7;\
-display:flex;align-items:center;justify-content:center;height:100vh;margin:0\">\
-<div style=\"text-align:center\"><h2>You&rsquo;re signed in</h2>\
-<p>You can close this tab and return to oats.</p></div></body></html>";
+// On macOS the success page also hands the user back to the app: it redirects
+// to the `oats://` scheme (see `deep_link`), so the browser offers to open oats,
+// and keeps a link for a browser that blocks the automatic redirect. Nothing
+// about the flow rides in that URL. Other platforms register no scheme, so the
+// page there only says to close the tab.
+#[cfg(target_os = "macos")]
+macro_rules! callback_return_to_app {
+    () => {
+        concat!(
+            "<p><a href=\"oats://return\" style=\"display:inline-block;margin-top:8px;",
+            "padding:8px 16px;border-radius:10px;background:#1c1c1c;color:#fff;",
+            "text-decoration:none;font-weight:600\">Open oats</a></p>",
+            "<script>location.href=\"oats://return\";</script>"
+        )
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! callback_return_to_app {
+    () => {
+        ""
+    };
+}
+
+// Loopback responses. The success page must never echo the token, and its
+// wording must match the flow that opened the browser — see
+// `BrowserFlow::callback_ok_response`.
+macro_rules! callback_ok_response {
+    ($heading:literal, $body:literal) => {
+        concat!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n",
+            "<!doctype html><html><head><title>oats</title></head>",
+            "<body style=\"font-family:-apple-system,system-ui,sans-serif;background:#f5f5f7;",
+            "display:flex;align-items:center;justify-content:center;height:100vh;margin:0\">",
+            "<div style=\"text-align:center\"><h2>",
+            $heading,
+            "</h2><p>",
+            $body,
+            "</p>",
+            callback_return_to_app!(),
+            "</div></body></html>"
+        )
+    };
+}
+
+const CALLBACK_SIGNED_IN_RESPONSE: &str = callback_ok_response!(
+    "You&rsquo;re signed in",
+    "You can close this tab and return to oats."
+);
+
+const CALLBACK_DONE_RESPONSE: &str = callback_ok_response!(
+    "You can close this tab",
+    "oats has the result. Return to the app to continue."
+);
 
 const CALLBACK_NOT_FOUND_RESPONSE: &str =
     "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
@@ -395,7 +625,9 @@ const CALLBACK_NOT_FOUND_RESPONSE: &str =
 async fn accept_loopback_callback(
     listener: &tokio::net::TcpListener,
     expected_nonce: &str,
-) -> Result<String, String> {
+    flow: BrowserFlow,
+    owner_label: &str,
+) -> Result<LoopbackDelivery, String> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     loop {
@@ -425,10 +657,17 @@ async fn accept_loopback_callback(
 
             let matched = parse_loopback_callback(&request_line)
                 .filter(|(_, nonce)| nonce_matches(nonce, expected_nonce))
-                .map(|(token, _)| token);
+                .map(|(delivery, _)| delivery);
+
+            // Remember the owning window before the browser can act on the
+            // success page's automatic `oats://return` navigation, so the
+            // deep-link handler always finds it.
+            if matched.is_some() {
+                crate::deep_link::remember_return_window(owner_label);
+            }
 
             let response = if matched.is_some() {
-                CALLBACK_OK_RESPONSE
+                flow.callback_ok_response()
             } else {
                 CALLBACK_NOT_FOUND_RESPONSE
             };
@@ -438,60 +677,113 @@ async fn accept_loopback_callback(
         })
         .await;
 
-        if let Ok(Some(token)) = handled {
-            return Ok(token);
+        if let Ok(Some(delivery)) = handled {
+            return Ok(delivery);
+        }
+    }
+}
+
+/// Which identity provider a browser sign-in goes through. The frontend picks
+/// a command, not a provider string, so it can never send an arbitrary
+/// `integration` to prepare-state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SignInProvider {
+    Google,
+    Microsoft,
+}
+
+impl SignInProvider {
+    /// The `/oauth2/prepare-state` body for this provider. `redirect` tells
+    /// the API's sign-in callback to deliver the magic-link token to our
+    /// loopback listener instead of the web app.
+    fn prepare_state_body(self, redirect: &str) -> serde_json::Value {
+        match self {
+            // The backend expands these service names into Google scopes and
+            // owns credential persistence.
+            SignInProvider::Google => serde_json::json!({
+                "integration": "google-signin",
+                "scopes": ["calendar-readonly"],
+                "newUserSignupIntent": "personal_unless_domain_autojoin",
+                "redirect": redirect,
+            }),
+            // Identity-only: the server ignores `scopes` here, and Microsoft
+            // 365 data access is a separate connect flow.
+            SignInProvider::Microsoft => serde_json::json!({
+                "integration": "microsoft-signin",
+                "newUserSignupIntent": "personal_unless_domain_autojoin",
+                "redirect": redirect,
+            }),
         }
     }
 }
 
 /// Drive the post-browser half of sign-in: wait for the loopback callback,
 /// exchange the magic-link token for a session, and report via `oauth-result`.
-/// Emits on `window` (the webview that started this attempt) rather than
-/// broadcasting the session token to every window. Retires `attempt_id`
-/// immediately before emitting so a cancel that arrives too late to abort
-/// this task (abort only takes effect at an await point, and there are none
-/// left after the callback resolves) still suppresses the stale result.
+/// Delivers the result only to `window` (the webview that started this
+/// attempt), never to other windows: it carries the session token. Retires
+/// `attempt_id` immediately before emitting so a cancel that arrives too late
+/// to abort this task (abort only takes effect at an await point, and there
+/// are none left after the callback resolves) still suppresses the stale
+/// result.
 async fn run_browser_sign_in(
     attempt_id: u64,
     window: tauri::WebviewWindow,
     listener: tokio::net::TcpListener,
     nonce: String,
 ) {
-    let result =
-        match tokio::time::timeout(SIGN_IN_TIMEOUT, accept_loopback_callback(&listener, &nonce))
-            .await
-        {
-            Ok(Ok(token)) => exchange_token_for_session(window.app_handle(), &token).await,
-            Ok(Err(err)) => SignInResult {
-                success: None,
-                session_token: None,
-                error: Some(err),
-            },
-            Err(_) => SignInResult {
-                success: None,
-                session_token: None,
-                error: Some("Sign-in timed out — please try again".into()),
-            },
-        };
+    let delivery = tokio::time::timeout(
+        SIGN_IN_TIMEOUT,
+        accept_loopback_callback(&listener, &nonce, BrowserFlow::SignIn, window.label()),
+    )
+    .await;
+    let result = match delivery {
+        Ok(Ok(LoopbackDelivery::Token(token))) => {
+            exchange_token_for_session(window.app_handle(), &token).await
+        }
+        // Sign-in requires a magic-link token; a status-only callback on
+        // this attempt's nonce is not one.
+        Ok(Ok(LoopbackDelivery::Status(_))) => SignInResult {
+            success: None,
+            session_token: None,
+            error: Some("Sign-in callback carried no token".into()),
+        },
+        Ok(Err(err)) => SignInResult {
+            success: None,
+            session_token: None,
+            error: Some(err),
+        },
+        Err(_) => SignInResult {
+            success: None,
+            session_token: None,
+            error: Some("Sign-in timed out — please try again".into()),
+        },
+    };
     if retire_sign_in_attempt(attempt_id) {
-        let _ = window.emit("oauth-result", result);
+        emit_flow_result(&window, window.label(), BrowserFlow::SignIn, result);
     }
 }
 
-/// Initiates Google OAuth sign-in in the user's default browser (native
-/// webviews break passkeys and are blocked by identity providers). A loopback
-/// listener bound before the flow starts receives the magic-link token from
-/// the API's desktop redirect, and the token is exchanged for a session.
-#[tauri::command]
-pub async fn google_sign_in(window: tauri::WebviewWindow) -> Result<SignInResult, String> {
+/// Browser OAuth sign-in through `provider`, in the user's default browser
+/// (native webviews break passkeys and are blocked by identity providers). A
+/// loopback listener bound before the flow starts receives the magic-link
+/// token from the API's desktop redirect, and the token is exchanged for a
+/// session. Only the prepare-state body depends on the provider.
+async fn browser_oauth_sign_in(
+    window: tauri::WebviewWindow,
+    provider: SignInProvider,
+) -> Result<SignInResult, String> {
     use tauri_plugin_opener::OpenerExt;
 
     // Register this attempt before any await — a cancel that arrives while
     // prepare-state is in flight still has something in the slot to cancel,
     // instead of being silently dropped because no listener task exists yet.
     // This also supersedes any still-pending attempt (e.g. the user closed
-    // the browser tab and clicked Sign in again).
-    let attempt_id = begin_sign_in_attempt();
+    // the browser tab and clicked Sign in again). The guard retires it again
+    // if any step below fails before the listener task takes ownership. The
+    // superseded attempt's window is told it was canceled (see
+    // `superseded_notice`).
+    let attempt = begin_owned_attempt(&window, BrowserFlow::SignIn);
+    let attempt_id = attempt.id();
 
     // Bind before prepare-state so the advertised port is already ours.
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -500,20 +792,12 @@ pub async fn google_sign_in(window: tauri::WebviewWindow) -> Result<SignInResult
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let nonce = random_nonce()?;
 
-    // Step 1: Get the OAuth redirect URL from the API. The backend expands
-    // these service names into Google scopes and owns credential persistence;
-    // `redirect` tells its sign-in callback to deliver the magic-link token to
-    // our loopback listener instead of the web app.
+    // Step 1: Get the OAuth redirect URL from the API.
     let client = http_client();
     let response = client
         .post(format!("{}/oauth2/prepare-state", api_base_url()))
         .header(CONTENT_TYPE, "application/json")
-        .json(&serde_json::json!({
-            "integration": "google-signin",
-            "scopes": ["calendar-readonly"],
-            "newUserSignupIntent": "personal_unless_domain_autojoin",
-            "redirect": desktop_auth_redirect(port, &nonce),
-        }))
+        .json(&provider.prepare_state_body(&desktop_auth_redirect(port, &nonce)))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -565,6 +849,7 @@ pub async fn google_sign_in(window: tauri::WebviewWindow) -> Result<SignInResult
     // Step 3: Wait for the browser to hit the loopback callback. If this
     // attempt was superseded or canceled while the browser was opening,
     // `attach_sign_in_handle` aborts the task instead of letting it run.
+    let attempt_id = attempt.release();
     let handle =
         tauri::async_runtime::spawn(run_browser_sign_in(attempt_id, window, listener, nonce));
     attach_sign_in_handle(attempt_id, handle);
@@ -577,21 +862,180 @@ pub async fn google_sign_in(window: tauri::WebviewWindow) -> Result<SignInResult
     })
 }
 
-/// Abort a pending browser sign-in (the user gave up waiting). Resolves the
-/// frontend's pending `oauth-result` wait with the silent-cancel error.
+/// Sign in with Google. See `browser_oauth_sign_in`.
 #[tauri::command]
-pub async fn cancel_google_sign_in(window: tauri::WebviewWindow) -> Result<(), String> {
-    if abort_pending_sign_in() {
-        let _ = window.emit(
-            "oauth-result",
-            SignInResult {
-                success: None,
-                session_token: None,
-                error: Some(SIGN_IN_CANCELED.into()),
-            },
-        );
+pub async fn google_sign_in(window: tauri::WebviewWindow) -> Result<SignInResult, String> {
+    browser_oauth_sign_in(window, SignInProvider::Google).await
+}
+
+/// Sign in with Microsoft (Entra ID). Identity only: it grants no Calendar
+/// access. See `browser_oauth_sign_in`.
+#[tauri::command]
+pub async fn microsoft_sign_in(window: tauri::WebviewWindow) -> Result<SignInResult, String> {
+    browser_oauth_sign_in(window, SignInProvider::Microsoft).await
+}
+
+/// Abort the calling window's pending browser flow (the user gave up
+/// waiting): a sign-in with either provider, or the Calendar connect hop.
+/// Resolves that window's pending wait with the silent-cancel error. A flow
+/// another window started is not this window's to cancel, so it keeps running.
+#[tauri::command]
+pub async fn cancel_sign_in(window: tauri::WebviewWindow) -> Result<(), String> {
+    let owner = window.label();
+    if let Some(flow) = abort_pending_sign_in(owner) {
+        emit_flow_canceled(&window, owner, flow);
     }
     Ok(())
+}
+
+/// Outcome of the Workspace connect hop. `status` mirrors the marker the API's
+/// callback put on the loopback URL: "connected", or "no_calendar_scope" when
+/// the user unticked Calendar on the granular-consent screen.
+#[derive(Clone, Serialize)]
+pub struct CalendarConnectResult {
+    pub status: Option<String>,
+    pub error: Option<String>,
+}
+
+fn calendar_connect_error(message: impl Into<String>) -> CalendarConnectResult {
+    CalendarConnectResult {
+        status: None,
+        error: Some(message.into()),
+    }
+}
+
+/// Wait for the connect callback and report via `calendar-connect-result`.
+/// Mirrors `run_browser_sign_in`, but nothing secret crosses the loopback —
+/// only the status marker — so there is no token to exchange.
+async fn run_calendar_connect(
+    attempt_id: u64,
+    window: tauri::WebviewWindow,
+    listener: tokio::net::TcpListener,
+    nonce: String,
+) {
+    let delivery = tokio::time::timeout(
+        SIGN_IN_TIMEOUT,
+        accept_loopback_callback(
+            &listener,
+            &nonce,
+            BrowserFlow::CalendarConnect,
+            window.label(),
+        ),
+    )
+    .await;
+    let result = match delivery {
+        Ok(Ok(LoopbackDelivery::Status(status))) => CalendarConnectResult {
+            status: Some(status),
+            error: None,
+        },
+        // A token on this attempt's nonce means the sign-in callback landed
+        // here. Never exchange it — this flow already holds a session, and
+        // the token belongs to the sign-in attempt that minted the nonce.
+        Ok(Ok(LoopbackDelivery::Token(_))) => {
+            calendar_connect_error("Unexpected sign-in callback during calendar connect")
+        }
+        Ok(Err(err)) => calendar_connect_error(err),
+        Err(_) => calendar_connect_error("Connecting Calendar timed out — please try again"),
+    };
+    if retire_sign_in_attempt(attempt_id) {
+        emit_flow_result(
+            &window,
+            window.label(),
+            BrowserFlow::CalendarConnect,
+            result,
+        );
+    }
+}
+
+/// Second hop of desktop Google auth: acquire Calendar read access through the
+/// authenticated Workspace connect flow, which sets `include_granted_scopes`
+/// and is therefore additive — it can never narrow an existing grant the way
+/// sign-in would. Only run when `/desktop/google-calendar-status` reports
+/// Calendar missing.
+#[tauri::command]
+pub async fn connect_google_calendar(
+    window: tauri::WebviewWindow,
+) -> Result<CalendarConnectResult, String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let app = window.app_handle().clone();
+
+    // Offline mode must make no network calls at all. Calendar sync is an
+    // Ariso-cloud feature, so this is unreachable in Local by design.
+    if active_backend(&app) == "local" {
+        return Err("Calendar connect is unavailable on the Local backend".into());
+    }
+
+    let Some(session_token) = get_session_token(&app) else {
+        return Err("Not signed in".into());
+    };
+
+    // As in `browser_oauth_sign_in`: the guard hands the slot back if any step below
+    // fails before the listener task takes ownership of the attempt, and the
+    // superseded attempt's window is told it was canceled.
+    let attempt = begin_owned_attempt(&window, BrowserFlow::CalendarConnect);
+    let attempt_id = attempt.id();
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|e| format!("bind loopback listener: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let nonce = random_nonce()?;
+
+    // Authenticated, unlike sign-in's prepare-state: the API resolves the
+    // caller's Google Workspace MCP server row from the session.
+    let client = http_client();
+    let response = client
+        .post(format!("{}/oauth2/prepare-state", api_base_url()))
+        .header(CONTENT_TYPE, "application/json")
+        .header(AUTHORIZATION, format!("Bearer {session_token}"))
+        .json(&serde_json::json!({
+            "integration": "googleWorkspace",
+            "scopes": ["calendar-readonly"],
+            "redirect": desktop_auth_redirect(port, &nonce),
+        }))
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !sign_in_attempt_active(attempt_id) {
+        return Ok(calendar_connect_error(SIGN_IN_CANCELED));
+    }
+
+    if !response.status().is_success() {
+        let status = response.status().as_u16();
+        return Ok(calendar_connect_error(format!("API returned {status}")));
+    }
+
+    let body: PrepareStateResponse = response.json().await.map_err(|e| e.to_string())?;
+
+    if !sign_in_attempt_active(attempt_id) {
+        return Ok(calendar_connect_error(SIGN_IN_CANCELED));
+    }
+
+    let auth_url = Url::parse(&body.redirect_url).map_err(|e| e.to_string())?;
+    validate_browser_auth_url(&auth_url)?;
+
+    if !sign_in_attempt_active(attempt_id) {
+        return Ok(calendar_connect_error(SIGN_IN_CANCELED));
+    }
+
+    window
+        .opener()
+        .open_url(body.redirect_url, None::<&str>)
+        .map_err(|e| e.to_string())?;
+
+    let attempt_id = attempt.release();
+    let handle =
+        tauri::async_runtime::spawn(run_calendar_connect(attempt_id, window, listener, nonce));
+    attach_sign_in_handle(attempt_id, handle);
+
+    // The frontend listens for "calendar-connect-result".
+    Ok(CalendarConnectResult {
+        status: None,
+        error: None,
+    })
 }
 
 async fn exchange_token_for_session(
@@ -776,6 +1220,9 @@ pub async fn set_tray_recording(app: tauri::AppHandle, is_recording: bool, is_pa
         // Mark capture before redrawing the tray so the title refresh sees the
         // active recording and clears the countdown text in the menu bar.
         state.mark_capture_active();
+        // Cached so a later identity-only menu rebuild keeps the right
+        // Pause/Resume row (see tray::refresh_recording_menu).
+        state.set_paused(is_paused);
     } else {
         state.clear();
         let _ = app.emit("recording://state", false);
@@ -791,6 +1238,35 @@ pub async fn set_tray_recording(app: tauri::AppHandle, is_recording: bool, is_pa
 pub fn is_recording_active(app: tauri::AppHandle) -> bool {
     app.state::<crate::recording_state::RecordingState>()
         .is_active()
+}
+
+/// Tell the native side what the active recording is attached to, so the tray's
+/// recording menu can name it and open it. Called by the recorder window
+/// whenever a real identity becomes known: a calendar-matched Ariso meeting, an
+/// ad-hoc meeting created for an unmatched auto-trigger, a picker-selected
+/// meeting, or a local recording's resolved default label.
+///
+/// Local recordings pass `meeting_id: None` — they have no server-side meeting
+/// — and the tray routes their click through the same `recording://reveal`
+/// broadcast the floating pill already uses.
+#[tauri::command]
+pub async fn set_recording_meeting(
+    app: tauri::AppHandle,
+    meeting_id: Option<i64>,
+    title: Option<String>,
+) -> Result<(), String> {
+    let state = app.state::<crate::recording_state::RecordingState>();
+    // An identity push races the stop path: finalize clears the state via
+    // `set_tray_recording(false)` and can then resolve a meeting id (an
+    // unattached Ariso upload), which must not repopulate the state after the
+    // recording ended. `set_recording_meeting` performs the active check and
+    // both writes under one lock and reports whether it took — a check here
+    // followed by a separate write would let `clear()` interleave between them.
+    if !state.set_recording_meeting(meeting_id, title) {
+        return Ok(());
+    }
+    crate::tray::refresh_recording_menu(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -898,12 +1374,12 @@ pub async fn create_onboarding_window(app: tauri::AppHandle) -> Result<(), Strin
 }
 
 /// Build the waveform window's route, appending the optional `localAppendId`
-/// value, the `forceNew` flag, plus the `auto` and `pillHidden` query flags.
-/// Kept pure so the wiring is unit-testable.
-fn waveform_url(
+/// value plus the `forceNew` and `auto` query flags.
+/// Kept pure so the wiring is unit-testable — `mic_monitor` composes its launch
+/// parameters through it to assert what the auto path actually opens.
+pub(crate) fn waveform_url(
     meeting_id: Option<i64>,
     auto: bool,
-    pill_hidden: bool,
     local_append_id: Option<&str>,
     force_new: bool,
 ) -> String {
@@ -924,10 +1400,34 @@ fn waveform_url(
     if auto {
         push("auto=1");
     }
-    if pill_hidden {
-        push("pillHidden=1");
-    }
     url
+}
+
+/// How long a queued recording waits for the incumbent pill to stand down
+/// before the request is dropped. The recorder answers `recorder://yield` from
+/// an idle post-upload state, so this only needs to cover event delivery plus
+/// the window close; a pill that is genuinely busy never answers at all.
+const YIELD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Bound on waiting for the `"waveform"` label to be free after the incumbent
+/// pill's `Destroyed` event, before re-opening in its place.
+const YIELD_REOPEN_POLLS: u32 = 20;
+const YIELD_REOPEN_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Payload for the `recording://start-failed` event emitted when a queued
+/// recording's yield request expires (#320).
+///
+/// The incumbent pill refuses to stand down in two states the user must not
+/// have confused: `capture_active()` is set while audio is actually being
+/// recorded and cleared on stop, before the upload runs — so telling someone
+/// mid-recording to "wait for the upload to finish" describes a wait that never
+/// ends. The frontend turns `reason` into user-facing copy and names the meeting
+/// when it can resolve `meeting_id`; only it has meeting titles.
+fn yield_expired_payload(capturing: bool, meeting_id: Option<i64>) -> serde_json::Value {
+    serde_json::json!({
+        "reason": if capturing { "capturing" } else { "uploading" },
+        "meetingId": meeting_id,
+    })
 }
 
 /// Shared helper to open the waveform recording window. Used by the
@@ -936,6 +1436,10 @@ fn waveform_url(
 /// `RecordingState` as an auto recording. `force_new` adds `forceNew=1`,
 /// telling the recorder to skip the 5-minute auto-append window and always
 /// dock to a brand-new recording id.
+///
+/// Only one recorder pill exists at a time. When one is already up this
+/// negotiates a handoff rather than no-opping: see the `recorder://yield`
+/// exchange below.
 pub(crate) fn open_waveform_window(
     app: &tauri::AppHandle,
     meeting_id: Option<i64>,
@@ -951,10 +1455,33 @@ pub(crate) fn open_waveform_window(
     if let Some(existing) = app.get_webview_window("waveform") {
         // Backfill the lifecycle claim for a registered window that still owns
         // capture, upload, retry, or its native close transition.
-        let _ = app
-            .state::<crate::recording_state::RecordingState>()
-            .try_claim_window();
+        let state = app.state::<crate::recording_state::RecordingState>();
+        let _ = state.try_claim_window();
         let _ = existing.set_focus();
+        // The pill outlives capture: it lingers through the upload and stays up
+        // indefinitely on a failed one so the user can retry. Such a stale pill
+        // must not silently swallow a new recording (#313), so ask it to stand
+        // down and re-open once it's actually gone (see the Destroyed handler
+        // below). It refuses while still capturing or uploading — then the
+        // queued request expires and the focus above is all that happens. Tell
+        // the frontend which recording is in the way, and in which state, so the
+        // user gets an accurate explanation (#320) instead of a launch spinner
+        // that hangs forever.
+        let token = state.queue_reopen(meeting_id, local_append_id, force_new, auto);
+        let _ = app.emit("recorder://yield", ());
+        let app_for_expiry = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(YIELD_TIMEOUT).await;
+            let state = app_for_expiry.state::<crate::recording_state::RecordingState>();
+            if state.expire_reopen(token) {
+                // Read the blocking state only after the request is confirmed
+                // dropped, so the reason describes the pill that outlasted the
+                // handshake rather than whatever it was doing 3s ago.
+                let payload =
+                    yield_expired_payload(state.capture_active(), state.active_meeting_id());
+                let _ = app_for_expiry.emit("recording://start-failed", payload);
+            }
+        });
         return Ok(());
     }
     let recording_state = app.state::<crate::recording_state::RecordingState>();
@@ -967,23 +1494,19 @@ pub(crate) fn open_waveform_window(
         }
         return Ok(());
     }
-    // Born hidden (painted-empty) when the meetings window already owns the
-    // recorder UI, so the pill never flashes over it. The window is still
-    // created visible for getUserMedia; only its painting is suppressed.
-    let pill_hidden = !crate::recorder_pill::should_show_now(app);
-    let url = waveform_url(meeting_id, auto, pill_hidden, local_append_id.as_deref(), force_new);
+    // The floating pill is drawn natively (see recorder_pill); this window only
+    // hosts the recording and never paints.
+    let show_pill = crate::recorder_pill::should_show_now(app);
+    let url = waveform_url(meeting_id, auto, local_append_id.as_deref(), force_new);
     let win = match WebviewWindowBuilder::new(app, "waveform", WebviewUrl::App(url.into()))
         .title("")
-        // Fixed size: room for the expanded pill plus its CSS shadow. The pill
-        // itself is anchored to the bottom and grows upward within this window.
-        .inner_size(
-            crate::recorder_pill::PILL_W,
-            crate::recorder_pill::PILL_H,
-        )
-        // Born visible even when the library's embedded strip is the real UI:
-        // WebKit won't resolve getUserMedia for a hidden window, so the pill
-        // must stay on screen until capture starts. The visibility watcher
-        // hides it then (set_tray_recording marks capture active).
+        // The size the webview pill used to have; the window is empty and
+        // click-through, so it only matters that it's a real on-screen window.
+        .inner_size(92.0, 284.0)
+        // Born visible: webviews don't reliably resolve getUserMedia for a
+        // hidden window, so it stays on screen (painting nothing, ignoring the
+        // cursor) until capture starts. The visibility watcher hides it then
+        // (set_tray_recording marks capture active).
         // Throttling is disabled so the hidden webview keeps recording and
         // broadcasting recorder://state.
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
@@ -1001,16 +1524,77 @@ pub(crate) fn open_waveform_window(
             return Err(error.to_string());
         }
     };
+    // The window never paints and must not intercept clicks meant for
+    // whatever is beneath its (arbitrarily placed, always-on-top) rectangle.
+    if let Err(error) = win.set_ignore_cursor_events(true) {
+        let _ = win.close();
+        recording_state.release_window_claim();
+        return Err(error.to_string());
+    }
 
     // Capture may stop before upload/close completes. Keep the one-window
     // claim until this native window is actually destroyed.
     let app_for_event = app.clone();
     win.on_window_event(move |event| {
         if let tauri::WindowEvent::Destroyed = event {
+            crate::recorder_pill::destroy_native(&app_for_event);
             let state = app_for_event.state::<crate::recording_state::RecordingState>();
             state.clear();
             state.release_window_claim();
+            // A recorder that died without stopping must not leave the speech
+            // model loaded.
+            app_for_event
+                .state::<crate::live_transcript::LiveTranscripts>()
+                .close();
             let _ = app_for_event.emit("recording://state", false);
+            // Same path also restores the idle tray menu and icon; otherwise a
+            // force-closed recorder leaves the menu bar claiming we are still
+            // recording. A queued re-open re-arms the recording menu itself
+            // once the new pill is up.
+            crate::tray::set_menu(&app_for_event, false, false);
+            // A recording was requested while this pill still held the window
+            // slot and it has now stood down, so honor that request.
+            if let Some(next) = state.take_reopen() {
+                let app_for_reopen = app_for_event.clone();
+                tauri::async_runtime::spawn(async move {
+                    // This event and Tauri's own deregistration of the window
+                    // race. Wait for the label to actually be free before
+                    // re-opening.
+                    let mut freed = false;
+                    for _ in 0..YIELD_REOPEN_POLLS {
+                        if app_for_reopen.get_webview_window("waveform").is_none() {
+                            freed = true;
+                            break;
+                        }
+                        tokio::time::sleep(YIELD_REOPEN_POLL_INTERVAL).await;
+                    }
+                    // Give up rather than re-open into a still-registered
+                    // label: that would rediscover the dying window, emit a
+                    // second yield nothing is left to answer, and leave a
+                    // queued request that only expires — or worse, gets
+                    // honored later by an unrelated close.
+                    if !freed {
+                        eprintln!(
+                            "waveform: window still registered {}ms after Destroyed; dropping the queued re-open",
+                            (YIELD_REOPEN_POLLS as u128) * YIELD_REOPEN_POLL_INTERVAL.as_millis()
+                        );
+                        return;
+                    }
+                    // Window creation must happen on the main thread.
+                    let app_main = app_for_reopen.clone();
+                    let _ = app_for_reopen.run_on_main_thread(move || {
+                        if let Err(error) = open_waveform_window(
+                            &app_main,
+                            next.meeting_id,
+                            next.local_append_id,
+                            next.force_new,
+                            next.auto,
+                        ) {
+                            eprintln!("waveform: re-open after yield failed: {error}");
+                        }
+                    });
+                });
+            }
         }
     });
 
@@ -1021,15 +1605,6 @@ pub(crate) fn open_waveform_window(
     if let Err(error) = win.remove_menu() {
         let _ = win.close();
         return Err(format!("failed to remove waveform window menu: {error}"));
-    }
-
-    // When the pill is the visible recording UI (the meetings window is hidden,
-    // minimized, or closed), dock it to the right edge of the primary screen
-    // rather than leaving it at the OS default spot. When the meetings window
-    // owns the UI the pill is painted-empty, so its position doesn't matter —
-    // the watcher re-docks it later if the meetings window is minimized.
-    if !pill_hidden {
-        crate::recorder_pill::dock_to_right_edge(&win);
     }
 
     let source = if auto {
@@ -1045,7 +1620,8 @@ pub(crate) fn open_waveform_window(
 
     // Show the pill only while the library window (with its embedded
     // recorder strip) can't be seen — minimized or closed.
-    crate::recorder_pill::spawn_watcher(app);
+    crate::recorder_pill::create_native(app, show_pill);
+    crate::recorder_pill::spawn_watcher(app, show_pill);
 
     // Tell every window (the library in particular) which meeting the new
     // recording is attached to, so it can surface that meeting immediately.
@@ -1057,22 +1633,20 @@ pub(crate) fn open_waveform_window(
 }
 
 /// Gate recording on a valid session for the Ariso backend. The Local backend
-/// needs no auth but is gated on both on-device models being downloaded;
-/// otherwise the Settings window is surfaced and the attempt aborts. When the
-/// Ariso user is signed out, surface the (pre-created) Settings window and emit
-/// `tray://show-sign-in-prompt` so its sign-in banner appears, then report
-/// `false` so the caller aborts. Mirrors the tray's session gate so every
-/// recording entry point behaves identically.
+/// needs no auth and is never gated on model state: recording starts
+/// immediately and any missing on-device model download is nudged in the
+/// background. When the Ariso user is signed out, surface the (pre-created)
+/// Settings window and emit `tray://show-sign-in-prompt` so its sign-in banner
+/// appears, then report `false` so the caller aborts. Mirrors the tray's
+/// session gate so every recording entry point behaves identically.
 async fn ensure_recording_allowed(app: &tauri::AppHandle) -> bool {
     if active_backend(app) == "local" {
-        // Local needs no auth, but both on-device models must be ready. When
-        // they aren't, surface Settings (which auto-starts the downloads) and
-        // abort this recording attempt.
-        if local_models_ready() {
-            return true;
+        // Local recording is never blocked on model state — start it
+        // immediately, nudging any missing download in the background.
+        if !local_models_ready() {
+            request_local_model_downloads(app);
         }
-        surface_model_download(app);
-        return false;
+        return true;
     }
     if is_session_valid(app).await {
         return true;
@@ -1198,6 +1772,11 @@ pub fn list_local_recordings() -> Result<Vec<crate::storage::RecordingSummary>, 
     for s in &mut summaries {
         if vault_notes.contains_key(&s.id) {
             s.has_note = true;
+            // A present note wins over a stale `notes_error` — but not over a
+            // notes run that is still in flight (the note is a preview).
+            if !s.notes_in_progress {
+                s.notes_status = crate::storage::NotesStatus::Ready;
+            }
         }
         if let Some(af) = &s.audio_file {
             // New recording: audio lives in the vault; reflect real existence
@@ -1207,6 +1786,51 @@ pub fn list_local_recordings() -> Result<Vec<crate::storage::RecordingSummary>, 
         // Legacy (audio_file None): has_audio already reflects recording.mp3.
     }
     Ok(summaries)
+}
+
+/// One vault note's tasks, keyed by the recording that produced the note.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultTaskGroup {
+    pub oats_id: String,
+    pub tasks: Vec<crate::vault::NoteTask>,
+}
+
+/// Every Obsidian task — open and done — in the vault's oats-generated notes,
+/// grouped by recording. Done tasks come back so the Todos view can show its
+/// Completed section; each task carries the body line and raw text that
+/// `set_vault_task_done` guards on. Notes with no tasks are omitted;
+/// unreadable notes are skipped with the same "skip junk" tolerance as
+/// `list_local_recordings`. Sorted by id so the result is stable (`scan_vault`
+/// returns a HashMap).
+#[tauri::command]
+pub fn list_vault_tasks() -> Result<Vec<VaultTaskGroup>, String> {
+    let mut groups = Vec::new();
+    for (oats_id, path) in crate::vault::scan_vault()? {
+        let Ok(contents) = std::fs::read_to_string(&path) else { continue };
+        let tasks = crate::vault::note_tasks(&contents);
+        if !tasks.is_empty() {
+            groups.push(VaultTaskGroup { oats_id, tasks });
+        }
+    }
+    groups.sort_by(|a, b| a.oats_id.cmp(&b.oats_id));
+    Ok(groups)
+}
+
+/// Tick (or untick) one task in a recording's vault note from the AI Notes
+/// pane, closing (or reopening) its todo. `line` indexes the notes body the
+/// pane rendered and `expected` is that line's text as rendered; a note edited
+/// in Obsidian since then is rejected rather than ticking the wrong task.
+/// Returns the updated notes body.
+#[tauri::command]
+pub fn set_vault_task_done(
+    id: String,
+    line: usize,
+    expected: String,
+    done: bool,
+) -> Result<String, String> {
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    crate::vault::update_note_task(&id, line, &expected, done, &today)
 }
 
 /// Lightweight status for a single local recording, used by the detail panel's
@@ -1222,24 +1846,42 @@ pub fn local_recording_status(
     let has_note =
         dir.join("ari-note.md").is_file() || crate::vault::find_note(&id)?.is_some();
     let has_transcript = dir.join("transcript.md").is_file();
-    let notes_status = crate::storage::derive_notes_status(has_note, meta.notes_error.as_deref());
+    let notes_status = crate::storage::derive_notes_status(
+        has_note,
+        meta.notes_error.as_deref(),
+        meta.notes_in_progress,
+    );
+    let preview_checkpoints = meta.preview.as_ref().map(|p| p.checkpoints).unwrap_or(0);
     Ok(crate::storage::RecordingStatusView {
         status: meta.status,
         has_transcript,
         has_note,
         notes_status,
+        preview_checkpoints,
+        notes_written: meta.notes_written,
+        error: meta.error,
     })
+}
+
+/// Non-binary arguments of [`buffer_pending_audio`], carried in the
+/// `x-oats-meta` header because the audio itself occupies the request body.
+#[derive(serde::Deserialize)]
+pub struct BufferPendingAudioArgs {
+    pub meta: crate::storage::PendingUploadMeta,
 }
 
 /// Buffer a stopped Ariso recording's mp3 + metadata on disk before the upload
 /// attempt, keyed by its ISO `created_at`. Returns the sanitized id.
+///
+/// Takes the mp3 as a raw IPC body for the same reason as
+/// `local_finalize_recording` — see `raw_ipc` for the measurements.
 #[tauri::command]
-pub fn buffer_pending_audio(
-    audio: Vec<u8>,
-    meta: crate::storage::PendingUploadMeta,
-) -> Result<String, String> {
+pub fn buffer_pending_audio(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let audio = crate::raw_ipc::body_bytes(&request)?;
+    let BufferPendingAudioArgs { meta } = crate::raw_ipc::meta(&request)?;
     let root = crate::storage::ariso_root()?;
-    crate::storage::write_pending_audio(&root, &meta, &audio)
+    // Borrowed straight through to the write — no copy of the mp3.
+    crate::storage::write_pending_audio(&root, &meta, audio)
 }
 
 /// Remove the buffered mp3 for `created_at` (idempotent). Called after a
@@ -1308,8 +1950,12 @@ pub fn pending_uploads_path() -> Result<String, String> {
 /// (e.g. `2026-06-02T14-30-05Z`), so the guard never rejects legitimate ids.
 fn recording_dir(id: &str) -> Result<std::path::PathBuf, String> {
     // Reject ids that could escape the recordings dir. `:` is blocked too so a
-    // Windows drive-relative form (e.g. `C:foo`) can never slip past the guard.
+    // Windows drive-relative form (e.g. `C:foo`) can never slip past the guard,
+    // and a bare `.` is blocked because it resolves to the recordings root
+    // itself — harmless for a read, but `delete_local_recording` would take the
+    // whole directory with it.
     if id.is_empty()
+        || id == "."
         || id.contains('/')
         || id.contains('\\')
         || id.contains(':')
@@ -1449,6 +2095,72 @@ pub async fn fetch_meeting_audio(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Upper bound on a diarized speaker's voice sample. These are a few seconds of
+/// one voice, cut server-side — orders of magnitude below a whole recording, so
+/// this cap is deliberately much tighter than `MAX_AUDIO_BYTES`.
+const MAX_VOICE_SAMPLE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Build the voice-sample URL, validating the meeting id first. `speaker_index`
+/// is a `u32` rather than a string precisely so it cannot carry a path segment
+/// or a query string into the URL.
+fn speaker_audio_url(
+    base: &str,
+    meeting_id: &str,
+    speaker_index: u32,
+) -> Result<String, String> {
+    validate_meeting_id(meeting_id)?;
+    Ok(format!(
+        "{base}/meeting-notes/{meeting_id}/speakers/{speaker_index}/audio"
+    ))
+}
+
+/// Fetch one diarized speaker's voice sample from the Ariso API as raw bytes.
+/// Samples are stored per meeting and addressed by diarization index, so they
+/// are playable before the speaker has been assigned to anyone.
+///
+/// Non-200 responses become an error prefixed with the HTTP status, so the
+/// frontend can treat 404 ("no sample stored for this speaker") as an ordinary
+/// empty state rather than a failure worth reporting.
+#[tauri::command]
+pub async fn fetch_speaker_audio(
+    app: tauri::AppHandle,
+    meeting_id: String,
+    speaker_index: u32,
+) -> Result<tauri::ipc::Response, String> {
+    let url = speaker_audio_url(&api_base_url(), &meeting_id, speaker_index)?;
+    let token = get_session_token(&app).unwrap_or_default();
+    let client = http_client();
+
+    let mut response = client
+        .get(&url)
+        .header(AUTHORIZATION, format!("Bearer {token}"))
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(format!("{status}: voice sample fetch failed"));
+    }
+    if let Some(len) = response.content_length() {
+        if len > MAX_VOICE_SAMPLE_BYTES {
+            return Err(format!("voice sample too large to play: {len} bytes"));
+        }
+    }
+    // Enforce the cap while streaming too: `content_length` is absent for a
+    // chunked response and is not something we want to trust regardless.
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        let next_len = bytes.len() as u64 + chunk.len() as u64;
+        if next_len > MAX_VOICE_SAMPLE_BYTES {
+            return Err(format!("voice sample too large to play: {next_len} bytes"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Upper bound on a note/transcript markdown file we'll read into memory for
 /// in-app rendering. These are plain text; 16 MB is far above any real note or
 /// transcript and just guards against a pathological/corrupt file.
@@ -1520,6 +2232,110 @@ pub fn open_recording_file(app: tauri::AppHandle, id: String, kind: String) -> R
         .map_err(|e| e.to_string())
 }
 
+/// Copy a recording's `ari-note.md` or `transcript.md` to a user-picked path.
+/// The save-a-copy sibling of `open_recording_file`: same id/kind validation,
+/// but the bytes land wherever the caller's save dialog pointed.
+///
+/// `kind` must be `"note"` or `"transcript"`; `dest` must be absolute. The
+/// caller chooses *where* the bytes go but never *what* they are — the source
+/// is always a file inside the vault, named by a validated recording id.
+#[tauri::command]
+pub fn copy_recording_file(id: String, kind: String, dest: String) -> Result<(), String> {
+    crate::storage::validate_recording_id(&id)?;
+    if !std::path::Path::new(&dest).is_absolute() {
+        return Err("Destination path must be absolute.".to_string());
+    }
+    let src = if kind == "note" {
+        // Mirror `open_recording_file`'s resolution: vault note (new
+        // recordings) first, then the legacy `ari-note.md` fallback.
+        match crate::vault::find_note(&id)? {
+            Some(p) => p,
+            None => recording_dir(&id)?.join("ari-note.md"),
+        }
+    } else {
+        // Transcripts have no vault accessor; `recording_dir(id)/transcript.md`
+        // is the single source of truth.
+        recording_dir(&id)?.join(note_or_transcript_filename(&kind)?)
+    };
+    if !src.exists() {
+        return Err(format!("recording file not found: {}", src.display()));
+    }
+
+    // `fs::copy(p, p)` opens the destination with truncate(true) on the same inode, so it
+    // zeroes the file and still returns Ok(0) — saving onto the vault's own transcript.md
+    // would destroy the only copy and report success. `is_same_file` (not a path
+    // comparison) catches this whenever `src` and `dest` name the same file — symlinks,
+    // hardlinks, and case-variant paths on case-insensitive filesystems included. In the
+    // normal case `dest` doesn't exist yet, so it returns Err and the guard doesn't fire.
+    if same_file::is_same_file(&src, &dest).unwrap_or(false) {
+        return Err(
+            "Pick a destination outside the vault — that path is the transcript itself."
+                .to_string(),
+        );
+    }
+
+    // Copy into a sibling temp file and rename it into place, rather than
+    // `fs::copy(&src, &dest)` directly: that opens `dest` with O_TRUNC, so a
+    // read or disk error partway through leaves `dest` empty or truncated
+    // instead of preserving whatever was there before the export.
+    let tmp = std::path::Path::new(&dest).with_extension("tmp");
+    if let Err(e) = std::fs::copy(&src, &tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("copy export file: {e}"));
+    }
+    std::fs::rename(&tmp, &dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("finalize export file: {e}")
+    })
+}
+
+/// Copy a recording's audio file to a user-picked path. The save-a-copy
+/// sibling of `read_recording_audio`: same path resolution (vault attachment
+/// for new recordings, legacy `recording.mp3` for old ones), but the bytes
+/// land wherever the caller's save dialog pointed.
+///
+/// `dest` must be absolute. The caller chooses *where* the bytes go but
+/// never *what* they are — the source is always the recording's audio file.
+#[tauri::command]
+pub fn copy_recording_audio(id: String, dest: String) -> Result<(), String> {
+    crate::storage::validate_recording_id(&id)?;
+    if !std::path::Path::new(&dest).is_absolute() {
+        return Err("Destination path must be absolute.".to_string());
+    }
+    let dir = recording_dir(&id)?;
+    let meta = crate::storage::read_meta(&dir)?;
+    let src = match meta.audio_file {
+        Some(audio_file) => {
+            crate::vault::audio_path(&crate::vault::vault_root()?, &audio_file)
+        }
+        None => dir.join("recording.mp3"),
+    };
+    if !src.exists() {
+        return Err(format!("recording audio not found: {}", src.display()));
+    }
+
+    // Same same-file guard as `copy_recording_file`: `fs::copy(p, p)` with
+    // O_TRUNC would zero the source and report success.
+    if same_file::is_same_file(&src, &dest).unwrap_or(false) {
+        return Err(
+            "Pick a destination outside the vault — that path is the audio itself."
+                .to_string(),
+        );
+    }
+
+    // Atomic write: copy to a `.tmp` sibling then rename into place, so a
+    // partial write never clobbers whatever `dest` held before.
+    let tmp = std::path::Path::new(&dest).with_extension("tmp");
+    if let Err(e) = std::fs::copy(&src, &tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("copy audio file: {e}"));
+    }
+    std::fs::rename(&tmp, &dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("finalize audio file: {e}")
+    })
+}
+
 /// Convert a web rect's top-left Y to an AppKit view's bottom-left Y.
 /// `view_height` is the content view's height in points; `y`/`height` are the
 /// button rect in CSS points (CSS px == AppKit points, so no DPR scaling).
@@ -1534,8 +2350,12 @@ const MAX_TITLE_CHARS: usize = 40;
 
 /// Rename a local recording by updating `title` in its `meta.json`. The folder
 /// id stays immutable; serde_json escapes quotes/special characters natively.
+///
+/// Async, and holding the recording lock: a rename can land while a checkpoint
+/// or a notes commit is mid-write, and a sync Tauri command runs on the main
+/// thread — it must never block there on a lock held across STT.
 #[tauri::command]
-pub fn rename_local_recording(id: String, title: String) -> Result<(), String> {
+pub async fn rename_local_recording(id: String, title: String) -> Result<(), String> {
     let title = title.trim();
     if title.is_empty() {
         return Err("title must not be empty".to_string());
@@ -1544,6 +2364,7 @@ pub fn rename_local_recording(id: String, title: String) -> Result<(), String> {
         return Err(format!("title must be {MAX_TITLE_CHARS} characters or fewer"));
     }
     let dir = recording_dir(&id)?;
+    let _guard = crate::transcribe::get_recording_lock(&id).lock_owned().await;
     let mut meta = crate::storage::read_meta(&dir)?;
     meta.title = title.to_string();
     // A user rename makes the title intentional — never auto-retitle again.
@@ -1558,6 +2379,279 @@ pub fn rename_local_recording(id: String, title: String) -> Result<(), String> {
         meta.audio_file = Some(new_audio_file);
     }
     crate::storage::write_meta(&dir, &meta)
+}
+
+/// Maximum diarized-speaker label length, in characters. Generous next to
+/// `MAX_TITLE_CHARS` (40): a label may hold a full name plus an email address.
+const MAX_SPEAKER_LABEL_CHARS: usize = 60;
+
+/// List a local recording's diarized speakers (id + current label), read from
+/// `meta.json`. Empty for a recording with no diarized speech.
+#[tauri::command]
+pub fn list_local_speakers(id: String) -> Result<Vec<crate::storage::Participant>, String> {
+    let dir = recording_dir(&id)?;
+    Ok(crate::storage::read_meta(&dir)?.participants)
+}
+
+/// Rename one diarized speaker in a local recording: updates the label in
+/// `meta.json` and `segments.json` (matched by stable `id`, never array
+/// position — an appended clip shifts ids), then re-renders `transcript.md` so
+/// the change is visible immediately.
+///
+/// Returns the re-rendered transcript so the caller can patch its in-memory
+/// copy without a re-read round trip (mirrors `set_vault_task_done`).
+///
+/// Deliberately does NOT touch an already-generated `ari-note.md`: the label is
+/// baked into LLM prose there, and a find/replace over generated text is far
+/// more collision-prone than a document header. The existing "Regenerate notes"
+/// action re-runs generation against the updated transcript.
+///
+/// Refuses while the recording is still `Recording`/`Transcribing`, or while AI
+/// notes are `Pending` on an otherwise-`Done` recording — see the guard below
+/// for why that is a correctness requirement, not a UX nicety.
+///
+/// Async, and holding the recording lock (mirrors `rename_local_recording`):
+/// `transcribe::append_recording_core` reads meta/segments, then runs STT, and
+/// only flips the target to `Transcribing` *after* STT returns — so the status
+/// guard below can't see an append that is mid-STT, and a rename landing in
+/// that window would be silently reverted by the append's stale in-memory
+/// write-back. Taking the same lock the append path already holds across that
+/// whole window serializes the two: whichever gets here first completes and
+/// persists before the other reads `meta`.
+#[tauri::command]
+pub async fn rename_local_speaker(id: String, speaker_id: u32, label: String) -> Result<String, String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err("label must not be empty".to_string());
+    }
+    if label.chars().count() > MAX_SPEAKER_LABEL_CHARS {
+        return Err(format!(
+            "label must be {MAX_SPEAKER_LABEL_CHARS} characters or fewer"
+        ));
+    }
+    // `render_markdown` writes the label into a YAML front-matter list and into
+    // a `**label** [hh:mm:ss]` body header, neither of which survives a newline:
+    // the frontend's `parseLocalTranscript` fails its HEADER regex on the broken
+    // line and drops the *whole* Transcript tab back to raw markdown. The UI's
+    // `<input type="text">` can't produce one, but invoke is a trust boundary.
+    //
+    // U+2028/U+2029 are checked explicitly because `char::is_control` covers
+    // only the `Cc` category, while JavaScript counts both as line terminators
+    // that its `.` never matches — so they break the HEADER regex exactly like
+    // `\n` does, and a paste can carry them into the field.
+    if label
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return Err("label must not contain line breaks or control characters".to_string());
+    }
+    let dir = recording_dir(&id)?;
+    let _guard = crate::transcribe::get_recording_lock(&id).lock_owned().await;
+    let mut meta = crate::storage::read_meta(&dir)?;
+
+    // This command is the first writer of `transcript.md` outside the
+    // transcription pipeline, and the pipeline is not prepared for a second
+    // one. Two concrete hazards, both of which this guard closes:
+    //
+    //  1. `transcribe::process_notes` snapshots `transcript.md` at start and
+    //     discards its own LLM result if the file changed, assuming "a newer
+    //     run owns the result". A rename changes the file without spawning a
+    //     replacement run, so the notes run is silently destroyed and the
+    //     recording is wedged at `NotesStatus::Pending` forever: no note, no
+    //     `notes_error`, no Retry, no Regenerate — and `delete_local_recording`
+    //     refuses `Pending`, so it can't even be removed from inside the app.
+    //  2. `storage::write_atomic` uses a fixed temp path and (per its own doc
+    //     comment) requires callers to serialize concurrent writers to a path.
+    //     Rename is a new concurrent caller against the pipeline's writes.
+    //
+    // So: do not remove this as a mere UX nicety. It is what serializes rename
+    // against the pipeline. Re-spawning notes generation instead would burn the
+    // user's on-device LLM time on every rename, and the spec does not ask for
+    // it — the stale note is reconciled by the existing "Regenerate notes".
+    //
+    // Same shape and wording as `delete_local_recording`'s guard, including
+    // scoping the notes check to `Done`: a `Failed` recording never reached
+    // notes generation, so checking it would make a failed transcription
+    // permanently unrenamable.
+    //
+    // The clip-append path's STT window (`transcribe::append_recording_core`
+    // reads meta/segments, then runs STT, and only flips status to
+    // `Transcribing` *after* STT returns, so this status check alone can't see
+    // it) is closed by the recording-lock guard above, not by this check.
+    if matches!(
+        meta.status,
+        crate::storage::RecordingStatus::Recording | crate::storage::RecordingStatus::Transcribing
+    ) {
+        return Err(
+            "this recording is still being processed — try again once it finishes".to_string(),
+        );
+    }
+    if meta.status == crate::storage::RecordingStatus::Done {
+        let has_note =
+            dir.join("ari-note.md").is_file() || crate::vault::find_note(&id)?.is_some();
+        let notes_status = crate::storage::derive_notes_status(
+            has_note,
+            meta.notes_error.as_deref(),
+            meta.notes_in_progress,
+        );
+        if notes_status == crate::storage::NotesStatus::Pending {
+            return Err(
+                "AI notes are still generating for this recording — try again once they finish"
+                    .to_string(),
+            );
+        }
+    }
+
+    let participant = meta
+        .participants
+        .iter_mut()
+        .find(|p| p.id == speaker_id)
+        .ok_or_else(|| format!("unknown speaker id: {speaker_id}"))?;
+    participant.label = label.to_string();
+
+    // `transcript.md` is a pure render of meta + segments, so a recording made
+    // before `segments.json` existed can't be re-rendered here. Checked before
+    // any write, so nothing is left half-applied.
+    let mut segments = crate::storage::read_segments(&dir)?.ok_or_else(|| {
+        "this recording predates structured transcripts and can't be renamed".to_string()
+    })?;
+    if let Some(p) = segments.participants.iter_mut().find(|p| p.id == speaker_id) {
+        p.label = label.to_string();
+    }
+    // Segments before meta, deliberately. The clip-append path re-derives
+    // `meta.participants` from `segments.json`
+    // (`transcribe::append_recording_core`: read segments, append the clip's
+    // participants, then `meta.participants = existing.participants`), so if
+    // the process dies between these two writes the rename survives in
+    // `segments.json` and a later append propagates it back into `meta.json` —
+    // it self-heals toward what the user asked for. Meta-first would invert
+    // that: the rename would live only in `meta.json` and the next append would
+    // overwrite it from the un-renamed `segments.json`.
+    crate::storage::write_segments(&dir, &segments)?;
+    crate::storage::write_meta(&dir, &meta)?;
+
+    let md = crate::storage::render_markdown(&meta, &segments.segments);
+    crate::storage::write_transcript(&dir, &md)?;
+    Ok(md)
+}
+
+/// Create a local recording's on-disk identity the moment capture starts, so
+/// rename / status / list all work *during* the recording instead of only after
+/// Stop. Before this, `meta.json` was written only by finalize, and a
+/// mid-recording rename failed with "recording does not exist".
+///
+/// Idempotent and cheap to call unconditionally: when the recorder resolved an
+/// append target (a prior `Done` recording inside the 5-minute window), that
+/// directory already has a real `meta.json` and is left exactly as it is.
+///
+/// `title` comes from the frontend's `timestampTitle(createdAt)` — the same
+/// string `LocalBackend.finalizeRecording` passes — so the row's label does not
+/// change when the recording stops. It is clamped (not rejected) to
+/// `MAX_TITLE_CHARS`: an over-long title is a cosmetic problem, and failing here
+/// would cost the user their rename affordance for the whole session.
+///
+/// The stub's `status: Recording` deliberately fails
+/// `storage::most_recent_appendable`'s `status == Done` check, so a recording
+/// can never pick *itself* as an append target.
+/// Write a capture-start `meta.json` stub (`status: Recording`) into `dir`.
+/// Shared by `local_begin_recording` and `transcribe::checkpoint_core`, which
+/// recreates the stub when the capture-start write failed.
+pub fn write_recording_stub(
+    dir: &std::path::Path,
+    id: &str,
+    created_at: &str,
+    title: &str,
+) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("create recording dir: {e}"))?;
+    let trimmed = title.trim();
+    let title: String = if trimmed.is_empty() {
+        id.to_string()
+    } else {
+        trimmed.chars().take(MAX_TITLE_CHARS).collect()
+    };
+    let meta = crate::storage::RecordingMeta {
+        id: id.to_string(),
+        title,
+        created_at: created_at.to_string(),
+        duration_seconds: 0,
+        status: crate::storage::RecordingStatus::Recording,
+        language: None,
+        participants: vec![],
+        model_version: None,
+        error: None,
+        notes_error: None,
+        last_clip_end_at: None,
+        // Audio lands in the vault at finalize; there is nothing to point at yet.
+        audio_file: None,
+        notes_written: None,
+        notes_in_progress: false,
+        title_is_default: true,
+        preview: None,
+    notes_model: None,
+    };
+    crate::storage::write_meta(dir, &meta)
+}
+
+#[tauri::command]
+pub fn local_begin_recording(
+    id: String,
+    created_at: String,
+    title: String,
+) -> Result<(), String> {
+    // Rejects traversal ids before any path join (same guard as the note writers).
+    let dir = recording_dir(&id)?;
+    if crate::storage::read_meta(&dir).is_ok() {
+        return Ok(()); // append target, or a re-entrant call: keep what's there
+    }
+    write_recording_stub(&dir, &id, &created_at, &title)
+}
+
+/// Permanently delete a local recording: its vault note and audio attachment,
+/// then its own directory (`meta.json`, `transcript.md`, `segments.json`, the
+/// user note, and any legacy `ari-note.md` / `recording.mp3`).
+///
+/// Refuses while the recording is still `Recording` or `Transcribing`, or
+/// while AI notes are still `Pending` on an otherwise-`Done` recording: those
+/// pipelines run in detached tasks that would re-create files underneath the
+/// delete — and because `write_note` targets the vault root (which survives),
+/// a deleted note could reappear in Obsidian with no library row pointing at
+/// it. The UI hides the action in those states; this is defense in depth.
+///
+/// Vault artifacts go first on purpose. If that step fails nothing is lost and
+/// the library row remains as a retry handle; if the directory removal fails
+/// the row still remains, and a retry is idempotent. The reverse order could
+/// orphan a vault note with no way to reach it from the UI.
+#[tauri::command]
+pub fn delete_local_recording(id: String) -> Result<(), String> {
+    let dir = recording_dir(&id)?;
+    let meta = crate::storage::read_meta(&dir)?;
+    if matches!(
+        meta.status,
+        crate::storage::RecordingStatus::Recording | crate::storage::RecordingStatus::Transcribing
+    ) {
+        return Err("this recording is still being processed — try again once it finishes".to_string());
+    }
+    if meta.status == crate::storage::RecordingStatus::Done {
+        // Same derivation as `local_recording_status`. A `Failed` recording
+        // never reached notes generation, so this check is scoped to `Done` —
+        // otherwise a failed transcription (no note, no notes_error) would
+        // misread as notes-pending and become permanently undeletable.
+        let has_note =
+            dir.join("ari-note.md").is_file() || crate::vault::find_note(&id)?.is_some();
+        let notes_status = crate::storage::derive_notes_status(
+            has_note,
+            meta.notes_error.as_deref(),
+            meta.notes_in_progress,
+        );
+        if notes_status == crate::storage::NotesStatus::Pending {
+            return Err(
+                "AI notes are still generating for this recording — try again once they finish"
+                    .to_string(),
+            );
+        }
+    }
+    crate::vault::delete_recording_artifacts(&id, meta.audio_file.as_deref())?;
+    std::fs::remove_dir_all(&dir).map_err(|e| format!("delete recording files: {e}"))
 }
 
 /// Read the user-authored local note artifact used by the Library editor.
@@ -1634,7 +2728,7 @@ pub async fn create_library_window(app: tauri::AppHandle) -> Result<(), String> 
 }
 
 /// Make the Meetings window visible and put it at the front of the user's
-/// current workspace. Windows can reject foreground activation while a native
+/// current workspace. The OS can reject foreground activation while a native
 /// tray menu is still dismissing, so briefly enter the topmost band and retry
 /// focus after the menu has had time to close. The window is then returned to
 /// normal z-order; this is a raise operation, not permanent always-on-top.
@@ -1642,48 +2736,42 @@ fn present_library_window(win: &tauri::WebviewWindow) -> Result<(), String> {
     win.unminimize().map_err(|e| e.to_string())?;
     win.show().map_err(|e| e.to_string())?;
 
-    #[cfg(target_os = "windows")]
-    {
-        let mut presentation_generation = LIBRARY_PRESENTATION_GENERATION
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        win.set_always_on_top(true).map_err(|e| e.to_string())?;
-        if let Err(error) = win.set_focus() {
-            eprintln!("Initial Meetings window focus was deferred: {error}");
-        }
-
-        *presentation_generation = presentation_generation.wrapping_add(1);
-        let generation = *presentation_generation;
-        drop(presentation_generation);
-
-        let win = win.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            let presentation_generation = LIBRARY_PRESENTATION_GENERATION
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if *presentation_generation != generation {
-                // Superseded by a newer presentation call; let its own
-                // deferred task own the cleanup instead.
-                return;
-            }
-            if let Err(error) = win.set_focus() {
-                eprintln!("Failed to focus Meetings window after tray dismissal: {error}");
-            }
-            if let Err(error) = win.set_always_on_top(false) {
-                eprintln!("Failed to restore normal Meetings window z-order: {error}, retrying");
-                if let Err(retry_error) = win.set_always_on_top(false) {
-                    eprintln!(
-                        "Failed to restore normal Meetings window z-order after retry: {retry_error}"
-                    );
-                }
-            }
-        });
-        return Ok(());
+    let mut presentation_generation = LIBRARY_PRESENTATION_GENERATION
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    win.set_always_on_top(true).map_err(|e| e.to_string())?;
+    if let Err(error) = win.set_focus() {
+        eprintln!("Initial Meetings window focus was deferred: {error}");
     }
 
-    #[cfg(not(target_os = "windows"))]
-    win.set_focus().map_err(|e| e.to_string())
+    *presentation_generation = presentation_generation.wrapping_add(1);
+    let generation = *presentation_generation;
+    drop(presentation_generation);
+
+    let win = win.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let presentation_generation = LIBRARY_PRESENTATION_GENERATION
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *presentation_generation != generation {
+            // Superseded by a newer presentation call; let its own
+            // deferred task own the cleanup instead.
+            return;
+        }
+        if let Err(error) = win.set_focus() {
+            eprintln!("Failed to focus Meetings window after tray dismissal: {error}");
+        }
+        if let Err(error) = win.set_always_on_top(false) {
+            eprintln!("Failed to restore normal Meetings window z-order: {error}, retrying");
+            if let Err(retry_error) = win.set_always_on_top(false) {
+                eprintln!(
+                    "Failed to restore normal Meetings window z-order after retry: {retry_error}"
+                );
+            }
+        }
+    });
+    Ok(())
 }
 
 /// Open (or focus) the meetings library window. Shared by the
@@ -1703,11 +2791,29 @@ pub(crate) fn open_library_window(app: &tauri::AppHandle) -> Result<(), String> 
     // extend under the traffic lights, so the in-app panel toggle can sit on
     // the same row, just to the right of them.
     #[cfg(target_os = "macos")]
-    let builder =
-        WebviewWindowBuilder::new(app, "library", WebviewUrl::App("/#/library".into()))
+    let builder = {
+        // Under the macOS theme the window is transparent with the native
+        // sidebar vibrancy; the page learns of it via ?material=sidebar.
+        let sidebar = crate::window_style::library_uses_sidebar_material(
+            crate::window_style::stored_theme(app).as_deref(),
+        );
+        let url = if sidebar { "/#/library?material=sidebar" } else { "/#/library" };
+        let builder = WebviewWindowBuilder::new(app, "library", WebviewUrl::App(url.into()))
             .title("Meetings")
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true);
+        if sidebar {
+            use tauri::window::{Effect, EffectState, EffectsBuilder};
+            builder.transparent(true).effects(
+                EffectsBuilder::new()
+                    .effect(Effect::Sidebar)
+                    .state(EffectState::FollowsWindowActiveState)
+                    .build(),
+            )
+        } else {
+            builder
+        }
+    };
     // Tauri's overlay title-bar style is macOS-only. Its supported Windows
     // custom-titlebar path is an undecorated window plus webview controls;
     // shadow(true) restores the Windows 11 border, rounded corners and shadow.
@@ -1812,12 +2918,69 @@ pub fn share_text_native(_text: String, _anchor: ShareAnchor) -> Result<(), Stri
 mod tests {
     use super::*;
 
+    /// Empty the process-wide sign-in slot, whoever owns the attempt in it.
+    fn clear_sign_in_slot() {
+        PENDING_SIGN_IN.lock().unwrap().take();
+    }
+
+    // A recording requested while the pill still holds the window slot is
+    // dropped after the yield timeout. What the user is told about it must match
+    // the state the pill is actually in (#320).
+    #[test]
+    fn yield_expiry_distinguishes_a_recording_pill_from_an_uploading_one() {
+        assert_eq!(yield_expired_payload(true, Some(42))["reason"], "capturing");
+        assert_eq!(yield_expired_payload(false, Some(42))["reason"], "uploading");
+    }
+
+    #[test]
+    fn yield_expiry_names_the_meeting_holding_the_recorder() {
+        assert_eq!(yield_expired_payload(false, Some(42))["meetingId"], 42);
+    }
+
+    #[test]
+    fn yield_expiry_reports_an_ad_hoc_recording_with_no_meeting() {
+        // Local ad-hoc recordings carry no meeting id; the frontend falls back
+        // to unnamed copy rather than inventing one.
+        assert!(yield_expired_payload(true, None)["meetingId"].is_null());
+    }
+
     #[test]
     fn desktop_auth_redirect_encodes_port_and_nonce() {
         assert_eq!(
             desktop_auth_redirect(51234, "abc123"),
             "/desktop-auth?callback_port=51234&nonce=abc123"
         );
+    }
+
+    #[test]
+    fn google_prepare_state_body_is_unchanged() {
+        let redirect = "/desktop-auth?callback_port=51234&nonce=abc123";
+        assert_eq!(
+            SignInProvider::Google.prepare_state_body(redirect),
+            serde_json::json!({
+                "integration": "google-signin",
+                "scopes": ["calendar-readonly"],
+                "newUserSignupIntent": "personal_unless_domain_autojoin",
+                "redirect": redirect,
+            })
+        );
+    }
+
+    #[test]
+    fn microsoft_prepare_state_body_is_identity_only() {
+        // The server ignores `scopes` for Microsoft sign-in; sending one would
+        // suggest a Calendar grant that never happens.
+        let redirect = "/desktop-auth?callback_port=51234&nonce=abc123";
+        let body = SignInProvider::Microsoft.prepare_state_body(redirect);
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "integration": "microsoft-signin",
+                "newUserSignupIntent": "personal_unless_domain_autojoin",
+                "redirect": redirect,
+            })
+        );
+        assert!(body.get("scopes").is_none());
     }
 
     #[test]
@@ -1841,27 +3004,48 @@ mod tests {
 
     #[test]
     fn sign_in_attempt_cancel_during_prepare_is_not_dropped() {
-        let id = begin_sign_in_attempt();
+        let (id, _) = begin_sign_in_attempt(BrowserFlow::SignIn, "settings");
         assert!(sign_in_attempt_active(id));
 
         // Cancel arrives before the loopback listener task exists (still
         // awaiting prepare-state) — it must still find something to cancel
         // instead of silently no-oping.
-        assert!(abort_pending_sign_in());
+        assert!(abort_pending_sign_in("settings").is_some());
         assert!(!sign_in_attempt_active(id));
 
         // A cancel with nothing pending is a no-op, not an error.
-        assert!(!abort_pending_sign_in());
+        assert!(abort_pending_sign_in("settings").is_none());
+    }
+
+    #[test]
+    fn cancel_reports_the_flow_that_was_pending() {
+        // Cancel must resolve the promise that is actually waiting: the two
+        // flows listen on different events, so emitting an oauth-result over a
+        // pending calendar connect would hang the frontend until the timeout.
+        begin_sign_in_attempt(BrowserFlow::SignIn, "settings");
+        assert_eq!(abort_pending_sign_in("settings"), Some(BrowserFlow::SignIn));
+
+        begin_sign_in_attempt(BrowserFlow::CalendarConnect, "settings");
+        assert_eq!(
+            abort_pending_sign_in("settings"),
+            Some(BrowserFlow::CalendarConnect)
+        );
+
+        assert_eq!(BrowserFlow::SignIn.result_event(), "oauth-result");
+        assert_eq!(
+            BrowserFlow::CalendarConnect.result_event(),
+            "calendar-connect-result"
+        );
     }
 
     #[test]
     fn retire_sign_in_attempt_only_clears_the_matching_slot() {
-        let id = begin_sign_in_attempt();
+        let (id, _) = begin_sign_in_attempt(BrowserFlow::SignIn, "settings");
 
         // A superseded attempt's retire is a no-op — its slot is already gone
         // (or belongs to a newer attempt), so it must not clear the winner's
         // state or report success.
-        let superseded_id = begin_sign_in_attempt();
+        let (superseded_id, _) = begin_sign_in_attempt(BrowserFlow::SignIn, "settings");
         assert!(!retire_sign_in_attempt(id));
         assert!(sign_in_attempt_active(superseded_id));
 
@@ -1873,13 +3057,151 @@ mod tests {
         assert!(!retire_sign_in_attempt(superseded_id));
     }
 
+    #[test]
+    fn attempt_guard_retires_the_slot_when_the_prologue_fails() {
+        // Every fallible step between begin and the listener task's spawn —
+        // bind, prepare-state, URL validation, open_url — used to leave the
+        // attempt parked in the slot, so a later cancel emitted a result for
+        // a flow that had already failed.
+        let id = {
+            let (attempt, _) = SignInAttemptGuard::begin(BrowserFlow::CalendarConnect, "settings");
+            let id = attempt.id();
+            assert!(sign_in_attempt_active(id));
+            id // guard drops here, as it would on an early `?` return
+        };
+        assert!(!sign_in_attempt_active(id));
+        assert!(abort_pending_sign_in("settings").is_none());
+    }
+
+    #[test]
+    fn released_attempt_survives_the_guard_going_out_of_scope() {
+        // Once the listener task owns the attempt, the guard must keep its
+        // hands off: retiring here would strand the frontend's waiter.
+        let id = {
+            let (attempt, _) = SignInAttemptGuard::begin(BrowserFlow::SignIn, "onboarding");
+            attempt.release()
+        };
+        assert!(sign_in_attempt_active(id));
+        assert_eq!(abort_pending_sign_in("onboarding"), Some(BrowserFlow::SignIn));
+    }
+
+    #[test]
+    fn attempt_guard_drop_never_retires_a_newer_attempt() {
+        // A superseded prologue failing late must not clear the winner's slot.
+        let (stale, _) = SignInAttemptGuard::begin(BrowserFlow::SignIn, "onboarding");
+        let (winner, _) = begin_sign_in_attempt(BrowserFlow::CalendarConnect, "settings");
+        drop(stale);
+        assert!(sign_in_attempt_active(winner));
+        assert!(retire_sign_in_attempt(winner));
+    }
+
+    #[test]
+    fn begin_sign_in_attempt_reports_the_attempt_it_supersedes() {
+        // Start from an empty slot: the slot is process-wide.
+        clear_sign_in_slot();
+
+        let (_, prev) = begin_sign_in_attempt(BrowserFlow::SignIn, "onboarding");
+        assert_eq!(prev, None);
+
+        // Settings supersedes Onboarding's abandoned attempt. The caller needs
+        // the previous flow and owner to tell that window it was canceled.
+        let (_, prev) = begin_sign_in_attempt(BrowserFlow::SignIn, "settings");
+        assert_eq!(prev, Some((BrowserFlow::SignIn, "onboarding".to_string())));
+
+        // The Meetings window's popover can supersede Settings the same way.
+        let (_, prev) = begin_sign_in_attempt(BrowserFlow::SignIn, "library");
+        assert_eq!(prev, Some((BrowserFlow::SignIn, "settings".to_string())));
+
+        let (attempt, prev) = SignInAttemptGuard::begin(BrowserFlow::CalendarConnect, "onboarding");
+        assert_eq!(prev, Some((BrowserFlow::SignIn, "library".to_string())));
+        drop(attempt);
+        assert_eq!(abort_pending_sign_in("onboarding"), None);
+    }
+
+    #[test]
+    fn abort_pending_sign_in_cancels_the_owners_attempt() {
+        clear_sign_in_slot();
+        let (id, _) = begin_sign_in_attempt(BrowserFlow::CalendarConnect, "settings");
+        assert_eq!(
+            abort_pending_sign_in("settings"),
+            Some(BrowserFlow::CalendarConnect)
+        );
+        assert!(!sign_in_attempt_active(id));
+        assert_eq!(abort_pending_sign_in("settings"), None);
+    }
+
+    #[test]
+    fn abort_pending_sign_in_leaves_another_windows_attempt_running() {
+        // Settings' stale Cancel must not abort the attempt the Meetings
+        // window's popover started after superseding it.
+        clear_sign_in_slot();
+        let (id, _) = begin_sign_in_attempt(BrowserFlow::SignIn, "library");
+        assert_eq!(abort_pending_sign_in("settings"), None);
+        assert!(sign_in_attempt_active(id));
+
+        assert_eq!(abort_pending_sign_in("library"), Some(BrowserFlow::SignIn));
+        assert!(!sign_in_attempt_active(id));
+    }
+
+    #[test]
+    fn superseded_notice_goes_to_a_different_owner() {
+        assert_eq!(
+            superseded_notice(
+                Some((BrowserFlow::SignIn, "onboarding".to_string())),
+                BrowserFlow::SignIn,
+                "settings",
+            ),
+            Some((BrowserFlow::SignIn, "onboarding".to_string()))
+        );
+        assert_eq!(
+            superseded_notice(
+                Some((BrowserFlow::CalendarConnect, "onboarding".to_string())),
+                BrowserFlow::SignIn,
+                "settings",
+            ),
+            Some((BrowserFlow::CalendarConnect, "onboarding".to_string()))
+        );
+    }
+
+    #[test]
+    fn superseded_notice_goes_to_the_same_owner_for_a_different_flow() {
+        // The previous flow listens on a different event, so the notice can't
+        // reach the new attempt's listener.
+        assert_eq!(
+            superseded_notice(
+                Some((BrowserFlow::CalendarConnect, "settings".to_string())),
+                BrowserFlow::SignIn,
+                "settings",
+            ),
+            Some((BrowserFlow::CalendarConnect, "settings".to_string()))
+        );
+    }
+
+    #[test]
+    fn superseded_notice_is_skipped_for_the_same_owner_and_flow() {
+        // The window's new invocation already listens on the same event, so a
+        // cancel there would resolve the new attempt's promise.
+        assert_eq!(
+            superseded_notice(
+                Some((BrowserFlow::SignIn, "settings".to_string())),
+                BrowserFlow::SignIn,
+                "settings",
+            ),
+            None
+        );
+        assert_eq!(
+            superseded_notice(None, BrowserFlow::SignIn, "settings"),
+            None
+        );
+    }
+
     #[tokio::test]
     async fn sign_in_attempt_out_of_order_completion_supersedes_cleanly() {
-        let first_id = begin_sign_in_attempt();
+        let (first_id, _) = begin_sign_in_attempt(BrowserFlow::SignIn, "settings");
         // A second attempt starts (e.g. the user retried) before the first's
         // prepare-state call returned, superseding it before it ever got a
         // listener handle.
-        let second_id = begin_sign_in_attempt();
+        let (second_id, _) = begin_sign_in_attempt(BrowserFlow::SignIn, "settings");
         assert!(!sign_in_attempt_active(first_id));
         assert!(sign_in_attempt_active(second_id));
 
@@ -1898,7 +3220,7 @@ mod tests {
         attach_sign_in_handle(second_id, handle);
         assert!(sign_in_attempt_active(second_id));
 
-        assert!(abort_pending_sign_in());
+        assert!(abort_pending_sign_in("settings").is_some());
         assert!(!sign_in_attempt_active(second_id));
     }
 
@@ -1906,12 +3228,39 @@ mod tests {
     fn parse_loopback_callback_extracts_token_and_nonce() {
         assert_eq!(
             parse_loopback_callback("GET /callback?token=tok123&nonce=n456 HTTP/1.1"),
-            Some(("tok123".into(), "n456".into()))
+            Some((LoopbackDelivery::Token("tok123".into()), "n456".into()))
         );
         // Percent-encoded values are decoded.
         assert_eq!(
             parse_loopback_callback("GET /callback?token=a%2Bb&nonce=n HTTP/1.1"),
-            Some(("a+b".into(), "n".into()))
+            Some((LoopbackDelivery::Token("a+b".into()), "n".into()))
+        );
+    }
+
+    #[test]
+    fn parse_loopback_callback_accepts_token_less_status_delivery() {
+        // The Workspace connect hop delivers no token, only a status marker.
+        assert_eq!(
+            parse_loopback_callback("GET /callback?status=connected&nonce=n456 HTTP/1.1"),
+            Some((LoopbackDelivery::Status("connected".into()), "n456".into()))
+        );
+        // Granular consent lets the user untick Calendar and still complete.
+        assert_eq!(
+            parse_loopback_callback("GET /callback?status=no_calendar_scope&nonce=n HTTP/1.1"),
+            Some((
+                LoopbackDelivery::Status("no_calendar_scope".into()),
+                "n".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn parse_loopback_callback_prefers_token_over_status() {
+        // A status parameter must never downgrade a sign-in delivery into the
+        // token-less path, or a forged status could strand the exchange.
+        assert_eq!(
+            parse_loopback_callback("GET /callback?token=tok&status=connected&nonce=n HTTP/1.1"),
+            Some((LoopbackDelivery::Token("tok".into()), "n".into()))
         );
     }
 
@@ -1923,6 +3272,10 @@ mod tests {
         assert_eq!(parse_loopback_callback("GET /callback?token=t HTTP/1.1"), None);
         assert_eq!(parse_loopback_callback("GET /callback?nonce=n HTTP/1.1"), None);
         assert_eq!(parse_loopback_callback("GET /callback?token=&nonce=n HTTP/1.1"), None);
+        // A status delivery still requires the nonce, and an empty status is
+        // no more acceptable than an empty token.
+        assert_eq!(parse_loopback_callback("GET /callback?status=connected HTTP/1.1"), None);
+        assert_eq!(parse_loopback_callback("GET /callback?status=&nonce=n HTTP/1.1"), None);
         assert_eq!(parse_loopback_callback(""), None);
     }
 
@@ -1934,7 +3287,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
 
         let accept = tokio::spawn(async move {
-            accept_loopback_callback(&listener, "goodnonce").await
+            accept_loopback_callback(&listener, "goodnonce", BrowserFlow::SignIn, "main").await
         });
 
         let send = |req: String| async move {
@@ -1954,8 +3307,59 @@ mod tests {
         assert!(real.starts_with("HTTP/1.1 200"));
         // The success page never echoes the token.
         assert!(!real.contains("tok123"));
+        // Sign-in is the one flow whose page may claim a sign-in happened.
+        assert!(real.contains("re signed in"));
 
-        assert_eq!(accept.await.unwrap().unwrap(), "tok123");
+        assert_eq!(
+            accept.await.unwrap().unwrap(),
+            LoopbackDelivery::Token("tok123".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn accept_loopback_callback_returns_token_less_status_delivery() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let accept = tokio::spawn(async move {
+            accept_loopback_callback(&listener, "goodnonce", BrowserFlow::CalendarConnect, "main")
+                .await
+        });
+
+        let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        conn.write_all(b"GET /callback?status=connected&nonce=goodnonce HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap();
+        let mut resp = String::new();
+        conn.read_to_string(&mut resp).await.unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200"));
+        // The connect hop runs while the user is already signed in, so its page
+        // must not report a sign-in, and it must stay neutral about the grant —
+        // the browser lands here even when Calendar was left unticked.
+        assert!(!resp.contains("signed in"));
+        assert!(!resp.contains("Calendar"));
+        assert!(resp.contains("You can close this tab"));
+
+        assert_eq!(
+            accept.await.unwrap().unwrap(),
+            LoopbackDelivery::Status("connected".into())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn callback_success_pages_hand_back_to_the_app_scheme() {
+        let return_url = format!("{}://return", crate::deep_link::APP_URL_SCHEME);
+        for flow in [BrowserFlow::SignIn, BrowserFlow::CalendarConnect] {
+            let page = flow.callback_ok_response();
+            // Redirects on load (the browser's "Open oats?" prompt)…
+            assert!(page.contains(&format!("location.href=\"{return_url}\"")), "{flow:?}");
+            // …with a link for a browser that blocks the automatic redirect.
+            assert!(page.contains(&format!("href=\"{return_url}\"")), "{flow:?}");
+        }
+        assert!(!CALLBACK_NOT_FOUND_RESPONSE.contains("oats://"));
     }
 
     #[test]
@@ -1989,22 +3393,17 @@ mod tests {
 
     #[test]
     fn waveform_url_appends_flags_with_correct_separators() {
-        assert_eq!(waveform_url(None, false, false, None, false), "/#/waveform");
-        assert_eq!(waveform_url(Some(42), false, false, None, false), "/#/waveform?meetingId=42");
-        assert_eq!(waveform_url(None, true, false, None, false), "/#/waveform?auto=1");
-        assert_eq!(waveform_url(None, true, true, None, false), "/#/waveform?auto=1&pillHidden=1");
-        assert_eq!(waveform_url(None, false, true, None, false), "/#/waveform?pillHidden=1");
-        assert_eq!(
-            waveform_url(Some(7), true, true, None, false),
-            "/#/waveform?meetingId=7&auto=1&pillHidden=1"
-        );
+        assert_eq!(waveform_url(None, false, None, false), "/#/waveform");
+        assert_eq!(waveform_url(Some(42), false, None, false), "/#/waveform?meetingId=42");
+        assert_eq!(waveform_url(None, true, None, false), "/#/waveform?auto=1");
+        assert_eq!(waveform_url(Some(7), true, None, false), "/#/waveform?meetingId=7&auto=1");
         // Local continue: the append target id rides on the URL like the flags.
         assert_eq!(
-            waveform_url(None, false, false, Some("2026-06-02T10-00-00Z"), false),
+            waveform_url(None, false, Some("2026-06-02T10-00-00Z"), false),
             "/#/waveform?localAppendId=2026-06-02T10-00-00Z"
         );
         assert_eq!(
-            waveform_url(None, true, false, Some("abc"), false),
+            waveform_url(None, true, Some("abc"), false),
             "/#/waveform?localAppendId=abc&auto=1"
         );
     }
@@ -2012,16 +3411,13 @@ mod tests {
     #[test]
     fn waveform_url_appends_force_new_flag() {
         // force_new rides on the URL the same way localAppendId does.
-        assert_eq!(waveform_url(None, false, false, None, true), "/#/waveform?forceNew=1");
-        assert_eq!(
-            waveform_url(None, true, true, None, true),
-            "/#/waveform?forceNew=1&auto=1&pillHidden=1"
-        );
+        assert_eq!(waveform_url(None, false, None, true), "/#/waveform?forceNew=1");
+        assert_eq!(waveform_url(None, true, None, true), "/#/waveform?forceNew=1&auto=1");
         // Both localAppendId and forceNew can theoretically be present (an
         // explicit continue still wins in finalize_core_with_target); the URL
         // just carries whatever flags it's given.
         assert_eq!(
-            waveform_url(Some(7), false, false, Some("2026-06-02T10-00-00Z"), true),
+            waveform_url(Some(7), false, Some("2026-06-02T10-00-00Z"), true),
             "/#/waveform?meetingId=7&localAppendId=2026-06-02T10-00-00Z&forceNew=1"
         );
     }
@@ -2052,6 +3448,9 @@ mod tests {
         assert!(recording_dir("a\\b").is_err());
         assert!(recording_dir("C:foo").is_err());
         assert!(recording_dir("foo/../bar").is_err());
+        // "." slips past a `..`-only check but resolves to the recordings root
+        // itself — which `delete_local_recording` would try to remove wholesale.
+        assert!(recording_dir(".").is_err());
     }
 
     #[test]
@@ -2159,6 +3558,62 @@ mod tests {
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
+    #[test]
+    fn list_vault_tasks_groups_tasks_by_recording() {
+        // SAFETY: command tests run with --test-threads=1, so the process-wide
+        // ARISO_ROOT mutation below has no concurrent writer.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        crate::vault::ensure_vault().unwrap();
+
+        let mut meta = test_meta("2026-06-02T14-30-05Z");
+        meta.title = "Standup".into();
+        crate::vault::write_note(
+            "2026-06-02 Standup",
+            &meta,
+            "2026-06-02 Standup.mp3",
+            "## Action Items\n*   Ship the RFC\n*   Email legal\n",
+        )
+        .unwrap();
+
+        let mut done = test_meta("2026-06-03T09-00-00Z");
+        done.title = "Retro".into();
+        crate::vault::write_note(
+            "2026-06-03 Retro",
+            &done,
+            "2026-06-03 Retro.mp3",
+            "## Action Items\n- [x] Nothing left ➕ 2026-06-03\n",
+        )
+        .unwrap();
+
+        // Junk in the vault must be skipped, not fail the call.
+        std::fs::write(crate::vault::vault_root().unwrap().join("scratch.md"), "no front-matter").unwrap();
+
+        let groups = list_vault_tasks().unwrap();
+
+        // Both recordings come back, sorted by id; done tasks are included so
+        // the Todos view can show them under Completed.
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].oats_id, "2026-06-02T14-30-05Z");
+        let texts: Vec<&str> = groups[0].tasks.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, vec!["Ship the RFC", "Email legal"]);
+        assert!(groups[0].tasks.iter().all(|t| !t.done && t.line.is_some()));
+        assert_eq!(groups[1].oats_id, "2026-06-03T09-00-00Z");
+        assert_eq!(groups[1].tasks.len(), 1);
+        assert!(groups[1].tasks[0].done);
+
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn list_vault_tasks_is_empty_when_the_vault_has_no_notes() {
+        // SAFETY: as above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        assert!(list_vault_tasks().unwrap().is_empty());
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
     fn test_meta(id: &str) -> crate::storage::RecordingMeta {
         crate::storage::RecordingMeta {
             id: id.into(),
@@ -2174,12 +3629,15 @@ mod tests {
             last_clip_end_at: None,
             audio_file: None,
             notes_written: None,
+            notes_in_progress: false,
             title_is_default: false,
+            preview: None,
+        notes_model: None,
         }
     }
 
-    #[test]
-    fn rename_clears_title_is_default() {
+    #[tokio::test]
+    async fn rename_clears_title_is_default() {
         // SAFETY: command tests run with --test-threads=1 (see plan conventions),
         // so the process-wide ARISO_ROOT mutation below has no concurrent writer.
         let tmp = tempfile::tempdir().unwrap();
@@ -2191,7 +3649,7 @@ mod tests {
         meta.audio_file = None; // legacy path: skip vault propagation
         crate::storage::write_meta(&dir, &meta).unwrap();
 
-        rename_local_recording(id.to_string(), "My Real Title".to_string()).unwrap();
+        rename_local_recording(id.to_string(), "My Real Title".to_string()).await.unwrap();
 
         let after = crate::storage::read_meta(&dir).unwrap();
         unsafe { std::env::remove_var("ARISO_ROOT"); }
@@ -2228,8 +3686,8 @@ mod tests {
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
-    #[test]
-    fn rename_local_recording_updates_title_in_meta() {
+    #[tokio::test]
+    async fn rename_local_recording_updates_title_in_meta() {
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: env mutation requires `--test-threads=1` so no concurrent
         // env access races with these calls (same convention as transcribe).
@@ -2240,7 +3698,7 @@ mod tests {
 
         // Quotes round-trip through meta.json (serde escapes them); whitespace
         // is trimmed before saving. Only `title` changes.
-        rename_local_recording(id.to_string(), "  Team sync \"Q2\"  ".to_string()).unwrap();
+        rename_local_recording(id.to_string(), "  Team sync \"Q2\"  ".to_string()).await.unwrap();
 
         let meta = crate::storage::read_meta(&dir).unwrap();
         assert_eq!(meta.title, "Team sync \"Q2\"");
@@ -2249,8 +3707,8 @@ mod tests {
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
-    #[test]
-    fn rename_local_recording_propagates_to_vault() {
+    #[tokio::test]
+    async fn rename_local_recording_propagates_to_vault() {
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: env mutation requires `--test-threads=1`.
         unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
@@ -2262,7 +3720,7 @@ mod tests {
         crate::vault::write_audio("2026-06-02 Old.mp3", b"aud").unwrap();
         crate::vault::write_note("2026-06-02 Old", &meta, "2026-06-02 Old.mp3", "kept body").unwrap();
 
-        rename_local_recording(id.to_string(), "Q2 Sync".to_string()).unwrap();
+        rename_local_recording(id.to_string(), "Q2 Sync".to_string()).await.unwrap();
 
         // meta.audio_file now points at the renamed attachment.
         let meta2 = crate::storage::read_meta(&dir).unwrap();
@@ -2277,15 +3735,15 @@ mod tests {
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
-    #[test]
-    fn rename_local_recording_rejects_empty_title() {
+    #[tokio::test]
+    async fn rename_local_recording_rejects_empty_title() {
         // Validation runs before any filesystem access, so no ARISO_ROOT needed.
-        assert!(rename_local_recording("any-id".to_string(), "".to_string()).is_err());
-        assert!(rename_local_recording("any-id".to_string(), "   ".to_string()).is_err());
+        assert!(rename_local_recording("any-id".to_string(), "".to_string()).await.is_err());
+        assert!(rename_local_recording("any-id".to_string(), "   ".to_string()).await.is_err());
     }
 
-    #[test]
-    fn rename_local_recording_rejects_over_limit_title_but_allows_40() {
+    #[tokio::test]
+    async fn rename_local_recording_rejects_over_limit_title_but_allows_40() {
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: see above.
         unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
@@ -2294,23 +3752,296 @@ mod tests {
         crate::storage::write_meta(&dir, &test_meta(id)).unwrap();
 
         // 41 characters is rejected without touching the file.
-        assert!(rename_local_recording(id.to_string(), "x".repeat(41)).is_err());
+        assert!(rename_local_recording(id.to_string(), "x".repeat(41)).await.is_err());
         assert_eq!(crate::storage::read_meta(&dir).unwrap().title, "Old");
 
         // Exactly 40 characters saves.
-        rename_local_recording(id.to_string(), "x".repeat(40)).unwrap();
+        rename_local_recording(id.to_string(), "x".repeat(40)).await.unwrap();
         assert_eq!(crate::storage::read_meta(&dir).unwrap().title, "x".repeat(40));
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
-    #[test]
-    fn rename_local_recording_rejects_missing_recording() {
+    #[tokio::test]
+    async fn rename_local_recording_rejects_missing_recording() {
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: see above.
         unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
-        let res = rename_local_recording("2026-06-02T14-30-05Z".to_string(), "New".to_string());
+        let res = rename_local_recording("2026-06-02T14-30-05Z".to_string(), "New".to_string()).await;
         assert!(res.is_err());
         unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn local_begin_recording_creates_a_recording_stub() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: env mutation requires `--test-threads=1` so no concurrent
+        // env access races with these calls (same convention as transcribe).
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+
+        local_begin_recording(
+            id.to_string(),
+            "2026-06-02T14:30:05.000Z".to_string(),
+            "Tue Jun 2 @ 2:30PM".to_string(),
+        )
+        .unwrap();
+
+        let meta = crate::storage::read_meta(&recording_dir(id).unwrap()).unwrap();
+        assert_eq!(meta.id, id);
+        assert_eq!(meta.title, "Tue Jun 2 @ 2:30PM");
+        assert_eq!(meta.created_at, "2026-06-02T14:30:05.000Z");
+        assert_eq!(meta.duration_seconds, 0);
+        assert_eq!(meta.status, crate::storage::RecordingStatus::Recording);
+        assert!(meta.title_is_default);
+        assert_eq!(meta.audio_file, None);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    /// The 5-minute-window resolve can hand back a *prior* recording as the
+    /// append target. That recording already has real content; the stub write
+    /// must never overwrite it.
+    #[test]
+    fn local_begin_recording_leaves_an_existing_recording_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+        let dir =
+            crate::storage::create_recording_dir(&crate::vault::meta_root().unwrap(), id).unwrap();
+        crate::storage::write_meta(&dir, &test_meta(id)).unwrap();
+
+        local_begin_recording(
+            id.to_string(),
+            "2026-06-02T14:30:05.000Z".to_string(),
+            "Replacement".to_string(),
+        )
+        .unwrap();
+
+        let meta = crate::storage::read_meta(&dir).unwrap();
+        assert_eq!(meta.title, "Old");
+        assert_eq!(meta.status, crate::storage::RecordingStatus::Done);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_removes_dir_and_vault_artifacts() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+        let dir = crate::storage::create_recording_dir(&crate::vault::meta_root().unwrap(), id).unwrap();
+        let mut meta = test_meta(id);
+        meta.audio_file = Some("2026-06-02 Old.mp3".into());
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        std::fs::write(dir.join("transcript.md"), b"transcript").unwrap();
+        std::fs::write(dir.join("user-note.md"), b"my note").unwrap();
+        crate::vault::write_audio("2026-06-02 Old.mp3", b"aud").unwrap();
+        crate::vault::write_note("2026-06-02 Old", &meta, "2026-06-02 Old.mp3", "body").unwrap();
+
+        delete_local_recording(id.to_string()).unwrap();
+
+        assert!(!dir.exists(), "recording dir should be gone");
+        let root = crate::vault::vault_root().unwrap();
+        assert!(!crate::vault::note_path(&root, "2026-06-02 Old").exists());
+        assert!(!crate::vault::audio_path(&root, "2026-06-02 Old.mp3").exists());
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_handles_legacy_recording_without_audio_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+        let dir = crate::storage::create_recording_dir(&crate::vault::meta_root().unwrap(), id).unwrap();
+        // Legacy recordings predate the vault: audio and note live in the
+        // recording dir itself, and `meta.audio_file` is absent.
+        crate::storage::write_meta(&dir, &test_meta(id)).unwrap();
+        std::fs::write(dir.join("recording.mp3"), b"aud").unwrap();
+        std::fs::write(dir.join("ari-note.md"), b"note").unwrap();
+
+        delete_local_recording(id.to_string()).unwrap();
+
+        assert!(!dir.exists(), "recording dir should be gone");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_refuses_while_still_in_flight() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        for status in [
+            crate::storage::RecordingStatus::Recording,
+            crate::storage::RecordingStatus::Transcribing,
+        ] {
+            let id = "2026-06-02T14-30-05Z";
+            let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+            let mut meta = test_meta(id);
+            meta.status = status;
+            crate::storage::write_meta(&dir, &meta).unwrap();
+
+            // Deleting mid-flight would let the in-progress finalize/STT task
+            // re-create files (including a now-orphaned vault note).
+            assert!(delete_local_recording(id.to_string()).is_err());
+            assert!(dir.exists(), "recording must survive a refused delete");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_refuses_while_notes_are_pending() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-02T14-30-05Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        // `Done` with no note and no notes_error: the transcript finished but
+        // the detached notes task hasn't written its outcome yet.
+        crate::storage::write_meta(&dir, &test_meta(id)).unwrap();
+
+        // A concurrent `process_notes` finishing here would recreate the vault
+        // note out from under a delete that raced ahead of it.
+        assert!(delete_local_recording(id.to_string()).is_err());
+        assert!(dir.exists(), "recording must survive a refused delete");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn local_begin_recording_rejects_traversal_ids() {
+        // The guard runs before any env read, so no ARISO_ROOT is needed.
+        for id in ["", "..", "../foo", "a/b", "a\\b", "C:foo"] {
+            assert!(
+                local_begin_recording(
+                    id.to_string(),
+                    "2026-06-02T14:30:05.000Z".to_string(),
+                    "T".to_string(),
+                )
+                .is_err(),
+                "id {id:?} should be rejected"
+            );
+        }
+    }
+
+    /// The title round-trips through the frontend, so clamp it to the same
+    /// limit `rename_local_recording` enforces rather than trusting it.
+    #[test]
+    fn local_begin_recording_clamps_an_over_long_title() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+
+        local_begin_recording(
+            id.to_string(),
+            "2026-06-02T14:30:05.000Z".to_string(),
+            "x".repeat(60),
+        )
+        .unwrap();
+
+        let meta = crate::storage::read_meta(&recording_dir(id).unwrap()).unwrap();
+        assert_eq!(meta.title, "x".repeat(MAX_TITLE_CHARS));
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    /// The bug this whole feature exists to fix: before the stub, a rename
+    /// during capture failed with "read meta: No such file or directory".
+    #[tokio::test]
+    async fn rename_local_recording_succeeds_on_a_stub() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+        local_begin_recording(
+            id.to_string(),
+            "2026-06-02T14:30:05.000Z".to_string(),
+            "Tue Jun 2 @ 2:30PM".to_string(),
+        )
+        .unwrap();
+
+        rename_local_recording(id.to_string(), "Budget sync".to_string()).await.unwrap();
+
+        let meta = crate::storage::read_meta(&recording_dir(id).unwrap()).unwrap();
+        assert_eq!(meta.title, "Budget sync");
+        assert!(!meta.title_is_default);
+        // Still mid-capture: finalize has not run.
+        assert_eq!(meta.status, crate::storage::RecordingStatus::Recording);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_allows_failed_transcription_with_no_note() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-02T14-30-05Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.status = crate::storage::RecordingStatus::Failed;
+        crate::storage::write_meta(&dir, &meta).unwrap();
+
+        // A failed transcription never reaches notes generation, so the
+        // (has_note=false, notes_error=None) combination here must not be
+        // misread as notes-pending.
+        delete_local_recording(id.to_string()).unwrap();
+        assert!(!dir.exists(), "recording dir should be gone");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_allows_pending_models_with_no_note() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-02T14-30-05Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.status = crate::storage::RecordingStatus::PendingModels;
+        crate::storage::write_meta(&dir, &meta).unwrap();
+
+        delete_local_recording(id.to_string()).unwrap();
+        assert!(!dir.exists(), "recording dir should be gone");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_allows_notes_pending_on_model() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-02T14-30-05Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.status = crate::storage::RecordingStatus::Done;
+        meta.notes_error = Some(crate::storage::MODELS_NOT_READY_NOTES_ERROR.to_string());
+        crate::storage::write_meta(&dir, &meta).unwrap();
+
+        // Waiting on the notes model is not "still being processed" — nothing is
+        // mid-write, so delete must succeed, unlike the genuine NotesStatus::Pending
+        // case covered by `delete_local_recording_refuses_while_notes_are_pending`.
+        delete_local_recording(id.to_string()).unwrap();
+        assert!(!dir.exists(), "recording dir should be gone");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_rejects_missing_recording() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: see above.
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        assert!(delete_local_recording("2026-06-02T14-30-05Z".to_string()).is_err());
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn delete_local_recording_rejects_traversal_id() {
+        // Validation runs before any filesystem access, so no ARISO_ROOT needed.
+        assert!(delete_local_recording("../../etc".to_string()).is_err());
+        assert!(delete_local_recording("a/b".to_string()).is_err());
     }
 
     #[test]
@@ -2333,6 +4064,27 @@ mod tests {
             meeting_audio_url(base, "42", Some("3f8c1e2a-0000-4aaa-8bbb-1234567890ab")).unwrap(),
             "https://api.example.com/meeting-notes/42/audio/3f8c1e2a-0000-4aaa-8bbb-1234567890ab"
         );
+    }
+
+    #[test]
+    fn speaker_audio_url_addresses_a_diarization_index() {
+        let base = "https://api.example.com";
+        assert_eq!(
+            speaker_audio_url(base, "42", 0).unwrap(),
+            "https://api.example.com/meeting-notes/42/speakers/0/audio"
+        );
+        assert_eq!(
+            speaker_audio_url(base, "42", 7).unwrap(),
+            "https://api.example.com/meeting-notes/42/speakers/7/audio"
+        );
+    }
+
+    #[test]
+    fn speaker_audio_url_rejects_a_non_numeric_meeting_id() {
+        let base = "https://api.example.com";
+        assert!(speaker_audio_url(base, "../secret", 0).is_err());
+        assert!(speaker_audio_url(base, "42/audio", 0).is_err());
+        assert!(speaker_audio_url(base, "", 0).is_err());
     }
 
     #[test]
@@ -2456,7 +4208,10 @@ mod tests {
             last_clip_end_at: None,
             audio_file: None,
             notes_written: None,
+            notes_in_progress: false,
             title_is_default: false,
+            preview: None,
+        notes_model: None,
         };
         crate::storage::write_meta(&dir, &meta).unwrap();
         std::fs::write(dir.join("transcript.md"), b"t").unwrap();
@@ -2489,6 +4244,48 @@ mod tests {
     }
 
     #[test]
+    fn local_recording_status_reports_preview_progress() {
+        // SAFETY: command tests run with --test-threads=1, so the process-wide
+        // ARISO_ROOT mutation below has no concurrent writer.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-02T10-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.status = crate::storage::RecordingStatus::Recording;
+        meta.notes_written = Some("2026-06-02T10:05:00Z".into());
+        meta.preview = Some(crate::storage::PreviewState {
+            bytes_ingested: 4096,
+            duration_ms: 600_000,
+            checkpoints: 3,
+            notes_cursor: 12,
+            last_error: None,
+        });
+        crate::storage::write_meta(&dir, &meta).unwrap();
+
+        let view = local_recording_status(id.to_string()).unwrap();
+        assert_eq!(view.preview_checkpoints, 3);
+        assert_eq!(view.notes_written.as_deref(), Some("2026-06-02T10:05:00Z"));
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn local_recording_status_reports_no_preview_for_an_ordinary_recording() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-03T10-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        crate::storage::write_meta(&dir, &test_meta(id)).unwrap();
+
+        let view = local_recording_status(id.to_string()).unwrap();
+        assert_eq!(view.preview_checkpoints, 0);
+        assert_eq!(view.notes_written, None);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
     fn list_local_recordings_marks_has_note_from_vault() {
         // SAFETY: command tests run with --test-threads=1 (see plan conventions),
         // so the process-wide ARISO_ROOT mutation below has no concurrent writer.
@@ -2504,6 +4301,54 @@ mod tests {
 
         let list = list_local_recordings().unwrap();
         assert!(list.iter().find(|s| s.id == id).unwrap().has_note);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn list_local_recordings_vault_note_makes_notes_status_ready() {
+        // SAFETY: command tests run with --test-threads=1 (see plan conventions),
+        // so the process-wide ARISO_ROOT mutation below has no concurrent writer.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-02T10-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.audio_file = Some("clip.mp3".into());
+        // A stale error from an earlier attempt: the vault note that exists now
+        // must still win, exactly as `local_recording_status` reports it.
+        meta.notes_error = Some("boom".into());
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        crate::vault::write_note("2026-06-02 clip", &meta, "clip.mp3", "b").unwrap();
+
+        let list = list_local_recordings().unwrap();
+        assert_eq!(
+            list.iter().find(|s| s.id == id).unwrap().notes_status,
+            crate::storage::NotesStatus::Ready
+        );
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn list_local_recordings_keeps_pending_while_notes_are_in_flight() {
+        // SAFETY: command tests run with --test-threads=1, so the process-wide
+        // ARISO_ROOT mutation below has no concurrent writer.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-06-02T10-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.audio_file = Some("clip.mp3".into());
+        // A preview note in the vault, with the final pass still running.
+        meta.notes_in_progress = true;
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        crate::vault::write_note("2026-06-02 clip", &meta, "clip.mp3", "preview").unwrap();
+
+        let list = list_local_recordings().unwrap();
+        let row = list.iter().find(|s| s.id == id).unwrap();
+        assert!(row.has_note);
+        assert_eq!(row.notes_status, crate::storage::NotesStatus::Pending);
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 
@@ -2535,6 +4380,599 @@ mod tests {
             "attachment present ⇒ has_audio should be true"
         );
 
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_file_copies_transcript_byte_for_byte() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: env mutation requires `--test-threads=1` so no concurrent
+        // env access races with these calls (same convention as transcribe).
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-08-30T10-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        // Front-matter included: the export is a copy, not a re-render.
+        let body = "---\ntitle: \"Weekly sync\"\n---\n\n**Speaker 1** [0:00]\nHello\n";
+        std::fs::write(dir.join("transcript.md"), body).unwrap();
+
+        let dest = tmp.path().join("exported.md");
+        copy_recording_file(
+            id.into(),
+            "transcript".into(),
+            dest.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), body.as_bytes());
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_file_refuses_to_copy_onto_the_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: env mutation requires `--test-threads=1` so no concurrent
+        // env access races with these calls (same convention as transcribe).
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-08-30T12-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let body = "---\ntitle: \"T\"\n---\n\n**Speaker 1** [0:00]\nHello\n";
+        let src = dir.join("transcript.md");
+        std::fs::write(&src, body).unwrap();
+
+        let err = copy_recording_file(
+            id.into(),
+            "transcript".into(),
+            src.to_string_lossy().into_owned(),
+        )
+        .unwrap_err();
+
+        assert!(err.contains("outside the vault"), "unexpected error: {err}");
+        // The guard must fire BEFORE the copy — otherwise the file is already zeroed.
+        assert_eq!(std::fs::read(&src).unwrap(), body.as_bytes());
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_file_refuses_to_copy_onto_a_hardlink_of_the_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: env mutation requires `--test-threads=1` so no concurrent
+        // env access races with these calls (same convention as transcribe).
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-08-30T13-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let body = "---\ntitle: \"T\"\n---\n\n**Speaker 1** [0:00]\nHello\n";
+        let src = dir.join("transcript.md");
+        std::fs::write(&src, body).unwrap();
+
+        // A hardlink is a distinct path to the same inode, so `src.canonicalize() !=
+        // dest.canonicalize()` — the old path-based guard would miss this and let
+        // `fs::copy` truncate the shared inode. The file-identity check catches it.
+        let hardlink = tmp.path().join("elsewhere.md");
+        std::fs::hard_link(&src, &hardlink).unwrap();
+
+        let err = copy_recording_file(
+            id.into(),
+            "transcript".into(),
+            hardlink.to_string_lossy().into_owned(),
+        )
+        .unwrap_err();
+
+        assert!(err.contains("outside the vault"), "unexpected error: {err}");
+        // The guard must fire BEFORE the copy — otherwise the shared inode is zeroed.
+        assert_eq!(std::fs::read(&src).unwrap(), body.as_bytes());
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_file_rejects_relative_destination() {
+        // The absolute-path guard runs before any vault lookup, so this branch
+        // needs no ARISO_ROOT and touches no filesystem.
+        let err = copy_recording_file(
+            "2026-08-30T10-00-00Z".into(),
+            "transcript".into(),
+            "relative/export.md".into(),
+        )
+        .unwrap_err();
+        assert!(err.contains("absolute"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn copy_recording_file_errors_when_transcript_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: env mutation requires `--test-threads=1` so no concurrent
+        // env access races with these calls (same convention as transcribe).
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-08-30T11-00-00Z";
+        crate::storage::create_recording_dir(&root, id).unwrap();
+
+        let dest = tmp.path().join("exported.md");
+        let err = copy_recording_file(
+            id.into(),
+            "transcript".into(),
+            dest.to_string_lossy().into_owned(),
+        )
+        .unwrap_err();
+
+        assert!(err.contains("recording file not found"), "unexpected error: {err}");
+        assert!(!dest.exists(), "no file should be created when the source is missing");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_audio_copies_vault_audio_byte_for_byte() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-01T10-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.audio_file = Some("2026-09-01 Standup.mp3".into());
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        let audio_bytes = b"RIFFWAVEFMT audio data";
+        crate::vault::write_audio("2026-09-01 Standup.mp3", audio_bytes).unwrap();
+
+        let dest = tmp.path().join("exported.mp3");
+        copy_recording_audio(id.into(), dest.to_string_lossy().into_owned()).unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), audio_bytes);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_audio_copies_legacy_audio_byte_for_byte() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-01T11-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        // Legacy recording: no audio_file in meta.
+        let meta = test_meta(id);
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        let audio_bytes = b"legacy mp3 bytes";
+        std::fs::write(dir.join("recording.mp3"), audio_bytes).unwrap();
+
+        let dest = tmp.path().join("legacy-exported.mp3");
+        copy_recording_audio(id.into(), dest.to_string_lossy().into_owned()).unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), audio_bytes);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_audio_refuses_to_copy_onto_the_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-01T12-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        // Legacy path so the src is inside the recording dir.
+        let meta = test_meta(id);
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        let audio_bytes = b"audio content";
+        let src = dir.join("recording.mp3");
+        std::fs::write(&src, audio_bytes).unwrap();
+
+        let err = copy_recording_audio(
+            id.into(),
+            src.to_string_lossy().into_owned(),
+        )
+        .unwrap_err();
+
+        assert!(err.contains("outside the vault"), "unexpected error: {err}");
+        assert_eq!(std::fs::read(&src).unwrap(), audio_bytes);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn copy_recording_audio_rejects_relative_destination() {
+        let err = copy_recording_audio(
+            "2026-09-01T10-00-00Z".into(),
+            "relative/exported.mp3".into(),
+        )
+        .unwrap_err();
+        assert!(err.contains("absolute"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn copy_recording_audio_errors_when_audio_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-01T13-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        // Meta with no audio_file: legacy path expected at recording.mp3, but we
+        // don't write that file.
+        let meta = test_meta(id);
+        crate::storage::write_meta(&dir, &meta).unwrap();
+
+        let dest = tmp.path().join("exported.mp3");
+        let err = copy_recording_audio(
+            id.into(),
+            dest.to_string_lossy().into_owned(),
+        )
+        .unwrap_err();
+
+        assert!(err.contains("recording audio not found"), "unexpected error: {err}");
+        assert!(!dest.exists(), "no file should be created when the source is missing");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    /// Mark a seeded recording's AI notes as finished, so it is past
+    /// `rename_local_speaker`'s notes-pending guard. `derive_notes_status`
+    /// reads a present `ari-note.md` as `Ready`, which is what a real recording
+    /// looks like once `process_notes` has run.
+    fn settle_notes(dir: &std::path::Path) {
+        std::fs::write(dir.join("ari-note.md"), "# Notes\n\nSpeaker 2 said hi.\n").unwrap();
+    }
+
+    /// Build a local recording on disk with two diarized speakers, returning its
+    /// directory. Mirrors what `local_finalize_recording` leaves behind once
+    /// notes generation has finished (see `settle_notes`).
+    fn seed_two_speaker_recording(root: &std::path::Path, id: &str) -> std::path::PathBuf {
+        let dir = crate::storage::create_recording_dir(root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.participants = vec![
+            crate::storage::Participant { id: 0, label: "Speaker 1".into() },
+            crate::storage::Participant { id: 1, label: "Speaker 2".into() },
+        ];
+        let segments = crate::storage::SegmentsFile {
+            language: Some("en".into()),
+            participants: meta.participants.clone(),
+            segments: vec![
+                crate::storage::Segment { speaker: 0, text: "Hello there".into(), start: 0.0, end: 1.0 },
+                crate::storage::Segment { speaker: 1, text: "Hi back".into(), start: 1.0, end: 2.0 },
+            ],
+        };
+        crate::storage::write_segments(&dir, &segments).unwrap();
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        let md = crate::storage::render_markdown(&meta, &segments.segments);
+        crate::storage::write_transcript(&dir, &md).unwrap();
+        settle_notes(&dir);
+        dir
+    }
+
+    #[test]
+    fn list_local_speakers_returns_meta_participants() {
+        // SAFETY: command tests run with --test-threads=1, so the process-wide
+        // ARISO_ROOT mutation below has no concurrent writer.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T10-00-00Z";
+        seed_two_speaker_recording(&root, id);
+
+        let speakers = list_local_speakers(id.into()).unwrap();
+        assert_eq!(
+            speakers,
+            vec![
+                crate::storage::Participant { id: 0, label: "Speaker 1".into() },
+                crate::storage::Participant { id: 1, label: "Speaker 2".into() },
+            ]
+        );
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[test]
+    fn list_local_speakers_is_empty_without_diarized_speech() {
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T10-05-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        crate::storage::write_meta(&dir, &test_meta(id)).unwrap();
+
+        assert!(list_local_speakers(id.into()).unwrap().is_empty());
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_updates_meta_segments_and_transcript() {
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T11-00-00Z";
+        let dir = seed_two_speaker_recording(&root, id);
+
+        // Padding is trimmed, exactly like the title rename.
+        let md = rename_local_speaker(id.into(), 1, "  Priya  ".into()).await.unwrap();
+
+        // Returned markdown carries the new label and leaves the text alone.
+        assert!(md.contains("**Priya** ["), "returned markdown missing new label: {md}");
+        assert!(!md.contains("**Speaker 2**"), "old label still present: {md}");
+        assert!(md.contains("**Speaker 1** ["), "unrelated speaker was renamed: {md}");
+        assert!(md.contains("Hi back"), "segment text was altered: {md}");
+
+        // ...and it is what landed on disk.
+        assert_eq!(std::fs::read_to_string(dir.join("transcript.md")).unwrap(), md);
+
+        let meta = crate::storage::read_meta(&dir).unwrap();
+        assert_eq!(meta.participants[1].label, "Priya");
+        assert_eq!(meta.participants[0].label, "Speaker 1");
+
+        let segments = crate::storage::read_segments(&dir).unwrap().unwrap();
+        assert_eq!(segments.participants[1].label, "Priya");
+        assert_eq!(segments.participants[0].label, "Speaker 1");
+        // The rename must not disturb the transcript itself.
+        assert_eq!(segments.segments[1].text, "Hi back");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_matches_by_id_not_position() {
+        // An appended clip shifts ids via `offset_participants`, so the list can
+        // start at a non-zero id — indexing by position would rename the wrong voice.
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T11-15-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.participants = vec![
+            crate::storage::Participant { id: 3, label: "Speaker 4".into() },
+            crate::storage::Participant { id: 7, label: "Speaker 8".into() },
+        ];
+        let segments = crate::storage::SegmentsFile {
+            language: None,
+            participants: meta.participants.clone(),
+            segments: vec![
+                crate::storage::Segment { speaker: 3, text: "first".into(), start: 0.0, end: 1.0 },
+                crate::storage::Segment { speaker: 7, text: "second".into(), start: 1.0, end: 2.0 },
+            ],
+        };
+        crate::storage::write_segments(&dir, &segments).unwrap();
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        settle_notes(&dir);
+
+        rename_local_speaker(id.into(), 7, "Priya".into()).await.unwrap();
+
+        let meta = crate::storage::read_meta(&dir).unwrap();
+        assert_eq!(meta.participants[0].label, "Speaker 4");
+        assert_eq!(meta.participants[1].label, "Priya");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_rejects_empty_and_overlong_labels_without_touching_disk() {
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T12-00-00Z";
+        let dir = seed_two_speaker_recording(&root, id);
+        let before = std::fs::read_to_string(dir.join("transcript.md")).unwrap();
+
+        let err = rename_local_speaker(id.into(), 0, "   ".into()).await.unwrap_err();
+        assert!(err.contains("must not be empty"), "unexpected error: {err}");
+
+        // 61 chars — one past the limit. Counted in chars, not bytes.
+        let long: String = "é".repeat(61);
+        let err = rename_local_speaker(id.into(), 0, long).await.unwrap_err();
+        assert!(err.contains("60 characters or fewer"), "unexpected error: {err}");
+
+        // Exactly 60 is accepted.
+        let ok: String = "é".repeat(60);
+        rename_local_speaker(id.into(), 0, ok.clone()).await.unwrap();
+        assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[0].label, ok);
+
+        // The two rejections left the pre-existing render untouched.
+        assert!(before.contains("**Speaker 1**"));
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_rejects_unknown_speaker_id() {
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T13-00-00Z";
+        let dir = seed_two_speaker_recording(&root, id);
+
+        let err = rename_local_speaker(id.into(), 99, "Priya".into()).await.unwrap_err();
+        assert!(err.contains("unknown speaker id"), "unexpected error: {err}");
+        assert!(!std::fs::read_to_string(dir.join("transcript.md")).unwrap().contains("Priya"));
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_errors_when_segments_json_is_absent() {
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T14-00-00Z";
+        let dir = crate::storage::create_recording_dir(&root, id).unwrap();
+        let mut meta = test_meta(id);
+        meta.participants = vec![crate::storage::Participant { id: 0, label: "Speaker 1".into() }];
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        settle_notes(&dir);
+
+        let err = rename_local_speaker(id.into(), 0, "Priya".into()).await.unwrap_err();
+        assert!(err.contains("predates structured transcripts"), "unexpected error: {err}");
+        // meta.json must be left alone — a half-applied rename is worse than none.
+        assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[0].label, "Speaker 1");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_escapes_quotes_in_front_matter() {
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T15-00-00Z";
+        seed_two_speaker_recording(&root, id);
+
+        let md = rename_local_speaker(id.into(), 0, "Priya \"P\" Rao".into()).await.unwrap();
+
+        // The front-matter list is quoted, so the label's own quotes must be escaped
+        // there; the body header prints the label literally.
+        assert!(md.contains(r#"participants: ["Priya \"P\" Rao", "Speaker 2"]"#), "front matter: {md}");
+        assert!(md.contains(r#"**Priya "P" Rao** ["#), "body header: {md}");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_rejects_control_characters() {
+        // A newline breaks `**label** [hh:mm:ss]` across two lines, which fails
+        // the frontend HEADER regex and drops the entire Transcript tab to raw
+        // markdown. Not reachable from `<input type="text">`, but invoke is a
+        // trust boundary.
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T16-00-00Z";
+        let dir = seed_two_speaker_recording(&root, id);
+        let before = std::fs::read_to_string(dir.join("transcript.md")).unwrap();
+
+        // U+2028/U+2029 are not `Cc`, so `char::is_control` alone misses them —
+        // but JavaScript treats them as line terminators, so they break the
+        // frontend's HEADER regex just like `\n`.
+        for bad in ["Pri\nya", "Pri\rya", "Pri\tya", "Pri\u{0}ya", "Pri\u{2028}ya", "Pri\u{2029}ya"] {
+            let err = rename_local_speaker(id.into(), 0, bad.into()).await.unwrap_err();
+            assert!(
+                err.contains("control characters"),
+                "unexpected error for {bad:?}: {err}"
+            );
+        }
+
+        // Nothing was written: label, segments and the render are all untouched.
+        assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[0].label, "Speaker 1");
+        assert_eq!(std::fs::read_to_string(dir.join("transcript.md")).unwrap(), before);
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_rejects_while_ai_notes_are_pending() {
+        // Regression: rewriting `transcript.md` mid-notes-run makes
+        // `process_notes` discard its own result (it treats a changed
+        // transcript as "a newer run owns this"), with no replacement run
+        // spawned — wedging the recording at NotesStatus::Pending forever, with
+        // no Retry, no Regenerate, and `delete_local_recording` refusing too.
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T17-00-00Z";
+        let dir = seed_two_speaker_recording(&root, id);
+        // Exactly what disk looks like while notes generate: status Done (the
+        // transcript is up, the chip is showing), no `ari-note.md`, no
+        // `notes_error` — i.e. `derive_notes_status` == Pending.
+        std::fs::remove_file(dir.join("ari-note.md")).unwrap();
+        let before = std::fs::read_to_string(dir.join("transcript.md")).unwrap();
+        assert_eq!(
+            local_recording_status(id.into()).unwrap().notes_status,
+            crate::storage::NotesStatus::Pending
+        );
+
+        let err = rename_local_speaker(id.into(), 1, "Priya".into()).await.unwrap_err();
+        assert!(err.contains("AI notes are still generating"), "unexpected error: {err}");
+
+        // The pending notes run's input is intact, so it will still commit, and
+        // nothing was half-applied to the other two files either.
+        assert_eq!(std::fs::read_to_string(dir.join("transcript.md")).unwrap(), before);
+        assert!(before.contains("**Speaker 2**"), "seed transcript: {before}");
+        assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[1].label, "Speaker 2");
+        assert_eq!(
+            crate::storage::read_segments(&dir).unwrap().unwrap().participants[1].label,
+            "Speaker 2"
+        );
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_rejects_while_a_checkpointed_preview_note_is_in_flight() {
+        // Regression: `derive_notes_status` outranks a present note with an
+        // in-flight run (a checkpointed recording's on-disk note is only a
+        // preview), but this guard once called it with just
+        // (has_note, notes_error) — dropping `notes_in_progress` — so a preview
+        // note made renames look safe to allow while the final notes pass was
+        // still running and would overwrite the transcript's speaker labels.
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+        let id = "2026-09-15T17-30-00Z";
+        let dir = seed_two_speaker_recording(&root, id);
+        let mut meta = crate::storage::read_meta(&dir).unwrap();
+        meta.notes_in_progress = true;
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        assert_eq!(
+            local_recording_status(id.into()).unwrap().notes_status,
+            crate::storage::NotesStatus::Pending
+        );
+
+        let err = rename_local_speaker(id.into(), 1, "Priya".into()).await.unwrap_err();
+        assert!(err.contains("AI notes are still generating"), "unexpected error: {err}");
+        assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[1].label, "Speaker 2");
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_rejects_while_recording_or_transcribing() {
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+
+        for (n, status) in [
+            crate::storage::RecordingStatus::Recording,
+            crate::storage::RecordingStatus::Transcribing,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("2026-09-15T18-0{n}-00Z");
+            let dir = seed_two_speaker_recording(&root, &id);
+            let before = std::fs::read_to_string(dir.join("transcript.md")).unwrap();
+            let mut meta = crate::storage::read_meta(&dir).unwrap();
+            meta.status = status;
+            crate::storage::write_meta(&dir, &meta).unwrap();
+
+            let err = rename_local_speaker(id.clone(), 1, "Priya".into()).await.unwrap_err();
+            assert!(err.contains("still being processed"), "unexpected error: {err}");
+            assert_eq!(std::fs::read_to_string(dir.join("transcript.md")).unwrap(), before);
+            assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[1].label, "Speaker 2");
+        }
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+    }
+
+    #[tokio::test]
+    async fn rename_local_speaker_allows_a_failed_recording_and_a_failed_notes_run() {
+        // The notes check is scoped to `Done` on purpose: a `Failed` recording
+        // never reached notes generation, so treating its (absent note, absent
+        // notes_error) as Pending would make it permanently unrenamable. A
+        // recorded `notes_error` is likewise settled, not pending.
+        // SAFETY: see above — --test-threads=1.
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let root = crate::vault::meta_root().unwrap();
+
+        let failed_id = "2026-09-15T19-00-00Z";
+        let dir = seed_two_speaker_recording(&root, failed_id);
+        std::fs::remove_file(dir.join("ari-note.md")).unwrap();
+        let mut meta = crate::storage::read_meta(&dir).unwrap();
+        meta.status = crate::storage::RecordingStatus::Failed;
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        rename_local_speaker(failed_id.into(), 1, "Priya".into()).await.unwrap();
+        assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[1].label, "Priya");
+
+        let errored_id = "2026-09-15T19-05-00Z";
+        let dir = seed_two_speaker_recording(&root, errored_id);
+        std::fs::remove_file(dir.join("ari-note.md")).unwrap();
+        let mut meta = crate::storage::read_meta(&dir).unwrap();
+        meta.notes_error = Some("notes generation produced empty output".into());
+        crate::storage::write_meta(&dir, &meta).unwrap();
+        rename_local_speaker(errored_id.into(), 1, "Priya".into()).await.unwrap();
+        assert_eq!(crate::storage::read_meta(&dir).unwrap().participants[1].label, "Priya");
         unsafe { std::env::remove_var("ARISO_ROOT"); }
     }
 }

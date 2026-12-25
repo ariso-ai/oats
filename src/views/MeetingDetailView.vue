@@ -1,5 +1,5 @@
 <template>
-  <div class="card">
+  <div ref="cardEl" class="card">
     <div v-if="loading" class="card-state">
       <span class="spinner" />
       <span>Loading meeting…</span>
@@ -39,6 +39,16 @@
         </div>
         <div class="head-actions">
           <button
+            v-if="canOpenInAriso"
+            class="btn-open-ariso"
+            type="button"
+            title="Open in Ariso"
+            @click="onOpenInArisoClick"
+          >
+            <svg viewBox="0 0 24 24" class="ic"><path d="M14 4h6v6" /><path d="M20 4L10 14" /><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6" /></svg>
+            Open in Ariso
+          </button>
+          <button
             v-if="canShare"
             ref="shareBtn"
             class="btn-share"
@@ -49,11 +59,27 @@
             <svg viewBox="0 0 24 24" class="ic"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" /><path d="M16 6l-4-4-4 4" /><path d="M12 2v13" /></svg>
             Share
           </button>
+          <!-- Local notes only: Ariso meetings are deleted server-side, and
+               `ArisoBackend.deleteMeeting` refuses. -->
+          <button
+            v-if="detail.isLocal"
+            class="note-del-btn"
+            type="button"
+            :disabled="!canDeleteNote"
+            :title="deleteDisabledReason ?? 'Delete this note'"
+            @click="askDeleteNote"
+          >
+            <svg viewBox="0 0 24 24" class="ic"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+            Delete
+          </button>
           <button class="btn-icon btn-close" type="button" aria-label="Close" title="Close" @click="emit('close')">
             <svg viewBox="0 0 24 24" class="ic"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
       </header>
+
+      <p v-if="noteDeleteError" class="note-delete-error" role="alert">⚠ {{ noteDeleteError }}</p>
+      <p v-if="openInArisoError" class="note-delete-error open-ariso-error" role="alert">⚠ {{ openInArisoError }}</p>
 
       <ShareMeetingPopover
         v-if="showShare && detail && !detail.isLocal"
@@ -121,6 +147,27 @@
             </div>
           </template>
         </div>
+
+        <!-- Speakers (host only). Sits with the attendee list because that is
+             what it edits, and reads as its pair: both open onto a list of
+             people. Microphone glyph for the diarized-voice list, the way the
+             clock stands in for duration. -->
+        <div v-if="canAssignSpeakers || canRenameLocalSpeakers" class="meta-item speakers">
+          <button
+            ref="speakersBtn"
+            type="button"
+            class="speakers-trigger"
+            aria-haspopup="true"
+            :aria-expanded="speakersOpen"
+            :title="canRenameLocalSpeakers ? 'Rename speakers' : 'Assign speakers'"
+            @click="onSpeakersClick"
+          >
+            <svg viewBox="0 0 24 24" class="ic"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><path d="M12 19v4" /></svg>
+            <span class="speakers-label">{{ speakersLabel }}</span>
+            <svg viewBox="0 0 24 24" class="ic attendees-caret" :class="{ open: speakersOpen }" aria-hidden="true"><path d="M19 9l-7 7-7-7" /></svg>
+          </button>
+        </div>
+
         <span v-if="detail.meetingType" class="chip">
           <span class="chip-hash">#</span>{{ formatType(detail.meetingType) }}
         </span>
@@ -132,8 +179,26 @@
 
       <div v-else class="divider" />
 
-      <!-- Tabs + generation status -->
-      <div v-if="availableTabs.length" class="card-tabs">
+      <SpeakerAssignPopover
+        v-if="speakers.open.value"
+        :assignment="speakers"
+        :anchor="speakersAnchor"
+        @close="closeSpeakers"
+      />
+
+      <LocalSpeakerRenamePopover
+        v-if="localSpeakers.open.value"
+        :rename="localSpeakers"
+        :anchor="speakersAnchor"
+        @close="closeSpeakers"
+      />
+
+      <!-- Tabs + generation status. The row also carries the status chip on its
+           own: a cloud meeting still being processed has no tabs yet, and the
+           chip is the only thing that tells it apart from one that will never
+           have notes. -->
+      <div v-if="availableTabs.length || showStatusChip" class="card-tabs" :class="{ 'card-tabs--translate': showTranslation }">
+        <div class="tab-lead">
         <div class="segment">
           <button
             v-for="t in availableTabs"
@@ -145,13 +210,29 @@
             @click="onTabClick(t)"
           >{{ t.label }}</button>
         </div>
+        <!-- Shares a wrapper with the tabs so it always matches their height. -->
+        <div v-if="showTranslation" class="tab-translate" :aria-busy="translation.busy.value">
+          <select
+            class="translate-select"
+            aria-label="Translate to"
+            title="Translate to"
+            :value="translation.language.value"
+            @change="translation.select(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ translation.language.value ? 'Off' : 'Translate to…' }}</option>
+            <option v-for="l in translation.languages.value" :key="l.id" :value="l.id">{{ l.name }}</option>
+          </select>
+          <span v-if="translation.busy.value" class="spinner translate-mark" />
+          <svg v-else viewBox="0 0 24 24" class="ic translate-mark" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </div>
+        </div>
         <div v-if="showStatusChip" class="tab-status">
           <span v-if="statusGenerating" class="spinner spinner--sm" />
-          <span class="tab-status-label" :class="{ 'tab-status-label--err': !statusGenerating }">
+          <span v-if="statusLabel" class="tab-status-label" :class="{ 'tab-status-label--err': !statusGenerating }">
             {{ statusLabel }}
           </span>
           <button
-            v-if="!statusGenerating"
+            v-if="showRetry"
             class="tab-retry"
             type="button"
             :disabled="progress.retrying.value"
@@ -168,10 +249,45 @@
           <svg viewBox="0 0 24 24" class="ic"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
           Regenerate notes
         </button>
+        <!-- The single-recording play control rides in the tab row ahead of Download.
+             Multi-clip recordings keep their per-clip players in the pane below, since
+             that is a list rather than one button. -->
+        <div v-if="showTabAudio" class="tab-audio">
+          <RecordingAudioPlayer :key="detail.id" :load="loadAudio" />
+        </div>
+        <!-- Download audio = byte-for-byte copy of the recording's audio file.
+             Shown only on the Transcript tab for local recordings with audio,
+             next to the transcript download button. -->
+        <button
+          v-if="showDownloadAudio"
+          class="tab-download"
+          type="button"
+          :disabled="downloadingAudio"
+          title="Download audio"
+          @click="onDownloadAudioClick"
+        >
+          <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
+          <span class="tab-download-label" data-short="Audio">Download audio</span>
+        </button>
+        <!-- Download = copy the recording's existing transcript.md to a path the user
+             picks. Sits in the tab row beside Regenerate notes, and like it is shown only
+             when usable rather than rendered-and-disabled. Local only: an Ariso transcript
+             is structured chunks fetched lazily, not a file on disk. -->
+        <button
+          v-if="showDownloadTranscript"
+          class="tab-download"
+          type="button"
+          :disabled="downloadingTranscript"
+          title="Download transcript"
+          @click="onDownloadTranscriptClick"
+        >
+          <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
+          <span class="tab-download-label" data-short="Text">Download</span>
+        </button>
       </div>
 
       <!-- Content -->
-      <div class="card-content">
+      <div ref="contentEl" class="card-content">
         <div v-if="!availableTabs.length" class="content-empty">
           {{ detail.isLocal ? 'No notes or transcript yet for this recording.' : 'No notes available for this meeting yet.' }}
         </div>
@@ -187,7 +303,13 @@
 
         <div v-show="activeTab === 'note'" class="tab-pane">
           <!-- Local note -->
-          <div v-if="detail.isLocal && detail.note" class="md" v-html="renderMarkdown(stripFrontmatter(detail.note))" />
+          <div
+            v-if="detail.isLocal && localNoteMarkdown"
+            class="md"
+            :title="isCapturing ? 'Available after the recording finishes' : undefined"
+            @change="onNoteTaskToggle"
+            v-html="renderMarkdown(localNoteMarkdown, { interactiveTasks: !isCapturing })"
+          />
 
           <!-- Ariso rich content -->
           <template v-if="!detail.isLocal">
@@ -196,19 +318,15 @@
               <div class="md" v-html="renderMarkdown(detail.digest)" />
             </section>
 
-            <section v-if="detail.actionItems.length" class="sec">
+            <section v-if="detail.actionItems.length" class="sec" data-action-items>
               <h3 class="sec-h">Action Items <span class="count">{{ detail.actionItems.length }}</span></h3>
-              <div class="ai-groups">
-                <div v-for="(g, gi) in groupedActionItems" :key="gi" class="ai-group">
-                  <div v-if="g.name" class="ai-owner">
-                    <span class="avatar avatar--sm" :style="{ background: avatarColor(gi) }">{{ initials(g.name) }}</span>
-                    <span class="ai-name">{{ g.name }}</span>
-                  </div>
-                  <ol class="ai-list" :class="{ 'ai-list--indent': g.name }">
-                    <li v-for="(it, i) in g.items" :key="i">{{ it.item }}</li>
-                  </ol>
-                </div>
-              </div>
+              <ArisoActionItems
+                :meeting-id="detail.id"
+                :meeting-title="detail.title"
+                :items="detail.actionItems"
+                :participants="detail.participants"
+                :todos-changed="onArisoTodosChanged"
+              />
             </section>
 
             <section v-if="detail.summary" class="sec">
@@ -257,6 +375,12 @@
         </div>
 
         <div v-show="activeTab === 'transcript'" class="tab-pane">
+          <p v-if="transcriptDownloadError" class="transcript-download-error" role="alert">
+            ⚠ {{ transcriptDownloadError }}
+          </p>
+          <p v-if="audioDownloadError" class="transcript-download-error" role="alert">
+            ⚠ {{ audioDownloadError }}
+          </p>
           <!-- Audio playback sits right under the tabs, surfaced only while the
                Transcript tab is active; keyed by meeting id so switching selection
                remounts the player instead of leaking the previous blob URL. Both
@@ -264,47 +388,88 @@
                getMeetingAudio (Ariso fetches /meeting-notes/{id}/audio, local reads
                read_recording_audio off disk), and the player shows "No audio" when
                that resolves to null. -->
-          <div v-if="activeTab === 'transcript'" class="card-audio">
-            <template v-if="audioClips.length > 1">
-              <div
-                v-for="(clip, i) in audioClips"
-                :key="clip.transcript_id"
-                class="clip-row"
-                :class="{ 'clip-row--active': clip.transcript_id === activeClipId }"
-                role="button"
-                tabindex="0"
-                :aria-pressed="clip.transcript_id === activeClipId"
-                @click="activeClipId = clip.transcript_id"
-                @keydown.enter="activeClipId = clip.transcript_id"
-                @keydown.space.prevent="activeClipId = clip.transcript_id"
+          <div v-if="activeTab === 'transcript' && audioClips.length > 1" class="card-audio">
+            <div
+              v-for="(clip, i) in audioClips"
+              :key="clip.transcript_id"
+              class="clip-row"
+              :class="{ 'clip-row--active': clip.transcript_id === activeClipId }"
+              role="button"
+              tabindex="0"
+              :aria-pressed="clip.transcript_id === activeClipId"
+              @click="activeClipId = clip.transcript_id"
+              @keydown.enter="activeClipId = clip.transcript_id"
+              @keydown.space.prevent="activeClipId = clip.transcript_id"
+            >
+              <span class="clip-label">{{ clipLabel(clip, i) }}</span>
+              <RecordingAudioPlayer :key="clip.transcript_id" :load="() => loadClipAudio(clip)" />
+              <button
+                v-if="showPerClipDelete"
+                class="clip-del-btn"
+                type="button"
+                :disabled="deletingClip"
+                title="Delete this recording"
+                @click.stop="askDeleteClip(clip)"
               >
-                <span class="clip-label">{{ clipLabel(clip, i) }}</span>
-                <RecordingAudioPlayer :key="clip.transcript_id" :load="() => loadClipAudio(clip)" />
-                <button
-                  v-if="showPerClipDelete"
-                  class="clip-del-btn"
-                  type="button"
-                  :disabled="deletingClip"
-                  title="Delete this recording"
-                  @click.stop="askDeleteClip(clip)"
-                >
-                  Delete
-                </button>
-              </div>
-            </template>
-            <RecordingAudioPlayer v-else :key="detail.id" :load="loadAudio" />
+                Delete
+              </button>
+            </div>
             <p v-if="clipDeleteError" class="clip-delete-error" role="alert">⚠ {{ clipDeleteError }}</p>
           </div>
 
+          <p v-if="showTranslation && translation.needsDownload.value.length" class="translate-status" role="status">
+            To translate from {{ translation.needsDownload.value.join(', ') }}, add both languages in System
+            Settings → General → Language &amp; Region → Translation Languages.
+            <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+          </p>
+          <p v-else-if="showTranslation && translation.failed.value" class="translate-status translate-status--err" role="status">
+            Translation failed.
+            <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+          </p>
+
           <div v-if="loadingTranscript" class="card-state"><span class="spinner" /><span>Loading transcript…</span></div>
-          <div v-else-if="transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
-          <ol v-else-if="displayedChunks" class="transcript">
-            <li v-for="c in displayedChunks" :key="c.chunk_index" class="transcript-line">
-              <span class="transcript-ts">{{ formatTimestamp(c.start_ms) }}</span>
-              <span class="transcript-content">{{ c.content }}</span>
+          <div v-else-if="showSavedTranscript && transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
+          <ol
+            v-else-if="showSavedTranscript && displayedChunks?.length"
+            class="transcript"
+            :class="{ 'transcript--translated': showTranslation && translation.language.value }"
+          >
+            <li v-for="r in transcriptRows" :key="r.key" class="transcript-line">
+              <span class="transcript-ts">{{ r.ts }}</span>
+              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> <span class="transcript-words"><span :class="{ 'transcript-original': r.translation }">{{ r.text }}</span><span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
             </li>
           </ol>
-          <div v-else class="content-empty">No transcript available.</div>
+          <div v-else-if="transcriptFailed" class="content-empty transcript-failure" role="alert">
+            <p>Transcript failed.</p>
+            <p v-if="transcriptFailureDetail" class="transcript-failure-detail">{{ transcriptFailureDetail }}</p>
+          </div>
+          <div v-else-if="!showLive && progress.stage.value === 'recording'" class="content-empty">
+            No live transcript yet. The transcript is saved as you record and completed after you stop.
+          </div>
+          <div
+            v-else-if="!showLive && (progress.stage.value === 'transcribing' || progress.stage.value === 'pending-models')"
+            class="content-empty"
+          >
+            The transcript is not ready yet.
+          </div>
+          <div v-else-if="!showLive" class="content-empty">No transcript available.</div>
+
+          <section v-if="showLive" class="live-transcript" aria-label="Live transcript">
+            <p class="live-note">{{ live.status.value === 'failed'
+              ? 'Live transcription stopped. This draft is incomplete.'
+              : 'Live draft. Speaker names are added after the recording ends.' }}</p>
+            <ol
+              v-if="liveRows.length"
+              class="transcript"
+              :class="{ 'transcript--translated': showTranslation && translation.language.value }"
+            >
+              <li v-for="r in liveRows" :key="r.key" class="transcript-line">
+                <span class="transcript-ts">{{ r.ts }}</span>
+                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }"><span class="transcript-words"><span :class="{ 'transcript-original': r.translation }">{{ r.text }}</span><span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
+              </li>
+            </ol>
+            <p v-else class="content-empty">{{ live.status.value === 'loading' ? 'Loading the speech model…' : 'Listening…' }}</p>
+          </section>
         </div>
 
         <div v-show="activeTab === 'mynote'" class="tab-pane tab-pane--editor">
@@ -351,6 +516,14 @@
         @confirm="confirmDeleteClip"
         @cancel="cancelDeleteClip"
       />
+
+      <RecordingDeleteConfirmDialog
+        :open="showNoteDeleteConfirm"
+        title="Delete this note?"
+        :body="noteDeleteBody"
+        @confirm="confirmDeleteNote"
+        @cancel="cancelDeleteNote"
+      />
     </template>
   </div>
 </template>
@@ -365,7 +538,6 @@ import {
   type Backend,
   type MeetingListItem,
   type MeetingDetail,
-  type MeetingActionItem,
   type MeetingCoaching,
 } from '../composables/useBackend';
 import AriWillJoinTag from './AriWillJoinTag.vue';
@@ -374,10 +546,26 @@ import MeetingNotesEditor from './MeetingNotesEditor.vue';
 import RecordingAudioPlayer from './RecordingAudioPlayer.vue';
 import RecordingDeleteConfirmDialog from './RecordingDeleteConfirmDialog.vue';
 import ShareMeetingPopover from './ShareMeetingPopover.vue';
+import SpeakerAssignPopover from './SpeakerAssignPopover.vue';
+import { useSpeakerAssignment } from '../composables/useSpeakerAssignment';
+import { splitSpeakerLine } from '../composables/speakerAutoMatch';
+import LocalSpeakerRenamePopover from './LocalSpeakerRenamePopover.vue';
+import { useLocalSpeakerRename } from '../composables/useLocalSpeakerRename';
+import { avatarColor, initials } from './avatarStyle';
+import ArisoActionItems from './ArisoActionItems.vue';
 import { composeLocalShareText } from './meetingShareText';
-import { shareTextNative, local } from '../tauri';
-import { ariJoinChip } from '../composables/meetingStatus';
-import { useLocalRecordingProgress } from '../composables/useLocalRecordingProgress';
+import { transcriptFilename, audioFilename } from './transcriptDownloadName';
+import { parseLocalTranscript } from './localTranscript';
+import { shareTextNative, local, pickMarkdownSavePath, pickAudioSavePath, getDesktopConfig } from '../tauri';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { ariJoinChip, isTranscriptionFailedMeetingStatus } from '../composables/meetingStatus';
+import { useLiveTranscript } from '../composables/useLiveTranscript';
+import { useTranscriptTranslation } from '../composables/useTranscriptTranslation';
+import {
+  useLocalRecordingProgress,
+  type LocalProgressStage,
+} from '../composables/useLocalRecordingProgress';
+import { useMeetingProcessing } from '../composables/useMeetingProcessing';
 import { loadPlatformCapabilities } from '../composables/usePlatformCapabilities';
 
 // `now` is the parent's ticking clock — it lets the Ari chip retire itself when
@@ -386,6 +574,18 @@ const props = defineProps<{ item: MeetingListItem | null; now?: Date }>();
 const emit = defineEmits<{
   close: [];
   titleUpdated: [payload: { id: string; title: string }];
+  /** A local recording's generation pipeline reached a terminal state while this
+   *  panel was open. The Library reloads its list so the row drops its
+   *  "Processing…" sub-line and picks up the finished content. */
+  contentReady: [payload: { id: string }];
+  /** An action item was checked off/reopened (a task in a local recording's
+   *  AI notes, or an Ariso item) or an Ariso item was reassigned — any of which
+   *  can open or close a todo. The Library refreshes its Todos list. */
+  tasksChanged: [payload: { id: string }];
+  /** The open local note was permanently deleted. The Library drops its row and
+   *  clears the selection — without the usual notes autosave, since there is no
+   *  longer anywhere on disk to save into. */
+  deleted: [payload: { id: string }];
 }>();
 
 const loading = ref(false);
@@ -429,6 +629,7 @@ const showShare = ref(false);
 const shareBtn = ref<HTMLButtonElement | null>(null);
 const shareAnchor = ref<{ bottom: number; right: number } | null>(null);
 const nativeShareSupported = ref(false);
+const webAppBaseUrl = ref('');
 
 // Attendees dropdown. The card clips overflow, so the menu is fixed-
 // positioned and anchored to the trigger's rect (captured on open),
@@ -438,6 +639,9 @@ const attendeesBtn = ref<HTMLButtonElement | null>(null);
 const attendeesAnchor = ref<{ bottom: number; left: number } | null>(null);
 
 function onAttendeesClick(): void {
+  // The speaker panel anchors under the same band; two stacked panels would
+  // just fight for the space.
+  closeSpeakers();
   const rect = attendeesBtn.value?.getBoundingClientRect();
   attendeesAnchor.value = rect ? { bottom: rect.bottom, left: rect.left } : null;
   showAttendees.value = !showAttendees.value;
@@ -489,11 +693,40 @@ async function onShareClick(): Promise<void> {
   showShare.value = !showShare.value;
 }
 
+// The web app routes /meeting-notes/:shortCode (the same link
+// ShareMeetingPopover builds for signed-in viewers), not the meeting id, so a
+// cloud meeting without a short code has no page to open.
+const openInArisoUrl = computed<string | null>(() => {
+  const d = detail.value;
+  if (!d || d.isLocal || !d.shortCode || !webAppBaseUrl.value) return null;
+  return `${webAppBaseUrl.value}/meeting-notes/${encodeURIComponent(d.shortCode)}`;
+});
+const canOpenInAriso = computed(() => openInArisoUrl.value !== null);
+const openInArisoError = ref<string | null>(null);
+
+async function onOpenInArisoClick(): Promise<void> {
+  const url = openInArisoUrl.value;
+  if (!url) return;
+  openInArisoError.value = null;
+  try {
+    await openUrl(url);
+  } catch (error) {
+    console.error('Failed to open meeting in Ariso', error);
+    openInArisoError.value = 'Could not open this meeting in Ariso. Please try again.';
+  }
+}
+
 onMounted(async () => {
   try {
     nativeShareSupported.value = (await loadPlatformCapabilities()).nativeShare.supported;
   } catch (error) {
     console.error('Failed to load platform capabilities', error);
+  }
+  try {
+    const cfg = await getDesktopConfig();
+    webAppBaseUrl.value = cfg.webAppBaseUrl;
+  } catch {
+    // Non-fatal: Open in Ariso button just stays hidden without a base URL.
   }
 });
 
@@ -526,6 +759,134 @@ const transcript = ref<string | TranscriptChunk[] | null>(null);
 const transcriptLoaded = ref(false);
 const loadingTranscript = ref(false);
 
+// Speaker assignment (Ariso audio meetings only). The chip lives in the meta
+// band, so the state is owned here rather than inside the popover — the
+// unassigned count has to be right while the popover is closed, which is most
+// of the time.
+const speakersBtn = ref<HTMLButtonElement | null>(null);
+const speakersAnchor = ref<{ bottom: number; left: number } | null>(null);
+const speakers = useSpeakerAssignment({
+  meetingId: computed(() => (detail.value && !detail.value.isLocal ? detail.value.id : null)),
+  // A writable computed over the loaded detail: assigning a speaker edits the
+  // meeting's attendee list, which the avatars and the share popover render off.
+  participants: computed({
+    get: () => detail.value?.participants ?? [],
+    set: (v) => {
+      if (detail.value) detail.value.participants = v;
+    },
+  }),
+  audioSpeakers: computed(() => detail.value?.audioSpeakers ?? []),
+  // Empty until the Transcript tab has been opened. `assignable` falls back to
+  // the diarized indices, so the surface works before that — which is why the
+  // chip doesn't have to wait on a transcript fetch.
+  lines: computed(() =>
+    Array.isArray(transcript.value) ? transcript.value.map((c) => c.content) : []
+  ),
+});
+
+// The local counterpart: offline there is no identity to assign, just a label
+// to edit. The two never both apply (`isLocal` decides), so they share the chip.
+const localSpeakers = useLocalSpeakerRename({
+  recordingId: computed(() => (detail.value?.isLocal ? detail.value.id : null)),
+  speakers: computed({
+    get: () => detail.value?.localSpeakers ?? [],
+    set: (v) => {
+      if (detail.value) detail.value.localSpeakers = v;
+    },
+  }),
+  // The re-rendered transcript comes back from the command; writing it here is
+  // what makes the Transcript tab (which parses this markdown) update at once.
+  transcript: computed({
+    get: () => detail.value?.transcript,
+    set: (v) => {
+      if (detail.value) detail.value.transcript = v;
+    },
+  }),
+});
+
+// Local recordings get the chip purely on having diarized speakers to rename —
+// there is no host/attendee distinction on a recording made on this machine.
+// Diarized speakers alone aren't enough: a recording of pure silence still
+// renders a well-formed transcript — frontmatter plus a speaker header with an
+// empty body (see `transcript_has_speech` in transcribe.rs) — so it reports a
+// "Speaker 1" who never said anything. Gate on the parsed transcript instead,
+// which is empty for that case and null for a transcript that isn't a
+// `render_markdown` output at all (imported or pre-`segments.json`, which the
+// backend refuses to rename anyway).
+const canRenameLocalSpeakers = computed(
+  () =>
+    !!detail.value?.isLocal &&
+    localSpeakers.speakers.value.length > 0 &&
+    (localTranscriptChunks.value?.length ?? 0) > 0
+);
+
+// Whichever surface this backend uses, the chip is one control.
+const speakersOpen = computed(() =>
+  detail.value?.isLocal ? localSpeakers.open.value : speakers.open.value
+);
+
+// Host-only, and only for a cloud meeting that actually has recorded audio —
+// there is nothing to diarize otherwise. Deliberately stays visible once every
+// speaker is resolved: an assignment is as often a correction as a first draft,
+// and auto-match guesses in particular need reviewing.
+const canAssignSpeakers = computed(
+  () =>
+    !!detail.value &&
+    !detail.value.isLocal &&
+    !!detail.value.hasAudioRecording &&
+    isHost.value &&
+    speakers.assignable.value.length > 0
+);
+
+// Reads like the "N Attendees" label beside it. While any speaker is
+// outstanding, that count replaces the total — it is the only number worth
+// acting on.
+const speakersLabel = computed(() => {
+  if (detail.value?.isLocal) {
+    const total = localSpeakers.speakers.value.length;
+    return `${total} ${total === 1 ? 'Speaker' : 'Speakers'}`;
+  }
+  const unresolved = speakers.unresolved.value.length;
+  if (unresolved > 0) return `${unresolved} unassigned`;
+  const total = speakers.assignable.value.length;
+  return `${total} ${total === 1 ? 'Speaker' : 'Speakers'}`;
+});
+
+// Both dropdowns anchor under the same band, so opening one closes the other
+// rather than stacking two panels over each other.
+function onSpeakersClick(): void {
+  showAttendees.value = false;
+  const rect = speakersBtn.value?.getBoundingClientRect();
+  speakersAnchor.value = rect ? { bottom: rect.bottom, left: rect.left } : null;
+  if (detail.value?.isLocal) localSpeakers.open.value = !localSpeakers.open.value;
+  else speakers.open.value = !speakers.open.value;
+}
+
+function closeSpeakers(): void {
+  speakers.open.value = false;
+  speakers.closeAssignment();
+  speakers.stopVoiceSample();
+  localSpeakers.reset();
+}
+
+// Escape backs out one level: the inline field first, then the panel.
+function onSpeakersKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return;
+  if (speakers.assigningSpeaker.value) speakers.closeAssignment();
+  else if (localSpeakers.editingId.value !== null) localSpeakers.cancelEdit();
+  else closeSpeakers();
+}
+watch(speakersOpen, (open) => {
+  if (open) window.addEventListener('keydown', onSpeakersKeydown);
+  else window.removeEventListener('keydown', onSpeakersKeydown);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onSpeakersKeydown);
+  // Both outlive the component otherwise: the <audio> element is not in the
+  // DOM, and a queued search would fire ~300ms after the card closed.
+  speakers.reset();
+});
+
 // Individual ("My note") — lazily loaded from /meeting-notes/{id}/individual-note.
 const individualNote = ref<{ content: string; title: string } | null>(null);
 const individualNoteLoaded = ref(false);
@@ -543,6 +904,9 @@ let reqId = 0;
 let noteReqId = 0;
 let saveReqId = 0;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+// Tracks a save currently awaiting `notesPersistence.save()`, so a whole-note
+// delete can wait it out instead of racing the folder removal.
+let activeSave: Promise<void> | null = null;
 let suppressAutoSave = false;
 let noteDirty = false;
 let loadedNoteItem: MeetingListItem | null = null;
@@ -561,48 +925,214 @@ let detailBackend: Backend | null = null;
 // recording stops. This poller drives the inline status chip and tab enabling.
 const progress = useLocalRecordingProgress(() => (detail.value?.isLocal ? detail.value.id : null));
 
+// The draft transcript of the recording in progress, a few seconds behind
+// speech. Shown while capturing and until the full pass replaces it.
+const live = useLiveTranscript(() => (detail.value?.isLocal ? detail.value.id : null));
+const showLive = computed(() => {
+  if (!detail.value?.isLocal || live.status.value === null) return false;
+  const running = live.status.value === 'loading' || live.status.value === 'listening';
+  if (!running && !live.segments.value.length) return false;
+  return (
+    running ||
+    progress.stage.value === 'recording' ||
+    progress.stage.value === 'transcribing' ||
+    progress.stage.value === 'pending-models'
+  );
+});
+
+// Cloud meetings have no server-side "processing" status to read, so the chip
+// keys off this session's own upload tracking instead (useMeetingProcessing).
+// A meeting nobody uploaded this session is never tracked and falls through to
+// the plain empty state, unchanged.
+const processingMeetings = useMeetingProcessing();
+const cloudProcessing = computed(
+  () => !!detail.value && !detail.value.isLocal && processingMeetings.isProcessing(detail.value.id)
+);
+
+// The server marks a meeting 'error' once its transcription failed for good
+// (agents#8473). While this session still tracks the upload, the processing chip
+// keeps the slot; the poll settles on 'error' and the refetch lands here.
+const cloudTranscriptionFailed = computed(
+  () =>
+    !!detail.value &&
+    !detail.value.isLocal &&
+    !cloudProcessing.value &&
+    isTranscriptionFailedMeetingStatus(detail.value.arisoStatus)
+);
+
 const showStatusChip = computed(
   () =>
-    !!detail.value?.isLocal &&
-    ['transcribing', 'notes-pending', 'transcript-failed', 'notes-failed'].includes(progress.stage.value)
+    cloudProcessing.value ||
+    // On the Transcript tab the pane already says it, and cloud has no Retry
+    // to keep the chip for.
+    (cloudTranscriptionFailed.value && activeTab.value !== 'transcript') ||
+    (!!detail.value?.isLocal &&
+      [
+        'transcribing', 'pending-models', 'notes-pending', 'notes-pending-model',
+        'transcript-failed', 'notes-failed', 'notes-empty-transcript',
+      ].includes(progress.stage.value))
 );
+// Cloud's chip is the spinner while processing and the failed label once the
+// server says so — never with a Retry: there is no cloud retry to offer.
 const statusGenerating = computed(
-  () => progress.stage.value === 'transcribing' || progress.stage.value === 'notes-pending'
+  () =>
+    cloudProcessing.value ||
+    progress.stage.value === 'transcribing' ||
+    progress.stage.value === 'pending-models' ||
+    progress.stage.value === 'notes-pending' ||
+    progress.stage.value === 'notes-pending-model'
 );
 const statusLabel = computed(() => {
+  // One combined stage server-side: no transcript/notes split like local's.
+  if (cloudProcessing.value) return 'Uploaded — processing transcript & notes…';
+  // The Transcript tab's pane states the failure beside the audio player, so
+  // the chip there would only repeat it.
+  if (cloudTranscriptionFailed.value) return activeTab.value === 'transcript' ? '' : 'Transcript failed';
   switch (progress.stage.value) {
     case 'transcribing':
       return 'Generating Transcript';
+    case 'pending-models':
+      return 'Waiting for on-device models to finish downloading…';
     case 'notes-pending':
       return 'Generating AI Notes';
+    case 'notes-pending-model':
+      return 'Waiting for the notes model to finish downloading…';
     case 'transcript-failed':
-      return 'Transcript failed';
+      return activeTab.value === 'transcript' ? '' : 'Transcript failed';
     case 'notes-failed':
       return 'AI Notes failed';
+    case 'notes-empty-transcript':
+      return 'Empty transcript';
     default:
       return '';
   }
 });
+// An empty transcript is a settled outcome, not a fault: nothing was said, so
+// re-running generation would only reach the same conclusion. Every other
+// non-generating stage has a real retry to offer.
+const showRetry = computed(
+  () =>
+    !!detail.value?.isLocal &&
+    !statusGenerating.value &&
+    progress.stage.value !== 'notes-empty-transcript'
+);
 function onRetry(): void {
   if (progress.stage.value === 'transcript-failed') void progress.retryTranscription();
   else if (progress.stage.value === 'notes-failed') void progress.retryNotes();
 }
 
+// The tab chip only ever says "Transcript failed" — the Transcript tab is where
+// the user lands to find out why, next to the recording's audio, which still
+// plays. Local reads the reason from meta.error via local_recording_status;
+// cloud from the open clip's `result` (one failed clip on an otherwise
+// transcribed meeting), else the latest clip that kept one.
+const openClipFailure = computed(
+  () => audioClips.value.find((c) => c.transcript_id === activeClipId.value)?.result ?? undefined
+);
+const transcriptFailed = computed(() => {
+  if (detail.value?.isLocal) return progress.stage.value === 'transcript-failed';
+  return cloudTranscriptionFailed.value || !!openClipFailure.value;
+});
+const transcriptFailureDetail = computed(() => {
+  if (!transcriptFailed.value) return undefined;
+  if (detail.value?.isLocal) return progress.error.value;
+  if (openClipFailure.value) return openClipFailure.value;
+  // A failure that kept no reason (e.g. the audio never loaded).
+  const clip = [...audioClips.value].reverse().find((c) => c.result);
+  return clip?.result ?? 'The recording could not be transcribed.';
+});
+
+// A cloud meeting we were tracking just gained content. Nothing about the list
+// row changes when a transcript lands (same id, timestamp, prepId), so the
+// load() watcher below can't see it — refetch the detail here or the pane keeps
+// showing its empty state after the chip goes away.
+watch(cloudProcessing, (isProcessing, was) => {
+  if (!was || isProcessing) return;
+  // It also goes false when load() clears `detail` for a *different* meeting;
+  // only the still-open one deserves a refetch.
+  const item = props.item;
+  if (item && detail.value?.id === item.id) void load(item);
+});
+
+// A recording that fails while it's open has the reason surface on its own,
+// unless the user is already on a tab that has content.
+watch(progress.stage, (next) => {
+  if (next !== 'transcript-failed') return;
+  if (availableTabs.value.find((t) => t.key === activeTab.value)?.disabled) {
+    activeTab.value = 'transcript';
+  }
+});
+
+const TERMINAL_STAGES: LocalProgressStage[] = [
+  'ready',
+  'transcript-failed',
+  'notes-failed',
+  'notes-empty-transcript',
+];
+
+// The Library row reads its "Processing…" state from the list payload, which is
+// only refetched on a reload. Tell the parent the moment this recording's
+// pipeline settles so the row it is showing stops claiming to be in flight.
+watch(progress.stage, (next, prev) => {
+  const d = detail.value;
+  if (!d?.isLocal) return;
+  if (!TERMINAL_STAGES.includes(next) || TERMINAL_STAGES.includes(prev)) return;
+  emit('contentReady', { id: d.id });
+});
+
 // Local AI Notes can be regenerated from the transcript on demand. Shown only on
 // the AI Notes tab once a note already exists and nothing is in flight (the
 // status chip owns the row's right slot while generating/failed). Clicking
 // reuses the notes-retry path, which re-runs generation from transcript.md.
+//
+// Also gated on `!isCapturing`: no note exists yet during capture today, so this
+// is currently a no-op guard, but the moment preview notes land mid-recording,
+// clicking Regenerate would delete the vault note and set `notes_in_progress`
+// while checkpoints keep rewriting transcript.md underneath it — `process_notes`
+// then bails on its `transcript_changed` check without ever clearing the flag,
+// and no checkpoint supersedes it, so the recording shows "Generating AI Notes"
+// forever until Stop. See issue #123.
 const showRegenerate = computed(
   () =>
     !!detail.value?.isLocal &&
     activeTab.value === 'note' &&
     !!detail.value?.note &&
     !!detail.value?.hasTranscript &&
-    !showStatusChip.value
+    !showStatusChip.value &&
+    !isCapturing.value
 );
 function onRegenerate(): void {
   void progress.retryNotes();
 }
+
+// The transcript's download action, shown in the tab row's right slot like
+// Regenerate notes: only on its own tab, and only once there is a transcript to
+// copy. Deliberately NOT gated on `showStatusChip` the way `showRegenerate` is —
+// a finished transcript stays downloadable while AI notes are still generating,
+// which is the most common state right after a recording ends.
+const showDownloadTranscript = computed(
+  () =>
+    !!detail.value?.isLocal &&
+    activeTab.value === 'transcript' &&
+    !!detail.value?.hasTranscript
+);
+
+// The audio download action: shown on the Transcript tab whenever the local
+// recording has an audio file. Symmetric with `showDownloadTranscript`.
+const showDownloadAudio = computed(
+  () =>
+    !!detail.value?.isLocal &&
+    activeTab.value === 'transcript' &&
+    !!detail.value?.hasAudioRecording
+);
+
+// The lone play control moves up into the tab row; a multi-clip recording keeps its
+// per-clip players in the pane instead. Gated on the Transcript tab like the audio block
+// it replaces, so it is created only when that tab is open (and torn down with it, which
+// is what revokes the blob URL).
+const showTabAudio = computed(
+  () => !!detail.value && activeTab.value === 'transcript' && audioClips.value.length <= 1
+);
 
 // Meeting prep (Ariso only): the Prep tab renders it, fetched on demand the
 // first time that tab opens and then cached for the lifetime of the loaded
@@ -622,6 +1152,31 @@ const prepError = ref<string | null>(null);
 // one), and that reload must not drop the user back on the content default.
 // It ends when another meeting is selected or the user picks a tab.
 let pendingPrepMeetingId: string | null = null;
+
+// "Open meeting" from the Todos view: once this meeting's detail is up, show
+// AI Notes scrolled to its action items. Pending like the prep request above,
+// because the Library asks right after selecting — while the detail loads.
+let pendingRevealMeetingId: string | null = null;
+const cardEl = ref<HTMLElement | null>(null);
+
+function revealActionItems(meetingId: string): void {
+  pendingRevealMeetingId = meetingId;
+  if (!loading.value) void applyRevealActionItems();
+}
+
+async function applyRevealActionItems(): Promise<void> {
+  const wanted = pendingRevealMeetingId;
+  if (wanted === null || detail.value?.id !== wanted) return;
+  pendingRevealMeetingId = null;
+  activeTab.value = 'note';
+  await nextTick();
+  // Ariso: the Action Items section. Local: the note's first task checkbox —
+  // the generated note's Action Items, or wherever the user moved them.
+  const target =
+    cardEl.value?.querySelector('[data-action-items]') ??
+    cardEl.value?.querySelector('.md input[type="checkbox"]');
+  target?.scrollIntoView?.({ block: 'center' });
+}
 
 /** Activate the Prep tab (the notification click target). Called by the Library
  *  right after it selects the prep's meeting, so the detail is usually still
@@ -690,6 +1245,40 @@ async function reloadLocalArtifact(kind: 'note' | 'transcript'): Promise<void> {
   }
 }
 
+// The local AI-notes body as rendered. Task checkboxes carry their line index
+// into this string, which the backend resolves against the same vault note body.
+const localNoteMarkdown = computed(() => stripFrontmatter(detail.value?.note ?? ''));
+
+// Ticking a task writes it back to the vault note, which closes (or reopens)
+// its todo. The re-read body replaces the rendered note so the item picks up its
+// struck-through style. A rejected write (the note changed in Obsidian since it
+// was rendered) reverts the box and re-reads the note.
+async function onNoteTaskToggle(e: Event): Promise<void> {
+  if (isCapturing.value) return;
+  const box = e.target;
+  const d = detail.value;
+  if (!(box instanceof HTMLInputElement) || !box.dataset.taskLine || !d?.isLocal) return;
+  const line = Number(box.dataset.taskLine);
+  const expected = localNoteMarkdown.value.replace(/\r\n/g, '\n').split('\n')[line];
+  if (expected === undefined) return;
+  const done = box.checked;
+  const my = reqId;
+  box.disabled = true;
+  try {
+    const body = await local.setVaultTaskDone(d.id, line, expected, done);
+    if (my === reqId && detail.value?.id === d.id) {
+      detail.value.note = body;
+    }
+    emit('tasksChanged', { id: d.id });
+  } catch (err) {
+    console.error('Failed to update task', err);
+    box.checked = !done;
+    void reloadLocalArtifact('note');
+  } finally {
+    box.disabled = false;
+  }
+}
+
 watch(
   () => progress.hasTranscript.value,
   (now, prev) => {
@@ -702,6 +1291,25 @@ watch(
     if (now && !prev && detail.value?.isLocal) void reloadLocalArtifact('note');
   }
 );
+
+// A checkpoint (or a preview note) landed while this recording is still
+// capturing. Re-read ONLY the two artifacts, preserving transcript scroll
+// position — deliberately NOT `load()` or `contentReady`, which refetch the list
+// and reload the whole pane, disrupting the My Note editor the user is likely
+// typing in during the meeting.
+watch(
+  () => progress.contentRevision.value,
+  () => {
+    if (!detail.value?.isLocal) return;
+    void reloadLocalArtifact('transcript');
+    void reloadLocalArtifact('note');
+  }
+);
+
+// Previews overwrite the vault note every checkpoint, and the final pass
+// overwrites it at Stop — so a tick would be lost. Consistent with the vault
+// invariant: oats owns the note body until the recording is finalized.
+const isCapturing = computed(() => progress.stage.value === 'recording');
 
 // Lazy audio loader pinned to the backend that loaded the detail (a Settings
 // backend flip mid-view must not route the fetch through the other backend).
@@ -721,13 +1329,85 @@ const audioClips = computed<MeetingAudioClip[]>(() => detail.value?.audioClips ?
 
 // Chunks shown in the transcript pane. With <=1 clip we show everything; with
 // several, we show only the active clip's chunks (partitioned client-side from
-// the already clip-tagged transcript — no extra fetch, no async race).
+// the already clip-tagged transcript — no extra fetch, no async race). Local
+// recordings have no clips, so their parsed chunks always show in full.
 const displayedChunks = computed<TranscriptChunk[] | null>(() => {
-  const t = transcript.value;
-  if (!Array.isArray(t)) return null;
+  const t = detail.value?.isLocal ? localTranscriptChunks.value : transcript.value;
+  if (!Array.isArray(t) || t.length === 0) return null;
   if (audioClips.value.length <= 1 || !activeClipId.value) return t;
   return t.filter((c) => c.transcript_id === activeClipId.value);
 });
+
+// One row per displayed chunk, with the speaker label split off so it can be
+// set apart from the words. Split by the same rule `speakersInTranscript` uses,
+// so the label the transcript emphasizes is always the one the rest of the app
+// treats as a speaker.
+const transcriptRows = computed(() =>
+  (displayedChunks.value ?? []).map((c) => {
+    const line = splitSpeakerLine(c.content);
+    return {
+      key: c.chunk_index,
+      ts: formatTimestamp(c.start_ms),
+      ...line,
+      translation: translation.textFor(line.text),
+    };
+  })
+);
+
+const liveRows = computed(() => {
+  const rows = live.segments.value.map((s, i) => ({
+    key: i,
+    ts: formatTimestamp(s.startMs),
+    text: s.text,
+    partial: false,
+    translation: translation.textFor(s.text),
+  }));
+  const p = live.partial.value;
+  // Keyed as the segment it is about to become, so the row is updated in place.
+  if (p) rows.push({ key: rows.length, ts: formatTimestamp(p.startMs), text: p.text, partial: true, translation: null });
+  return rows;
+});
+// A draft covers its whole recording, so it stands in for the checkpointed
+// preview — except when continuing a recording, whose transcript stays above it,
+// or when the draft failed and the checkpoints are the only text still growing.
+const showSavedTranscript = computed(
+  () => !showLive.value || live.appended.value || live.status.value === 'failed'
+);
+
+// Local only, and only the lines on screen. The live line still being spoken
+// changes every couple of seconds, so it waits until it is final.
+const translation = useTranscriptTranslation({
+  id: () => (detail.value?.isLocal ? detail.value.id : null),
+  lines: () => [
+    ...(showSavedTranscript.value ? (displayedChunks.value ?? []) : []).map(
+      (c) => splitSpeakerLine(c.content).text
+    ),
+    ...(showLive.value ? live.segments.value.map((s) => s.text) : []),
+  ],
+  visible: () => activeTab.value === 'transcript',
+});
+const showTranslation = computed(
+  () =>
+    !!detail.value?.isLocal &&
+    activeTab.value === 'transcript' &&
+    translation.available.value &&
+    !transcriptMarkdown.value
+);
+
+// Follow new live text only while the reader is at the bottom; someone who has
+// scrolled back to catch up on something must not be yanked away from it.
+const contentEl = ref<HTMLElement | null>(null);
+watch(
+  liveRows,
+  async () => {
+    const el = contentEl.value;
+    if (!el || !showLive.value || activeTab.value !== 'transcript') return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    await nextTick();
+    if (atBottom) el.scrollTop = el.scrollHeight;
+  },
+  { flush: 'pre' }
+);
 
 // Resolve a single clip's audio bytes. Legacy clips use the whole-meeting
 // endpoint (no transcript id).
@@ -762,6 +1442,156 @@ const deletingClip = ref(false);
 // dialog has already closed by then, so this is the user's only signal that
 // the clip they were told "can't be undone" actually still exists.
 const clipDeleteError = ref<string | null>(null);
+
+const transcriptDownloadError = ref<string | null>(null);
+// Guards against a second dialog while one is already open (the click handler
+// is async), mirroring how `deletingClip` gates the per-clip delete button.
+const downloadingTranscript = ref(false);
+
+// Copy the recording's transcript.md to a user-picked path. Nothing is
+// composed here: the vault file is already a complete markdown document
+// (front-matter + speaker-attributed body), so the export is a byte-for-byte
+// copy and no transcript text crosses the IPC boundary.
+async function onDownloadTranscriptClick(): Promise<void> {
+  const d = detail.value;
+  if (!d?.isLocal || !d.hasTranscript || downloadingTranscript.value) return;
+  // Guarded by reqId (same pattern as loadPrep/loadTranscript). Both the save
+  // dialog and the copy outlive a meeting switch, and `load()` has already
+  // reset this state for the new selection by the time a stale export settles
+  // — so an unguarded write would blame the wrong meeting for the failure and
+  // its `finally` would clear the flag guarding the new meeting's own export.
+  const my = reqId;
+  transcriptDownloadError.value = null;
+  downloadingTranscript.value = true;
+  try {
+    const dest = await pickMarkdownSavePath(transcriptFilename(d.title, d.startAt));
+    if (!dest) return; // canceled — silent no-op
+    await local.copyRecordingFile(d.id, 'transcript', dest);
+  } catch (e) {
+    if (my !== reqId) return;
+    transcriptDownloadError.value =
+      `Couldn't save the transcript: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    if (my === reqId) downloadingTranscript.value = false;
+  }
+}
+
+const audioDownloadError = ref<string | null>(null);
+const downloadingAudio = ref(false);
+
+async function onDownloadAudioClick(): Promise<void> {
+  const d = detail.value;
+  if (!d?.isLocal || !d.hasAudioRecording || downloadingAudio.value) return;
+  const my = reqId;
+  audioDownloadError.value = null;
+  downloadingAudio.value = true;
+  try {
+    const dest = await pickAudioSavePath(audioFilename(d.title, d.startAt));
+    if (!dest) return; // canceled — silent no-op
+    await local.copyRecordingAudio(d.id, dest);
+  } catch (e) {
+    if (my !== reqId) return;
+    audioDownloadError.value =
+      `Couldn't save the audio: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    if (my === reqId) downloadingAudio.value = false;
+  }
+}
+
+// Whole-note delete (local recordings only). Blocked while the pipeline is
+// still in flight: both the finalize/STT task and the notes task write into the
+// recording's folder AND the vault, and `write_note` targets the vault root,
+// which survives the delete — so a mid-flight delete could leave an orphaned
+// note in the user's Obsidian vault with no library row pointing at it. The
+// Rust command refuses the recording/transcribing cases too (defense in depth);
+// `notes-pending` is gated here, where the poller already knows about it.
+const showNoteDeleteConfirm = ref(false);
+const deletingNote = ref(false);
+const noteDeleteError = ref<string | null>(null);
+// Set once a delete succeeds, so the parent's `saveNotesNow()` on selection
+// change doesn't write `user-note.md` back into the folder we just removed.
+const noteDeleted = ref(false);
+
+const deleteDisabledReason = computed<string | null>(() => {
+  // A still-capturing recording (issue #355 gives it a real row and a real
+  // `meta.json` from the moment it starts) has its own stage. Deleting it
+  // mid-capture would remove the folder finalize is about to write into.
+  if (progress.stage.value === 'recording') return 'Wait until this recording finishes';
+  if (progress.stage.value === 'transcribing')
+    return 'Wait until this recording finishes processing';
+  if (progress.stage.value === 'notes-pending') return 'Wait until AI notes finish generating';
+  if (progress.retrying.value) return 'Wait until the retry finishes';
+  return null;
+});
+const canDeleteNote = computed(
+  () => !!detail.value?.isLocal && !deletingNote.value && deleteDisabledReason.value === null
+);
+const noteDeleteBody = computed(
+  () =>
+    `This permanently deletes “${detail.value?.title ?? 'this note'}” — its transcript, AI notes, ` +
+    `audio, and the note file in your Obsidian vault. This can't be undone.`
+);
+
+function askDeleteNote(): void {
+  if (!canDeleteNote.value) return;
+  noteDeleteError.value = null;
+  showNoteDeleteConfirm.value = true;
+}
+
+function cancelDeleteNote(): void {
+  showNoteDeleteConfirm.value = false;
+}
+
+async function confirmDeleteNote(): Promise<void> {
+  const item = props.item;
+  const backend = detailBackend;
+  showNoteDeleteConfirm.value = false;
+  if (!item || !backend || deletingNote.value) return;
+  // The dialog can sit open long enough for AI notes to start generating or a
+  // retry to kick off — recheck eligibility rather than trusting the state
+  // from when it was opened. Checked before `deletingNote` flips below, since
+  // `canDeleteNote` treats an in-flight delete as ineligible too.
+  if (!canDeleteNote.value) {
+    noteDeleteError.value = deleteDisabledReason.value ?? 'This note can no longer be deleted right now.';
+    return;
+  }
+  // Guarded by reqId like onDownloadTranscriptClick: the delete outlives a
+  // meeting switch, so a late failure must not blame the newly-opened note.
+  const my = reqId;
+  deletingNote.value = true;
+  let failed = false;
+  try {
+    // Cancel the pending debounce and wait out a save already in flight —
+    // otherwise it can recreate `user-note.md` after (or racing) the removal.
+    // `scheduleNoteAutoSave`/`saveNotesNow` are gated on `deletingNote` above
+    // so nothing new gets scheduled in the meantime.
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (activeSave) await activeSave;
+    await backend.deleteMeeting(item);
+    if (my !== reqId) return;
+    // Stop the status poller before announcing: its folder is gone, so the next
+    // poll would only log a read-meta failure.
+    progress.stop();
+    noteDeleted.value = true;
+    emit('deleted', { id: item.id });
+  } catch (e) {
+    console.error('Failed to delete local note', e);
+    if (my !== reqId) return;
+    noteDeleteError.value = `Could not delete this note: ${
+      e instanceof Error ? e.message : String(e)
+    }`;
+    failed = true;
+  } finally {
+    if (my === reqId) deletingNote.value = false;
+  }
+  // Deletion failed — the folder is still there, so restore autosave for
+  // whatever the cancelled timer would otherwise have written. Deferred until
+  // here since scheduleNoteAutoSave is itself gated on `deletingNote`.
+  if (failed && noteDirty) scheduleNoteAutoSave();
+}
 
 function askDeleteClip(clip: MeetingAudioClip): void {
   clipDeleteError.value = null;
@@ -805,6 +1635,7 @@ async function refreshAfterClipDelete(): Promise<void> {
   const d = await backend.getMeetingDetail(item);
   if (my !== reqId) return;
   detail.value = d;
+  speakers.seedFromParticipants();
   // Keep the currently active clip selected if it survived the delete;
   // otherwise fall back to the first remaining clip (or none).
   activeClipId.value = d.audioClips.some((c) => c.transcript_id === activeClipId.value)
@@ -819,7 +1650,18 @@ async function load(item: MeetingListItem | null): Promise<void> {
   showClipDeleteConfirm.value = false;
   clipPendingDelete.value = null;
   clipDeleteError.value = null;
+  transcriptDownloadError.value = null;
+  downloadingTranscript.value = false;
+  audioDownloadError.value = null;
+  downloadingAudio.value = false;
+  showNoteDeleteConfirm.value = false;
+  noteDeleteError.value = null;
+  deletingNote.value = false;
+  openInArisoError.value = null;
+  // Deliberately before the reset below: the flush must still see `noteDeleted`
+  // so a pending draft isn't written back into the folder we just removed.
   await flushPendingNoteBeforeReset();
+  noteDeleted.value = false;
   // Bump the token first so any in-flight load for the previous selection
   // (including one cleared by item=null) is treated as stale on resolve.
   const my = ++reqId;
@@ -834,6 +1676,9 @@ async function load(item: MeetingListItem | null): Promise<void> {
   showShare.value = false;
   showAttendees.value = false;
   attendeesAnchor.value = null;
+  speakers.reset();
+  localSpeakers.reset();
+  speakersAnchor.value = null;
   transcript.value = null;
   transcriptLoaded.value = false;
   loadingTranscript.value = false;
@@ -842,6 +1687,9 @@ async function load(item: MeetingListItem | null): Promise<void> {
   // issues it while this load is in flight — and drop one for any other.
   if (pendingPrepMeetingId !== null && pendingPrepMeetingId !== item?.id) {
     pendingPrepMeetingId = null;
+  }
+  if (pendingRevealMeetingId !== null && pendingRevealMeetingId !== item?.id) {
+    pendingRevealMeetingId = null;
   }
   prepContent.value = null;
   prepLoaded.value = false;
@@ -872,6 +1720,9 @@ async function load(item: MeetingListItem | null): Promise<void> {
     if (my !== reqId) return;
     detail.value = d;
     detailBackend = backend;
+    // The payload is authoritative about which speakers a human has already
+    // confirmed; seed from it so the chip's count is right on first paint.
+    speakers.seedFromParticipants();
     activeClipId.value = d.audioClips[0]?.transcript_id ?? null;
     // A prep-ready notification for this meeting wins over the content-driven
     // default — on this load and on any reload until the user picks a tab.
@@ -889,21 +1740,25 @@ async function load(item: MeetingListItem | null): Promise<void> {
     if (my === reqId) {
       loading.value = false;
       if (activeTab.value !== 'mynote') suppressAutoSave = false;
+      void applyRevealActionItems();
     }
   }
 }
 
 // Watch stable detail fields only. User-note autosaves must not reload the
 // whole pane or change AI Notes tab visibility while the user switches tabs.
+// One source per field, so Vue compares the values: a list refresh swaps in a
+// fresh row object with the same fields, and reloading on that would restart
+// the progress poll and re-emit `contentReady` into another refresh — a loop.
 watch(
-  () => [
-    props.item?.id,
-    props.item?.timestamp,
-    props.item?.durationSeconds,
-    props.item?.files?.hasTranscript,
+  [
+    () => props.item?.id,
+    () => props.item?.timestamp,
+    () => props.item?.durationSeconds,
+    () => props.item?.files?.hasTranscript,
     // The detail carries prepId from the row, so a row that gains one (a prep
     // created after the list loaded) must reload for its Prep tab to appear.
-    props.item?.prepId,
+    () => props.item?.prepId,
   ],
   () => load(props.item),
   { immediate: true }
@@ -985,11 +1840,19 @@ function commitNoteTitle(): void {
 }
 
 // Local recordings carry their transcript as markdown on the detail; Ariso
-// loads structured chunks lazily into `transcript`. The Transcript tab renders
-// whichever is present.
+// loads structured chunks lazily into `transcript`. The local markdown is parsed
+// into the same chunk shape so both backends render through one transcript list
+// (null = not in the rendered speaker-block format, [] = no speech).
+const localTranscriptChunks = computed<TranscriptChunk[] | null>(() => {
+  const md = detail.value?.isLocal ? detail.value.transcript : undefined;
+  return md ? parseLocalTranscript(md) : null;
+});
+
+// Only a local transcript the parser doesn't recognize falls back to markdown,
+// so its text is never dropped.
 const transcriptMarkdown = computed<string | null>(() => {
-  if (!detail.value?.isLocal) return null;
-  const md = detail.value?.transcript;
+  if (!detail.value?.isLocal || localTranscriptChunks.value) return null;
+  const md = detail.value.transcript;
   return md ? stripFrontmatter(md) : null;
 });
 
@@ -1021,6 +1884,11 @@ function assessmentPresent(d: MeetingDetail): boolean {
 function firstTabFor(d: MeetingDetail, item: MeetingListItem): TabKey {
   if (notesPresent(d)) return 'note';
   if (d.hasTranscript) return 'transcript';
+  // A failed transcription opens on its reason. The local poll hasn't run yet
+  // here, so read the list row's status.
+  if (d.isLocal ? item.status === 'failed' : cloudTranscriptionFailed.value) {
+    return 'transcript';
+  }
   if (d.hasIndividualNote || notesPersistence.canEdit(item)) return 'mynote';
   if (d.prepId != null) return 'prep';
   if (assessmentPresent(d)) return 'assessment';
@@ -1039,14 +1907,26 @@ const availableTabs = computed<{ key: TabKey; label: string; disabled?: boolean 
   const out: { key: TabKey; label: string; disabled?: boolean }[] = [];
   if (d.isLocal) {
     out.push({ key: 'note', label: 'AI Notes', disabled: !d.note });
-    out.push({ key: 'transcript', label: 'Transcript', disabled: !d.hasTranscript });
+    // A failed transcript keeps the tab open: it holds the reason and the audio.
+    // So does capture itself, whether or not a live draft could start.
+    out.push({
+      key: 'transcript',
+      label: 'Transcript',
+      disabled:
+        !d.hasTranscript &&
+        !showLive.value &&
+        progress.stage.value !== 'recording' &&
+        progress.stage.value !== 'transcript-failed',
+    });
     if ((props.item && notesPersistence.canEdit(props.item)) || d.hasIndividualNote) {
       out.push({ key: 'mynote', label: 'My Notes' });
     }
     return out;
   }
   if (notesPresent(d)) out.push({ key: 'note', label: 'AI Notes' });
-  if (d.hasTranscript) out.push({ key: 'transcript', label: 'Transcript' });
+  if (d.hasTranscript || cloudTranscriptionFailed.value) {
+    out.push({ key: 'transcript', label: 'Transcript' });
+  }
   if ((props.item && notesPersistence.canEdit(props.item)) || d.hasIndividualNote) {
     out.push({ key: 'mynote', label: 'My Notes' });
   }
@@ -1126,6 +2006,9 @@ async function loadIndividualNote(): Promise<void> {
 // parent calls this before changing selection, and the editor calls it on blur.
 async function saveNotesNow(): Promise<void> {
   const item = loadedNoteItem ?? props.item;
+  // The recording's folder no longer exists (or is being removed right now) —
+  // saving would either fail or re-create the artifact a delete just removed.
+  if (noteDeleted.value || deletingNote.value) return;
   if (!item || loadingIndividualNote.value || !individualNoteLoaded.value || !notesPersistence.canEdit(item)) return;
   const my = ++saveReqId;
   const markdown = notesMarkdown.value;
@@ -1135,25 +2018,33 @@ async function saveNotesNow(): Promise<void> {
     saveTimer = null;
   }
   saveState.value = 'saving';
-  try {
-    await notesPersistence.save(item, { content: markdown, title });
-    const stillViewingSavedItem = props.item?.id === item.id;
-    if (my === saveReqId) noteDirty = false;
-    if (my !== saveReqId || !stillViewingSavedItem) return;
-    if (detail.value) {
-      detail.value.hasIndividualNote = markdown.trim().length > 0;
+  const run = (async () => {
+    try {
+      await notesPersistence.save(item, { content: markdown, title });
+      const stillViewingSavedItem = props.item?.id === item.id;
+      if (my === saveReqId) noteDirty = false;
+      if (my !== saveReqId || !stillViewingSavedItem) return;
+      if (detail.value) {
+        detail.value.hasIndividualNote = markdown.trim().length > 0;
+      }
+      individualNote.value = { content: markdown, title };
+      individualNoteLoaded.value = true;
+      saveState.value = 'saved';
+    } catch (e) {
+      if (my !== saveReqId || props.item?.id !== item.id) return;
+      console.error('Failed to save individual note', e);
+      saveState.value = 'error';
     }
-    individualNote.value = { content: markdown, title };
-    individualNoteLoaded.value = true;
-    saveState.value = 'saved';
-  } catch (e) {
-    if (my !== saveReqId || props.item?.id !== item.id) return;
-    console.error('Failed to save individual note', e);
-    saveState.value = 'error';
+  })();
+  activeSave = run;
+  try {
+    await run;
+  } finally {
+    if (activeSave === run) activeSave = null;
   }
 }
 
-defineExpose({ saveNotesNow, openPrepTab });
+defineExpose({ saveNotesNow, openPrepTab, revealActionItems });
 
 // Flushes the loaded note before the detail pane clears local draft state.
 // This protects quick tab/meeting/window changes where the 700ms debounce has
@@ -1174,6 +2065,7 @@ watch(activeTab, (t) => {
 function scheduleNoteAutoSave(): void {
   if (
     suppressAutoSave ||
+    deletingNote.value ||
     loadingIndividualNote.value ||
     !individualNoteLoaded.value ||
     !props.item ||
@@ -1212,13 +2104,16 @@ const hasCoaching = computed(() => {
   return !!(c && (c.strengths?.length || c.improvements?.length || c.patterns));
 });
 
-// The meta band (duration · attendees · category) renders only when at least
-// one of its fields is present; otherwise a plain divider separates header and tabs.
+// The meta band (duration · attendees · speakers · category) renders only when
+// at least one of its fields is present; otherwise a plain divider separates
+// header and tabs.
 const hasMeta = computed(
   () =>
     !!(
       durationLabel.value ||
       detail.value?.participants.length ||
+      canAssignSpeakers.value ||
+      canRenameLocalSpeakers.value ||
       detail.value?.meetingType ||
       detail.value?.autoJoinScheduled ||
       detail.value?.canceled
@@ -1232,21 +2127,12 @@ const otesEmpty = computed(() => {
   return !d.digest && !d.summary && !d.actionItems.length && d.score === undefined && !hasCoaching.value;
 });
 
-const groupedActionItems = computed<{ name?: string; items: MeetingActionItem[] }[]>(() => {
-  const groups = new Map<string, MeetingActionItem[]>();
-  const ungrouped: MeetingActionItem[] = [];
-  for (const it of detail.value?.actionItems ?? []) {
-    if (it.name) {
-      if (!groups.has(it.name)) groups.set(it.name, []);
-      groups.get(it.name)!.push(it);
-    } else {
-      ungrouped.push(it);
-    }
-  }
-  const out = [...groups.entries()].map(([name, items]) => ({ name, items }));
-  if (ungrouped.length) out.push({ name: undefined, items: ungrouped });
-  return out;
-});
+// An Ariso action item was checked off or reassigned, which can open or close
+// one of the user's todos. Reported for the meeting the write was made on, even
+// if the panel has moved on since — the Library refreshes its Todos list.
+function onArisoTodosChanged(meetingId: string): void {
+  emit('tasksChanged', { id: meetingId });
+}
 
 const SCORE_BADGES = [
   null,
@@ -1262,16 +2148,6 @@ const scoreBadge = computed(() => {
   if (s === undefined || s < 1 || s > 5) return null;
   return SCORE_BADGES[s];
 });
-
-const AVATAR_COLORS = ['#6c63c0', '#0ea5e9', '#f59e0b', '#ec4899', '#22c55e', '#64748b'];
-function avatarColor(i: number): string {
-  return AVATAR_COLORS[i % AVATAR_COLORS.length];
-}
-
-function initials(name?: string): string {
-  if (!name) return '?';
-  return name.split(/\s+/).filter(Boolean).map((n) => n[0]).join('').toUpperCase().slice(0, 2) || '?';
-}
 
 function formatType(t: string): string {
   return t.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -1307,25 +2183,25 @@ const durationLabel = computed<string | null>(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: #ffffff;
-  border: 1px solid #e5e6e3;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-alt);
   border-radius: 16px;
   overflow: hidden;
-  font-family: 'Polymath', -apple-system, system-ui, sans-serif;
-  color: #1c1c1c;
+  font-family: var(--font-ui);
+  color: var(--text);
 }
 
-.card-state { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; color: #6f6f6f; font-size: 14px; }
-.card-state--error { color: #dc2626; }
-.spinner { width: 18px; height: 18px; border: 2px solid #e5e6e3; border-bottom-color: #1c1c1c; border-radius: 50%; animation: spin 0.7s linear infinite; }
+.card-state { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; color: var(--text-secondary); font-size: 14px; }
+.card-state--error { color: var(--danger); }
+.spinner { width: 18px; height: 18px; border: 2px solid var(--border-alt); border-bottom-color: var(--text); border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
 /* Header */
-.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 12px; border-bottom: 1px solid #e5e6e3; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 12px; border-bottom: 1px solid var(--border-alt); }
 .head-titles { flex: 1; min-width: 0; }
-.head-title { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; color: #1c1c1c; }
+.head-title { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; color: var(--text); }
 /* Editable heading: a rounded, hoverable box plus a persistent pencil cue so the
    title clearly reads as "click to rename", not just selectable text. */
 .head-title--editable {
@@ -1344,149 +2220,234 @@ const durationLabel = computed<string | null>(() => {
   margin-left: 8px;
   font-size: 15px;
   font-weight: 400;
-  color: #c4c4c0;
+  color: var(--text-ghost);
   transition: color 0.12s;
 }
 .head-title--editable:hover,
 .head-title--editable:focus-visible {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: #e5e6e3;
+  background: var(--bg-ghost-hover);
+  border-color: var(--border-alt);
 }
 /* Keyboard focus needs a clearly visible ring, not just the faint hover tint. */
 .head-title--editable:focus-visible {
-  border-color: #1c1c1c;
-  box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
 .head-title--editable:hover::after,
-.head-title--editable:focus-visible::after { color: #6f6f6f; }
-/* Editing state: a distinctly boxed field (border + white fill + focus ring) so it
+.head-title--editable:focus-visible::after { color: var(--text-secondary); }
+/* Editing state: a distinctly boxed field (border + solid fill + focus ring) so it
    reads as "I'm editing", not merely highlighted text. Padding is offset by a
    matching negative margin so the title text stays put when toggling edit on/off. */
 .head-title--input {
   display: inline-block; width: calc(100% + 16px); height: calc(1.2em + 8px);
   margin: -3px -8px; padding: 3px 8px; box-sizing: border-box; vertical-align: baseline;
-  font-family: inherit; font-size: 22px; font-weight: 700; line-height: 1.2; color: #1c1c1c;
-  border: 1px solid #9a9a96; border-radius: 8px; background: #ffffff; outline: none; appearance: none;
+  font-family: inherit; font-size: 22px; font-weight: 700; line-height: 1.2; color: var(--text);
+  border: 1px solid var(--text-tertiary); border-radius: 8px; background: var(--bg-surface); outline: none; appearance: none;
 }
-.head-title--input:focus { border-color: #1c1c1c; box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12); }
+.head-title--input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .head-title--input:disabled { opacity: 0.6; }
-.head-title-error { margin: 4px 0 0; font-size: 12px; color: #dc2626; }
-.head-sub { margin: 4px 0 0; font-size: 13px; color: #6f6f6f; }
+.head-title-error { margin: 4px 0 0; font-size: 12px; color: var(--danger); }
+.head-sub { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
 .head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.btn-share {
+.btn-share,
+.btn-open-ariso {
   display: flex; align-items: center; gap: 6px;
   height: 32px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px;
-  box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 14px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px;
+  box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
-.btn-share:hover { background: #fbfbfb; }
+.btn-share:hover,
+.btn-open-ariso:hover { background: var(--bg-surface-alt); }
+/* Same shape as .btn-share, but it reads destructive only on hover — this sits
+   next to Close and must not shout at the user on every local note. */
+.note-del-btn {
+  display: flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 12px;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px;
+  box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text-secondary); cursor: pointer;
+}
+.note-del-btn:hover:not(:disabled) { background: var(--danger-bg-soft); border-color: var(--danger-border-mid); color: var(--danger); }
+.note-del-btn:disabled { opacity: 0.5; cursor: default; }
+.note-delete-error { margin: 0; padding: 8px 24px 0; font-size: 12px; color: var(--danger); }
 .btn-icon {
   width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  color: var(--text-strong); cursor: pointer;
 }
-.btn-icon:hover { background: #fbfbfb; }
+.btn-icon:hover { background: var(--bg-surface-alt); }
 .btn-close { border-radius: 50%; }
 
 /* Meta band — full-bleed strip below the header (Figma 2827:34384) */
-.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 11px 24px; background: #f7f6f4; border-bottom: 1px solid #e5e6e3; font-size: 14px; }
+.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 11px 24px; background: var(--bg-window); border-bottom: 1px solid var(--border-alt); font-size: 14px; }
 .meta-ari, .meta-canceled { margin-left: auto; }
 .card-audio { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px; }
 .clip-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
-.clip-row--active { background: #f7f6f4; }
-.clip-label { flex-shrink: 0; min-width: 120px; font-size: 13px; font-weight: 500; color: #535353; }
+.clip-row--active { background: var(--bg-window); }
+.clip-label { flex-shrink: 0; min-width: 120px; font-size: 13px; font-weight: 500; color: var(--text-muted); }
 .clip-del-btn {
   margin-left: auto;
   height: 26px; padding: 0 10px;
-  background: transparent; border: 1px solid #d6d6d6; border-radius: 6px;
-  font-family: inherit; font-size: 12px; font-weight: 500; color: #6f6f6f; cursor: pointer;
+  background: transparent; border: 1px solid var(--border-strong); border-radius: 6px;
+  font-family: inherit; font-size: 12px; font-weight: 500; color: var(--text-secondary); cursor: pointer;
 }
-.clip-del-btn:hover:not(:disabled) { background: #fef2f2; border-color: #fca5a5; color: #dc2626; }
+.clip-del-btn:hover:not(:disabled) { background: var(--danger-bg-soft); border-color: var(--danger-border-mid); color: var(--danger); }
 .clip-del-btn:disabled { opacity: 0.6; cursor: default; }
-.clip-delete-error { margin: 4px 8px 0; font-size: 12px; color: #dc2626; }
-.meta-item { display: flex; align-items: center; gap: 4px; color: #6f6f6f; }
+.clip-delete-error { margin: 4px 8px 0; font-size: 12px; color: var(--danger); }
+.transcript-download-error { margin: 0 0 8px; font-size: 12px; color: var(--danger); }
+.meta-item { display: flex; align-items: center; gap: 4px; color: var(--text-secondary); }
 .meta-item .ic { width: 15px; height: 15px; }
-.dur { color: #1c1c1c; font-size: 14px; }
+.dur { color: var(--text); font-size: 14px; }
 .attendees { gap: 0; position: relative; }
 .attendees-trigger { display: flex; align-items: center; gap: 0; background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; }
 .attendees-trigger:hover { opacity: 0.85; }
-.attendees-caret { width: 14px; height: 14px; margin-left: 4px; color: #9b9b9b; transition: transform 0.15s; }
+.attendees-caret { width: 14px; height: 14px; margin-left: 4px; color: var(--text-hint); transition: transform 0.15s; }
 .attendees-caret.open { transform: rotate(180deg); }
 .attendees-overlay { position: fixed; inset: 0; z-index: 60; }
-.attendees-menu { z-index: 61; background: #fff; border: 1px solid #e5e6e3; border-radius: 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); overflow: hidden; }
-.attendees-menu-head { padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6f6f6f; border-bottom: 1px solid #e5e6e3; }
+.attendees-menu { z-index: 61; background: var(--bg-surface); border: 1px solid var(--border-alt); border-radius: 10px; box-shadow: 0 6px 18px var(--shadow-color); overflow: hidden; }
+.attendees-menu-head { padding: 10px 14px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border-alt); }
 .attendees-list { list-style: none; margin: 0; padding: 6px; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .attendee-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; }
-.attendee-row:hover { background: #f7f6f4; }
+.attendee-row:hover { background: var(--bg-window); }
 .attendee-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.attendee-name { font-size: 13px; color: #1f1f1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.attendee-me { color: #9b9b9b; }
-.attendee-email { font-size: 11px; color: #9b9b9b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.attendee-role { font-size: 10px; text-transform: capitalize; color: #6f6f6f; background: #ecebe8; border-radius: 999px; padding: 2px 8px; flex-shrink: 0; }
-.attendee-role--host { color: #6c63c0; background: rgba(108, 99, 192, 0.1); }
+.attendee-name { font-size: 13px; color: var(--text-name); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attendee-me { color: var(--text-hint); }
+.attendee-email { font-size: 11px; color: var(--text-hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attendee-role { font-size: 10px; text-transform: capitalize; color: var(--text-secondary); background: var(--bg-subtle); border-radius: 999px; padding: 2px 8px; flex-shrink: 0; }
+.attendee-role--host { color: var(--brand); background: var(--brand-soft); }
 .avatars { display: flex; align-items: center; }
-.avatar { width: 23px; height: 23px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 9px; font-weight: 600; border: 2px solid #f7f6f4; margin-left: -5px; }
+.avatar { width: 23px; height: 23px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--accent-contrast); font-size: 9px; font-weight: 600; border: 2px solid var(--bg-window); margin-left: -5px; }
 .avatar:first-child { margin-left: 0; }
-.avatar--more { width: 24px; height: 24px; background: #ecebe8; border: 1px solid #d6d6d6; color: #6f6f6f; font-size: 10px; font-weight: 400; }
+.avatar--more { width: 24px; height: 24px; background: var(--bg-subtle); border: 1px solid var(--border-strong); color: var(--text-secondary); font-size: 10px; font-weight: 400; }
 .avatar--sm { width: 22px; height: 22px; border: none; margin: 0; font-size: 9px; }
-.attendees-label { color: #6f6f6f; font-size: 12px; padding-left: 8px; }
+.attendees-label { color: var(--text-secondary); font-size: 12px; padding-left: 8px; }
+
+/* Styled like the attendees trigger rather than like the chips after it —
+   both open a dropdown onto a list of people, so they read as a pair. */
+.speakers { position: relative; }
+.speakers-trigger { display: flex; align-items: center; gap: 6px; background: none; border: none; padding: 0; margin: 0; font: inherit; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
+.speakers-trigger:hover { opacity: 0.85; }
+.speakers-label { font-size: 12px; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 2px 8px; background: #ecebe8; border: 1px solid #d2d2d2; border-radius: 12px;
-  font-size: 12px; color: #6f6f6f;
+  padding: 2px 8px; background: var(--bg-subtle); border: 1px solid var(--border-pill); border-radius: 12px;
+  font-size: 12px; color: var(--text-secondary);
 }
-.chip-hash { color: #6f6f6f; font-weight: 400; }
+.chip-hash { color: var(--text-secondary); font-weight: 400; }
 
-.divider { height: 1px; background: #e5e6e3; }
+.divider { height: 1px; background: var(--border-alt); }
 
 /* Tabs */
 .card-tabs { display: flex; align-items: center; gap: 12px; padding: 16px 24px; }
-.segment { display: inline-flex; gap: 2px; padding: 3px; background: #ecebe8; border-radius: 10px; }
+.segment { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg-subtle); border-radius: 10px; }
 .seg-btn {
   padding: 6px 12px; border: none; background: transparent; border-radius: 7px;
-  font-family: inherit; font-size: 14px; font-weight: 500; color: #6f6f6f; cursor: pointer;
+  font-family: inherit; font-size: 14px; font-weight: 500; color: var(--text-secondary); cursor: pointer;
   white-space: nowrap;
 }
-.seg-btn:disabled { color: #b6b5b1; cursor: default; }
-.seg-btn--active { background: #ffffff; color: #1c1c1c; box-shadow: 1px 1px 0 #d6d6d6; }
+.seg-btn:disabled { color: var(--text-disabled); cursor: default; }
+.seg-btn--active { background: var(--bg-surface); color: var(--text); box-shadow: var(--shadow-card-strong-hover); }
 .btn-chat {
   margin-left: auto;
   height: 32px; padding: 0 14px;
-  background: #000; color: #fff; border: none; border-radius: 8px;
-  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
+  background: var(--bg-btn-primary); color: var(--accent-contrast); border: none; border-radius: 8px;
+  box-shadow: var(--shadow-btn);
   font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
 }
-.btn-chat:hover { background: #1a1a1a; }
-.tab-status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6f6f6f; }
+.btn-chat:hover { background: var(--bg-btn-primary-hover); }
+.tab-status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
 .tab-status-label { white-space: nowrap; }
-.tab-status-label--err { color: #dc2626; }
+.tab-status-label--err { color: var(--danger); }
 .tab-retry {
   height: 28px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 13px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
-.tab-retry:hover:not(:disabled) { background: #fbfbfb; }
+.tab-retry:hover:not(:disabled) { background: var(--bg-surface-alt); }
 .tab-retry:disabled { opacity: 0.6; cursor: default; }
 .spinner--sm { width: 14px; height: 14px; }
 .tab-regen {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 12px;
-  background: #fff; border: 1px solid #d6d6d6; border-radius: 8px; box-shadow: 2px 2px 0 #e7e5e2;
-  font-family: inherit; font-size: 13px; font-weight: 600; color: #1a1a1a; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
 }
-.tab-regen:hover { background: #fbfbfb; }
+.tab-regen:hover { background: var(--bg-surface-alt); }
 .tab-regen .ic { width: 15px; height: 15px; }
+.tab-download {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 12px;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
+}
+.tab-download:hover:not(:disabled) { background: var(--bg-surface-alt); }
+.tab-download:disabled { opacity: 0.6; cursor: default; }
+.tab-download .ic { width: 15px; height: 15px; }
+/* `overflow: hidden` is the hard guarantee that the player can never paint over Download:
+   the row is `flex-wrap: nowrap`, so in a narrow window this box shrinks, and without it a
+   fixed-width child would spill out of the shrunken box and across its neighbour.
+   The padding buys back the 2px the clip would otherwise take off the child's
+   `box-shadow: 2px 2px 0` — right for the shadow, top and bottom in a symmetric pair so the
+   control stays vertically centred against Download. */
+.tab-audio {
+  margin-left: auto; display: inline-flex; align-items: center;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 2px 2px 2px 0;
+}
+/* Play sits next to Download in the tab row, so it wears the same pill rather than the
+   pane-row styling RecordingAudioPlayer ships with. Scoped to `.tab-audio` via :deep so the
+   per-clip players in the pane below keep their own look. */
+.tab-audio :deep(.play-btn) {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 12px;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-family: inherit; font-size: 13px; font-weight: 600; color: var(--text-strong); cursor: pointer;
+}
+.tab-audio :deep(.play-btn:hover:not(:disabled)) { background: var(--bg-surface-alt); }
+.tab-audio :deep(.play-btn:disabled) { opacity: 0.6; cursor: default; }
+/* Once Play is pressed the child swaps to a native <audio controls>, which is designed to
+   fill a pane row (`flex: 1 1 auto`). In this toolbar it takes a fixed 210px at row height
+   instead of stretching — but it stays shrinkable (`max-width: 100%`, `min-width: 0`) so a
+   narrow window narrows the player rather than pushing it into Download. */
+.tab-audio :deep(.audio-el) {
+  flex: 1 1 auto; height: 28px; width: 210px; max-width: 100%; min-width: 0;
+}
+/* The tabs and Download hold their size; the player is the one that gives. Without this the
+   browser would shrink whichever flex item it liked, including Download. */
+.segment, .tab-download { flex-shrink: 0; }
+/* The language menu gives way before the tabs do. */
+.tab-lead { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.tab-translate { position: relative; display: flex; flex: 0 1 132px; min-width: 64px; }
+.translate-select {
+  width: 100%; min-width: 0; margin: 0; padding: 0 26px 0 10px; appearance: none;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 10px;
+  font-family: inherit; font-size: 14px; color: var(--text-strong); text-overflow: ellipsis; cursor: pointer;
+}
+.translate-mark { position: absolute; top: 0; bottom: 0; right: 8px; margin: auto 0; width: 12px; height: 12px; pointer-events: none; }
+/* Beside the language menu the full labels only fit in a wide window. */
+.card-tabs--translate { container-type: inline-size; gap: 8px; }
+@container (max-width: 860px) {
+  .card-tabs--translate .tab-download-label { font-size: 0; }
+  .card-tabs--translate .tab-download-label::after { content: attr(data-short); font-size: 13px; }
+  .card-tabs--translate .tab-download, .card-tabs--translate .tab-audio :deep(.play-btn) { padding: 0 8px; }
+}
+/* When the generation chip is also present it owns the row's free space; the
+   button then sits directly beside it instead of splitting the gap. */
+.tab-status ~ .tab-download { margin-left: 0; }
+.tab-status ~ .tab-audio, .tab-audio ~ .tab-download { margin-left: 0; }
+/* When two download buttons are shown together (audio + transcript), only the
+   first gets the auto margin that pushes them to the right end of the row. */
+.tab-download ~ .tab-download { margin-left: 0; }
 
 /* Content */
 .card-content { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 24px; }
 .card-content::-webkit-scrollbar { width: 6px; }
-.card-content::-webkit-scrollbar-thumb { background: #d6d6d6; border-radius: 3px; }
+.card-content::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 .tab-pane { min-height: 100%; }
 .tab-pane--editor { display: flex; flex-direction: column; }
 .notes-head { margin-bottom: 14px; }
-.notes-title { margin: 0; font-size: 20px; font-weight: 700; color: #1c1c1c; line-height: 1.2; }
+.notes-title { margin: 0; font-size: 20px; font-weight: 700; color: var(--text); line-height: 1.2; }
 /* Same click-to-rename affordance as the meeting title (see .head-title--editable). */
 .notes-title--editable {
   cursor: text;
@@ -1504,84 +2465,100 @@ const durationLabel = computed<string | null>(() => {
   margin-left: 8px;
   font-size: 14px;
   font-weight: 400;
-  color: #c4c4c0;
+  color: var(--text-ghost);
   transition: color 0.12s;
 }
 .notes-title--editable:hover,
 .notes-title--editable:focus-visible {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: #e5e6e3;
+  background: var(--bg-ghost-hover);
+  border-color: var(--border-alt);
 }
 /* Keyboard focus needs a clearly visible ring, not just the faint hover tint. */
 .notes-title--editable:focus-visible {
-  border-color: #1c1c1c;
-  box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
 .notes-title--editable:hover::after,
-.notes-title--editable:focus-visible::after { color: #6f6f6f; }
-.notes-title--placeholder { color: #9a9a9a; }
+.notes-title--editable:focus-visible::after { color: var(--text-secondary); }
+.notes-title--placeholder { color: var(--text-dim); }
 .notes-title--input {
   display: inline-block; width: calc(100% + 16px); height: calc(1.2em + 8px);
   margin: -3px -8px; padding: 3px 8px; box-sizing: border-box; vertical-align: baseline;
-  font-family: inherit; font-size: 20px; font-weight: 700; line-height: 1.2; color: #1c1c1c;
-  border: 1px solid #9a9a96; border-radius: 8px; background: #ffffff; outline: none; appearance: none;
+  font-family: inherit; font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--text);
+  border: 1px solid var(--text-tertiary); border-radius: 8px; background: var(--bg-surface); outline: none; appearance: none;
 }
-.notes-title--input:focus { border-color: #1c1c1c; box-shadow: 0 0 0 3px rgba(28, 28, 28, 0.12); }
-.notes-title--input::placeholder { color: #9a9a9a; font-weight: 700; }
-.notes-date { margin: 4px 0 0; font-size: 13px; color: #6f6f6f; }
-.content-empty { color: #6f6f6f; font-size: 14px; padding: 8px 0; }
+.notes-title--input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.notes-title--input::placeholder { color: var(--text-dim); font-weight: 700; }
+.notes-date { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
+.content-empty { color: var(--text-secondary); font-size: 14px; padding: 8px 0; }
+.transcript-failure p { margin: 0 0 4px; }
+.transcript-failure-detail { color: var(--danger); font-size: 13px; }
 
 .sec { margin-bottom: 22px; }
 .sec:last-child { margin-bottom: 0; }
-.sec-h { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: #1c1c1c; display: flex; align-items: center; gap: 8px; }
-.count { padding: 1px 8px; background: #ecebe8; color: #535353; font-size: 12px; font-weight: 500; border-radius: 999px; }
+.sec-h { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.count { padding: 1px 8px; background: var(--bg-subtle); color: var(--text-muted); font-size: 12px; font-weight: 500; border-radius: 999px; }
 
-.ai-groups { display: flex; flex-direction: column; gap: 16px; }
-.ai-owner { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.ai-name { font-size: 14px; font-weight: 500; color: #1c1c1c; }
-.ai-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: #535353; font-size: 14px; }
-.ai-list--indent { margin-left: 30px; }
-
-.acc { border: 1px solid #e5e6e3; border-radius: 10px; overflow: hidden; }
-.acc-btn { width: 100%; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; background: #fff; border: none; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 500; color: #1c1c1c; }
-.acc-btn:hover { background: #fbfbfb; }
-.chevron { width: 18px; height: 18px; color: #6f6f6f; transition: transform 0.15s; }
+.acc { border: 1px solid var(--border-alt); border-radius: 10px; overflow: hidden; }
+.acc-btn { width: 100%; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; background: var(--bg-surface); border: none; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 500; color: var(--text); }
+.acc-btn:hover { background: var(--bg-surface-alt); }
+.chevron { width: 18px; height: 18px; color: var(--text-secondary); transition: transform 0.15s; }
 .chevron.open { transform: rotate(180deg); }
-.acc-body { padding: 14px; background: #faf9f7; border-top: 1px solid #e5e6e3; }
+.acc-body { padding: 14px; background: var(--bg-popover-alt); border-top: 1px solid var(--border-alt); }
 
 .assess-score { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .score-circle { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
-.score-label { font-weight: 600; color: #1c1c1c; font-size: 14px; }
-.score-sub { font-size: 12px; color: #6f6f6f; }
+.score-label { font-weight: 600; color: var(--text); font-size: 14px; }
+.score-sub { font-size: 12px; color: var(--text-secondary); }
 .assess-block { margin-top: 12px; font-size: 14px; }
-.assess-h { font-weight: 500; color: #535353; margin-bottom: 4px; }
-.assess-block p { margin: 0; color: #6f6f6f; line-height: 1.5; }
+.assess-h { font-weight: 500; color: var(--text-muted); margin-bottom: 4px; }
+.assess-block p { margin: 0; color: var(--text-secondary); line-height: 1.5; }
 
-.coaching { background: linear-gradient(135deg, rgba(108, 99, 192, 0.05), rgba(108, 99, 192, 0.1)); border: 1px solid rgba(108, 99, 192, 0.2); border-radius: 10px; padding: 16px; }
+.coaching { background: linear-gradient(135deg, var(--brand-tint-start), var(--brand-soft)); border: 1px solid var(--brand-line); border-radius: 10px; padding: 16px; }
 .coach-block { margin-top: 14px; }
 .coach-block:first-of-type { margin-top: 0; }
 .coach-h { font-weight: 500; font-size: 14px; margin-bottom: 6px; }
-.coach-h--green { color: #15803d; }
-.coach-h--amber { color: #b45309; }
-.coach-h--purple { color: #6c63c0; }
-.coach-pattern { padding-top: 12px; border-top: 1px solid rgba(108, 99, 192, 0.2); }
-.coach-pattern p { margin: 0; color: #535353; font-size: 14px; line-height: 1.5; }
-.coach-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; color: #535353; font-size: 14px; }
+.coach-h--green { color: var(--success-text); }
+.coach-h--amber { color: var(--amber-text); }
+.coach-h--purple { color: var(--brand); }
+.coach-pattern { padding-top: 12px; border-top: 1px solid var(--brand-line); }
+.coach-pattern p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+.coach-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 14px; }
 .coach-list li { display: flex; align-items: flex-start; gap: 8px; line-height: 1.45; }
 .bullet { flex-shrink: 0; margin-top: 1px; }
-.bullet--green { color: #22c55e; }
-.bullet--amber { color: #f59e0b; }
+.bullet--green { color: var(--success-bright); }
+.bullet--amber { color: var(--amber-bullet); }
 
-/* Structured transcript (Ariso chunks) */
+/* Structured transcript (Ariso chunks and parsed local transcript.md) */
 .transcript { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
 .transcript-line { display: flex; gap: 12px; align-items: baseline; font-size: 14px; line-height: 1.6; }
-.transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: #9a9a9a; padding-top: 1px; }
-.transcript-content { color: #535353; }
+.transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-dim); padding-top: 1px; }
+.transcript-content { color: var(--text-muted); }
+.transcript-content--partial { opacity: 0.6; }
+/* The speaker gets a column of its own, so a translation lines up with the
+   words it translates rather than with the label. */
+.transcript--translated .transcript-content { flex: 1; display: flex; align-items: baseline; gap: 0.3em; min-width: 0; }
+.transcript--translated .transcript-speaker { flex-shrink: 0; max-width: 40%; }
+.transcript--translated .transcript-words { min-width: 0; }
+/* Most readers follow one language: the translation is the body text, and the
+   original recedes above it. Rows sit further apart than the two lines within
+   one, so each pair reads as a unit. */
+.transcript--translated { gap: 18px; }
+.transcript-original { font-size: 12px; color: var(--text-muted); }
+.transcript-translation { display: block; color: var(--text); }
+.translate-status { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
+.translate-status--err { color: var(--danger); }
+.translate-retry { padding: 0; border: none; background: none; font: inherit; text-decoration: underline; color: var(--text-strong); cursor: pointer; }
+.live-note { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
+.transcript + .live-transcript, .md + .live-transcript { margin-top: 20px; }
+/* The label carries the line's structure, so it takes the weight and the
+   darker ink; the words stay in the body colour. */
+.transcript-speaker { font-weight: 600; color: var(--text-name); }
 
 /* Rendered markdown */
-.md { color: #535353; font-size: 14px; line-height: 1.6; }
-.md :deep(h1), .md :deep(h2), .md :deep(h3) { color: #1c1c1c; font-weight: 600; margin: 16px 0 8px; }
+.md { color: var(--text-muted); font-size: 14px; line-height: 1.6; }
+.md :deep(h1), .md :deep(h2), .md :deep(h3) { color: var(--text); font-weight: 600; margin: 16px 0 8px; }
 .md :deep(h1) { font-size: 16px; }
 .md :deep(h2) { font-size: 15px; }
 .md :deep(h3) { font-size: 14px; }
@@ -1590,9 +2567,567 @@ const durationLabel = computed<string | null>(() => {
 .md :deep(li) { line-height: 1.5; }
 .md :deep(li.task-list-item) { list-style: none; margin-left: -22px; display: flex; align-items: flex-start; gap: 8px; }
 .md :deep(li.task-list-item input[type="checkbox"]) { margin: 4px 0 0; flex: none; }
-.md :deep(strong) { font-weight: 600; color: #1c1c1c; }
-.md :deep(code) { background: #f0eeed; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
-.md :deep(a) { color: #6c63c0; text-decoration: underline; }
-.md :deep(blockquote) { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid #e5e6e3; color: #6f6f6f; }
+.md :deep(li.task-list-item input[type="checkbox"]:enabled) { cursor: pointer; }
+.md :deep(li.task-done) { text-decoration: line-through; color: var(--text-dim); }
+.md :deep(strong) { font-weight: 600; color: var(--text); }
+.md :deep(code) { background: var(--bg-hover); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+.md :deep(a) { color: var(--brand); text-decoration: underline; }
+.md :deep(blockquote) { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--border-alt); color: var(--text-secondary); }
 .md :deep(*:last-child) { margin-bottom: 0; }
+
+/* macOS theme */
+/* Meeting detail: flat in the opaque content column (no floating card), 13px
+   type, push buttons, a segmented control for the tabs, grouped boxes for the
+   accordion and coaching, popover-style attendees menu, no hover fills. */
+:root[data-theme="macos"] .card {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="macos"] .card-state,
+:root[data-theme="macos"] .content-empty {
+  font-size: 13px;
+}
+
+/* Header. */
+:root[data-theme="macos"] .card-head {
+  padding: 4px 18px 10px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .head-title {
+  letter-spacing: -0.2px;
+}
+
+:root[data-theme="macos"] .head-title--editable:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="macos"] .head-title--editable:hover::after {
+  color: var(--text-ghost);
+}
+
+:root[data-theme="macos"] .head-title--editable:focus-visible,
+:root[data-theme="macos"] .notes-title--editable:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .head-title--input,
+:root[data-theme="macos"] .notes-title--input {
+  border-width: 0.5px;
+  border-color: var(--border-strong);
+  border-radius: 5px;
+}
+
+:root[data-theme="macos"] .head-title--input:focus,
+:root[data-theme="macos"] .notes-title--input:focus {
+  border-color: var(--border-strong);
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .head-title-error,
+:root[data-theme="macos"] .note-delete-error,
+:root[data-theme="macos"] .clip-delete-error,
+:root[data-theme="macos"] .transcript-download-error {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .note-delete-error {
+  padding: 6px 18px 0;
+}
+
+:root[data-theme="macos"] .head-actions {
+  gap: 6px;
+}
+
+/* Push buttons: 22px, 6px radius, hairline + faint shadow. Delete keeps red
+   text as the destructive action. */
+:root[data-theme="macos"] .btn-share,
+:root[data-theme="macos"] .btn-open-ariso,
+:root[data-theme="macos"] .note-del-btn,
+:root[data-theme="macos"] .clip-del-btn,
+:root[data-theme="macos"] .tab-retry,
+:root[data-theme="macos"] .tab-regen,
+:root[data-theme="macos"] .tab-download,
+:root[data-theme="macos"] .tab-audio :deep(.play-btn) {
+  gap: 4px;
+  height: 22px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .note-del-btn,
+:root[data-theme="macos"] .clip-del-btn,
+:root[data-theme="macos"] .note-del-btn:hover:not(:disabled),
+:root[data-theme="macos"] .clip-del-btn:hover:not(:disabled) {
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--danger);
+}
+
+:root[data-theme="macos"] .btn-share:hover,
+:root[data-theme="macos"] .btn-open-ariso:hover,
+:root[data-theme="macos"] .btn-icon:hover,
+:root[data-theme="macos"] .tab-retry:hover:not(:disabled),
+:root[data-theme="macos"] .tab-regen:hover,
+:root[data-theme="macos"] .tab-download:hover:not(:disabled),
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:hover:not(:disabled)) {
+  background: var(--bg-control);
+}
+
+:root[data-theme="macos"] .btn-share:active,
+:root[data-theme="macos"] .btn-open-ariso:active,
+:root[data-theme="macos"] .btn-icon:active,
+:root[data-theme="macos"] .note-del-btn:active:not(:disabled),
+:root[data-theme="macos"] .clip-del-btn:active:not(:disabled),
+:root[data-theme="macos"] .tab-retry:active:not(:disabled),
+:root[data-theme="macos"] .tab-regen:active,
+:root[data-theme="macos"] .tab-download:active:not(:disabled),
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:active:not(:disabled)) {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .btn-share:focus-visible,
+:root[data-theme="macos"] .btn-open-ariso:focus-visible,
+:root[data-theme="macos"] .btn-icon:focus-visible,
+:root[data-theme="macos"] .note-del-btn:focus-visible,
+:root[data-theme="macos"] .clip-del-btn:focus-visible,
+:root[data-theme="macos"] .tab-retry:focus-visible,
+:root[data-theme="macos"] .tab-regen:focus-visible,
+:root[data-theme="macos"] .tab-download:focus-visible,
+:root[data-theme="macos"] .tab-audio :deep(.play-btn:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Close: an icon-only push button. */
+:root[data-theme="macos"] .btn-icon {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .head-actions .ic,
+:root[data-theme="macos"] .tab-regen .ic,
+:root[data-theme="macos"] .tab-download .ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* Native audio controls at push-button height beside Download. */
+:root[data-theme="macos"] .tab-audio :deep(.audio-el) {
+  height: 24px;
+}
+
+/* Meta band: no window-colored strip, just a hairline under the row. */
+:root[data-theme="macos"] .card-meta {
+  gap: 14px;
+  padding: 7px 18px;
+  background: transparent;
+  border-bottom-width: 0.5px;
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .meta-item .ic {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .dur {
+  font-size: 13px;
+}
+
+/* Avatar rings take the content column color they sit on. */
+:root[data-theme="macos"] .avatar {
+  border-color: var(--bg-content);
+}
+
+:root[data-theme="macos"] .avatar--more {
+  border-width: 0.5px;
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="macos"] .attendees-label,
+:root[data-theme="macos"] .speakers-label {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .attendees-trigger:hover,
+:root[data-theme="macos"] .speakers-trigger:hover {
+  opacity: 1;
+}
+
+:root[data-theme="macos"] .attendees-trigger:focus-visible,
+:root[data-theme="macos"] .speakers-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+:root[data-theme="macos"] .attendees-caret {
+  width: 11px;
+  height: 11px;
+}
+
+/* Attendees menu: a popover. */
+:root[data-theme="macos"] .attendees-menu {
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-popover);
+  box-shadow: 0 0 0 0.5px var(--border-strong), 0 8px 24px var(--shadow-modal);
+}
+
+:root[data-theme="macos"] .attendees-menu-head {
+  padding: 8px 12px;
+  font-size: 11px;
+  border-bottom-width: 0.5px;
+}
+
+:root[data-theme="macos"] .attendees-list {
+  padding: 5px;
+  gap: 0;
+}
+
+:root[data-theme="macos"] .attendee-row {
+  padding: 4px 7px;
+  border-radius: 5px;
+}
+
+:root[data-theme="macos"] .attendee-row:hover {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .attendee-role {
+  font-size: 11px;
+}
+
+/* Tags: 11px. */
+:root[data-theme="macos"] .chip {
+  padding: 1px 7px;
+  border-width: 0.5px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .divider {
+  height: 0.5px;
+}
+
+/* Tabs: segmented control. */
+:root[data-theme="macos"] .card-tabs {
+  gap: 8px;
+  padding: 10px 18px;
+  /* Fits the tallest control, the 24px audio player in its 2px-padded box, so
+     the tabs stay put when the Transcript tab's controls come and go. */
+  min-height: 48px;
+}
+
+:root[data-theme="macos"] .segment {
+  gap: 0;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--toggle-off);
+}
+
+:root[data-theme="macos"] .translate-select {
+  padding: 0 22px 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 12px;
+}
+
+:root[data-theme="macos"] .translate-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .translate-mark {
+  right: 6px;
+}
+
+:root[data-theme="macos"] .seg-btn {
+  padding: 1px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .seg-btn:disabled {
+  color: var(--text-disabled);
+}
+
+:root[data-theme="macos"] .seg-btn--active {
+  background: var(--bg-control);
+  color: var(--text);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .seg-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+:root[data-theme="macos"] .tab-status {
+  gap: 6px;
+  font-size: 11px;
+}
+
+/* Content. */
+:root[data-theme="macos"] .card-content {
+  padding: 6px 18px 24px;
+}
+
+:root[data-theme="macos"] .notes-head {
+  margin-bottom: 6px;
+}
+
+:root[data-theme="macos"] .notes-title--editable:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="macos"] .notes-title--editable:hover::after {
+  color: var(--text-ghost);
+}
+
+:root[data-theme="macos"] .sec {
+  margin-bottom: 18px;
+}
+
+:root[data-theme="macos"] .sec-h {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .count {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* Full notes: a grouped box with a disclosure row. */
+:root[data-theme="macos"] .acc {
+  border-width: 0.5px;
+  border-radius: 10px;
+}
+
+:root[data-theme="macos"] .acc-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .acc-btn:hover {
+  background: var(--bg-surface);
+}
+
+:root[data-theme="macos"] .acc-btn:active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .acc-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-theme="macos"] .chevron {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-theme="macos"] .acc-body {
+  padding: 12px;
+  border-top-width: 0.5px;
+}
+
+/* Assessment and coaching. */
+:root[data-theme="macos"] .score-circle {
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+}
+
+:root[data-theme="macos"] .score-label,
+:root[data-theme="macos"] .assess-block,
+:root[data-theme="macos"] .coach-h,
+:root[data-theme="macos"] .coach-list,
+:root[data-theme="macos"] .coach-pattern p {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .score-sub {
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .coaching {
+  padding: 12px;
+  border-width: 0.5px;
+}
+
+:root[data-theme="macos"] .coach-pattern {
+  border-top-width: 0.5px;
+}
+
+/* Section labels in body ink; the colored bullets carry the meaning (green and
+   amber text are too faint in macOS). */
+:root[data-theme="macos"] .coach-h {
+  font-weight: 600;
+}
+
+:root[data-theme="macos"] .coach-h--green,
+:root[data-theme="macos"] .coach-h--amber {
+  color: var(--text);
+}
+
+/* Recordings list. */
+:root[data-theme="macos"] .clip-row {
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+:root[data-theme="macos"] .clip-row--active {
+  background: var(--bg-active);
+}
+
+:root[data-theme="macos"] .clip-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-theme="macos"] .clip-label {
+  font-weight: 400;
+  color: var(--text);
+}
+
+/* Transcript and rendered notes: 13px body. */
+:root[data-theme="macos"] .transcript {
+  gap: 8px;
+}
+
+:root[data-theme="macos"] .transcript--translated {
+  gap: 16px;
+}
+
+/* Lighter than the translation, but still above 4.5:1; --text-secondary is not. */
+:root[data-theme="macos"] .transcript-original {
+  color: color-mix(in srgb, var(--text-body) 65%, transparent);
+}
+
+:root[data-theme="macos"] .transcript-line {
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme="macos"] .transcript-ts {
+  min-width: 42px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Body text in label color: --text-muted measures only ~3.6:1 on the content column. */
+:root[data-theme="macos"] .transcript-content {
+  color: var(--text-body);
+}
+
+:root[data-theme="macos"] .md {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-body);
+}
+
+:root[data-theme="macos"] .md :deep(h1) {
+  font-size: 15px;
+}
+
+:root[data-theme="macos"] .md :deep(h2) {
+  font-size: 14px;
+}
+
+:root[data-theme="macos"] .md :deep(h3) {
+  font-size: 13px;
+}
+
+:root[data-theme="macos"] .md :deep(h1),
+:root[data-theme="macos"] .md :deep(h2),
+:root[data-theme="macos"] .md :deep(h3) {
+  margin: 14px 0 6px;
+}
+
+:root[data-theme="macos"] .md :deep(p) {
+  margin: 0 0 8px;
+}
+
+:root[data-theme="macos"] .md :deep(a) {
+  color: var(--accent);
+}
+
+:root[data-theme="macos"] .md :deep(blockquote) {
+  border-left-width: 2px;
+}
+
+/* Content people copy: title, date line, rendered notes/summary/prep, the
+   transcript (timestamps and speakers too), attendees, assessment, coaching,
+   clip labels and errors. */
+:root[data-theme="macos"] .head-title,
+:root[data-theme="macos"] .head-sub,
+:root[data-theme="macos"] .notes-title,
+:root[data-theme="macos"] .dur,
+:root[data-theme="macos"] .md,
+:root[data-theme="macos"] .transcript,
+:root[data-theme="macos"] .transcript-ts,
+:root[data-theme="macos"] .transcript-content,
+:root[data-theme="macos"] .transcript-speaker,
+:root[data-theme="macos"] .attendee-name,
+:root[data-theme="macos"] .attendee-email,
+:root[data-theme="macos"] .score-label,
+:root[data-theme="macos"] .assess-block p,
+:root[data-theme="macos"] .coach-list,
+:root[data-theme="macos"] .coach-pattern p,
+:root[data-theme="macos"] .clip-label,
+:root[data-theme="macos"] .card-state--error,
+:root[data-theme="macos"] .transcript-failure,
+:root[data-theme="macos"] .head-title-error,
+:root[data-theme="macos"] .note-delete-error,
+:root[data-theme="macos"] .clip-delete-error,
+:root[data-theme="macos"] .transcript-download-error {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Overlay-style scrollbar: WebKit can't revert a styled scroller to the native
+   overlay bar, so the thumb stays hidden until the pointer is over the scroller.
+   The track width is unchanged, so revealing it never shifts the content. */
+:root[data-theme="macos"] .card-content::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+:root[data-theme="macos"] .card-content:hover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+}
 </style>

@@ -21,6 +21,33 @@ through the shared argv and stdout contract. Platform-native inference remains
 separate so each target can use its preferred model runtime and hardware
 acceleration without changing the application-facing interface.
 
+## Live mode
+
+`ariso-stt live --models <dir>` keeps the speech model loaded for the length of a
+recording. The host (`src-tauri/src/live_transcript.rs`) cuts the audio at pauses
+and sends each piece on stdin; the sidecar answers with one line of JSON.
+
+- stdin: `[u32 LE byte count][i16 LE mono 16 kHz samples]`, repeated
+- stdout: `{"ready":true}` once loaded, then one `{"text":"..."}` or
+  `{"error":"..."}` per piece
+- closing stdin ends the process
+
+This text is a draft without speaker labels. The one-shot mode still produces the
+saved transcript after the recording stops.
+
+## Translation (macOS)
+
+`ariso-stt translate` translates transcript lines with Apple's on-device
+Translation framework (macOS 26 or later). It takes no `--models`.
+
+- stdin: `{"target":"es","texts":["..."],"context":"..."}`
+- stdout: `{"texts":["..."],"needsDownload":[]}`, with `texts` in request order. A
+  null means the line is already in the target language or couldn't be translated.
+  `needsDownload` lists source languages to install in System Settings first.
+
+`ariso-stt translate-languages` prints the target languages as a JSON array. The
+Windows sidecar has neither command.
+
 ## Model layout and versions
 
 The local Gemma path is identical on both platforms:

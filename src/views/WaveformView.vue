@@ -1,117 +1,21 @@
 <template>
-  <!-- The window is a fixed size (room for the expanded pill + its shadow); the
-       pill is anchored to the bottom and grows UPWARD via a CSS transition. -->
-  <div class="stage">
-    <!-- While the meetings window owns the recorder UI (its embedded strip), the
-         window stays born-visible for getUserMedia but paints nothing — no flash.
-         pillHidden flips to false if the meetings window is minimized/closed. -->
-    <div
-      v-if="!pillHidden"
-      class="pill"
-      :class="{ expanded: isExpanded, paused: recorder.isPaused.value }"
-      @mouseenter="expand"
-      @mouseleave="collapse"
-      @click="showMeetings"
-    >
-      <img class="logo" src="../assets/oats-tray-white.svg" alt="" />
-
-      <template v-if="uploadResult === 'failed'">
-        <span class="status-icon err">✗</span>
-        <button
-          class="ctrl-btn retry-btn"
-          :aria-label="retryButtonLabel"
-          :title="retryButtonLabel"
-          @click.stop.prevent="runFinalize"
-        >↻</button>
-        <button
-          class="ctrl-btn resume-btn"
-          :aria-label="resumeButtonLabel"
-          :title="resumeButtonLabel"
-          @click.stop.prevent="resumeFailed"
-        >●</button>
-        <button
-          class="ctrl-btn dismiss-btn"
-          :aria-label="discardButtonLabel"
-          :title="discardButtonLabel"
-          @click.stop.prevent="dismissFailed"
-        >✕</button>
-      </template>
-      <template v-else-if="uploadResult === 'success'">
-        <span class="status-icon ok">✓</span>
-      </template>
-      <template v-else-if="isUploading">
-        <span class="spinner" />
-      </template>
-      <template v-else>
-        <div class="bars">
-          <div
-            v-for="(level, i) in bars"
-            :key="i"
-            class="bar"
-            :class="{ paused: recorder.isPaused.value }"
-            :style="{ height: `${Math.max(12, Math.min(100, Math.sqrt(level) * 150))}%` }"
-          />
-        </div>
-
-        <!-- Always in the DOM so its reveal can animate; clipped + faded when
-             collapsed. Pause sits above Stop. -->
-        <div class="expanded-area" :class="{ open: isExpanded }">
-          <span class="timer">{{ formattedDuration }}</span>
-          <button
-            class="ctrl-btn pause-btn"
-            :aria-label="pauseResumeLabel"
-            :title="pauseResumeLabel"
-            @click.stop.prevent="recorder.isPaused.value ? handleResume() : handlePause()"
-          >
-            <svg v-if="!recorder.isPaused.value" width="14" height="14" viewBox="0 0 14 14">
-              <rect x="2" y="1" width="3.5" height="12" rx="1" fill="currentColor" />
-              <rect x="8.5" y="1" width="3.5" height="12" rx="1" fill="currentColor" />
-            </svg>
-            <svg v-else width="14" height="14" viewBox="0 0 14 14">
-              <circle cx="7" cy="7" r="5.5" fill="currentColor" />
-            </svg>
-          </button>
-          <button
-            class="ctrl-btn stop-btn"
-            :aria-label="stopButtonLabel"
-            :title="stopButtonLabel"
-            @click.stop.prevent="handleStop"
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14">
-              <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
-            </svg>
-          </button>
-        </div>
-
-        <!-- Windows tracks the pointer itself because WebView2 can deliver the
-             first move before Tauri's asynchronous native drag loop is ready. -->
-        <div
-          class="drag-handle"
-          @pointerdown.left.stop.prevent="startWindowDrag"
-          @click.stop
-        >
-          <div class="divider" />
-          <div class="drag-dots">
-            <span v-for="n in 6" :key="n" class="dot" />
-          </div>
-        </div>
-      </template>
-    </div>
-  </div>
+  <!-- Headless recorder host. The floating pill is drawn natively (Swift on
+       macOS, Win32 on Windows; see src-tauri/src/recorder_pill) from the
+       recorder://state this view broadcasts. The window paints nothing and
+       ignores the cursor. -->
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
-import { LogicalPosition } from '@tauri-apps/api/dpi';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { useRecorder } from '../composables/useRecorder';
 import { recordingStartErrorMessage } from '../composables/recordingStartError';
-import { useWaveform } from '../composables/useWaveform';
 import {
   getActiveBackend,
+  timestampTitle,
   type Backend,
   type FinalizeResult,
   type RecordingMeta,
@@ -131,6 +35,7 @@ import {
   MEETING_END_PROMPT_TIMEOUT_MS,
 } from '../composables/meetingEndWatch';
 import { localRecordingIdFromStart } from '../composables/localRecordingId';
+import { createLiveTranscriptFeed, type LiveTranscriptFeed } from '../composables/liveTranscriptFeed';
 import { resolveAssociation } from '../composables/useAutoTrigger';
 import { useMeetingApi } from '../composables/useMeetingApi';
 
@@ -139,28 +44,14 @@ const RUNTIME_MIC_FAILURE_MESSAGE =
   'The microphone stopped sending audio. Oats stopped the recording to avoid recording silence. Reconnect it or choose another input before trying again.';
 
 const recorder = useRecorder();
-const waveform = useWaveform();
 const backend = ref<Backend | null>(null);
-// These labels drive both native hover tooltips and accessibility names so the
-// icon-only controls stay understandable in local and cloud recording flows.
-const pauseResumeLabel = computed(() => (recorder.isPaused.value ? 'Resume recording' : 'Pause recording'));
-const stopButtonLabel = 'Stop and save recording';
-const retryButtonLabel = 'Retry upload';
-const resumeButtonLabel = 'Continue recording';
-const discardButtonLabel = 'Discard recording';
 const isUploading = ref(false);
 const uploadResult = ref<'success' | 'failed' | null>(null);
-const isExpanded = ref(false);
 
 // Held after stop so a failed upload can be retried without re-recording.
 // Cleared on success/dismiss; the meta also keys the on-disk pending buffer.
 const stoppedBlob = ref<Blob | null>(null);
 const stoppedMeta = ref<RecordingMeta | null>(null);
-
-// Voice energy lives in the low FFT bins; the upper bins are near-silent and
-// would leave the higher bars dead. Bucket only the low part of the spectrum,
-// center-weighted so the middle bar carries the hottest (lowest) bucket.
-const bars = computed(() => centerWeightedBars(waveform.levels.value.slice(0, 20), 3));
 
 const route = useRoute();
 const meetingIdQuery = route.query.meetingId;
@@ -178,28 +69,27 @@ const localAppendId =
 // forces a brand-new recording and skips the 5-minute auto-append.
 const forceNew = route.query.forceNew === '1';
 const isAuto = route.query.auto === '1';
-// Born hidden when the meetings window is the visible UI: the window must still
-// exist (and stay visible to WebKit so getUserMedia resolves), but the pill
-// paints nothing so it never flashes over the meetings window. The Rust
-// visibility watcher pushes recorder://pill-visible to flip this when the
-// meetings window is minimized or closed mid-recording.
-const pillHidden = ref(route.query.pillHidden === '1');
 const isStopping = ref(false);
 let runtimeMicFailureHandled = false;
 // Auto recordings shorter than this are discarded, not uploaded (guards against
 // late mic-on / quick-off races). Manual recordings are never length-gated.
 const MIN_AUTO_DURATION_S = 15;
 
-const formattedDuration = computed(() => {
-  const s = recorder.durationSeconds.value;
-  const mins = Math.floor(s / 60).toString().padStart(2, '0');
-  const secs = (s % 60).toString().padStart(2, '0');
-  return `${mins}:${secs}`;
-});
+// Checkpoint every 5 minutes of RECORDED audio (issue #123). Fixed, matching
+// the house pattern of fixed windows in the local pipeline (APPEND_WINDOW_SECONDS).
+const CHECKPOINT_INTERVAL_S = 300;
+// Bytes of the encoder stream Rust has confirmed it ingested. Advances ONLY to
+// a value Rust returned, so an IPC or Rust error leaves the next checkpoint
+// resending from the same offset (Rust skips any prefix it already has).
+let lastCheckpointByte = 0;
+let checkpointInFlight = false;
+let nextCheckpointAt = CHECKPOINT_INTERVAL_S;
+// Set only for an eligible session (see writeLocalRecordingStub); cleared at Stop.
+let checkpointsEnabled = false;
 
-// Mirror the recording to the library window's embedded recorder strip. The
-// bars ride on frameLevels (sampled in the audio callback, so the cadence
-// survives this window being hidden, unlike rAF-driven waveform.levels).
+// Mirror the recording to the library window's embedded recorder strip and the
+// native floating pill. The bars ride on frameLevels, sampled in the audio
+// callback, so the cadence survives this window being hidden.
 type RecorderPhase = 'starting' | 'recording' | 'uploading' | 'success' | 'failed' | 'closed';
 
 function currentPhase(): RecorderPhase {
@@ -258,6 +148,83 @@ watch(() => recorder.error.value, (message) => {
 });
 // Re-resolve the scheduled end whenever the attached meeting changes.
 watch(effectiveMeetingId, () => void resolveMeetingEnd());
+// Tell the native side what is being recorded, so the tray's recording menu can
+// name it and open it (#355). Fires whenever an identity becomes known: an
+// Ariso meeting (calendar-matched, picker-selected, or the ad-hoc one created
+// for an unmatched auto-trigger) or a local recording's resolved id. Local
+// passes no meeting id — it has no server-side meeting — and the tray routes
+// its click through the same `recording://reveal` broadcast either way.
+let trayIdentityToken = 0;
+async function registerTrayIdentity(): Promise<void> {
+  const token = ++trayIdentityToken;
+  const meetingId = effectiveMeetingId.value;
+  const localId = effectiveLocalRecordingId.value;
+  if (meetingId === null && localId === null) return;
+  // Wait for the backend to resolve rather than registering an unnamed row we
+  // would immediately have to correct; the watcher re-runs once it is known.
+  const backendId = backend.value?.id;
+  if (!backendId) return;
+
+  let title: string | null = null;
+  if (meetingId !== null) {
+    // Ariso only. A local recording must never reach out to the network, and
+    // that guarantee shouldn't rest on "a local recording can't carry a meeting
+    // id anyway" — resolveSilenceSubtitle and resolveMeetingEnd guard the same
+    // way. Without a title the row still exists and is still clickable.
+    if (backendId === 'ariso') {
+      try {
+        const { meeting } = await useMeetingApi().getMeeting(meetingId);
+        title = meeting.title ?? null;
+      } catch (e) {
+        // The row still needs to exist and be clickable; only its label suffers.
+        console.error('Failed to resolve the recording title for the tray', e);
+      }
+    }
+  } else if (recorder.startedAt.value) {
+    title = timestampTitle(recorder.startedAt.value);
+  }
+  if (token !== trayIdentityToken) return;
+  try {
+    await invoke('set_recording_meeting', { meetingId, title });
+  } catch (e) {
+    console.error('Failed to register the recording with the tray', e);
+  }
+}
+watch(
+  // The backend is a source too: it resolves asynchronously, and an Ariso
+  // meeting id can already be known (route query) before it does.
+  [effectiveMeetingId, effectiveLocalRecordingId, () => backend.value?.id],
+  () => void registerTrayIdentity(),
+  { immediate: true },
+);
+// The resolved local recording id whose stub `meta.json` has not been written
+// yet. Null when there is nothing to write: an explicit append target, a failed
+// resolve, a non-local backend, or a stub already written.
+let pendingStubId: string | null = null;
+
+// Write the stub `meta.json` that makes a capturing local recording a real,
+// renamable row. Pass the exact title finalize will use so the label never
+// changes under the user. At most one write per session, success or not.
+async function writeLocalRecordingStub(): Promise<void> {
+  const id = pendingStubId;
+  const startAt = recorder.startedAt.value;
+  if (!id || !startAt) return;
+  pendingStubId = null;
+  try {
+    await local.beginRecording(id, startAt, timestampTitle(startAt));
+    // Checkpoint eligibility (§1): local backend, this session's OWN new id
+    // (so neither an auto-append target nor an explicit localAppendId — those
+    // resolve to a different, already-Done recording), no held blob from a
+    // failed stop, and a stub that actually exists on disk.
+    checkpointsEnabled =
+      id === localRecordingIdFromStart(startAt) && stoppedBlob.value === null;
+  } catch (e) {
+    // Cosmetic: without it the rename affordance stays broken until Stop
+    // (today's behavior). Never worth aborting a live recording over.
+    console.error('Failed to create the local recording on disk', e);
+  }
+}
+
 // When a local recording starts, ask Rust which recording it will finalize into
 // (append target vs. new) and broadcast that id. Resolving once here — rather
 // than deriving a fresh id from the start time on every heartbeat — is what
@@ -271,6 +238,7 @@ watch(
     const token = ++idResolveToken;
     if (!startAt || backendId !== 'local') {
       effectiveLocalRecordingId.value = null;
+      pendingStubId = null;
       return;
     }
     if (localAppendId) {
@@ -282,7 +250,16 @@ watch(
       // forceNew makes the backend return this session's own new id (never an
       // append target), so the recorder docks to a fresh row.
       const id = await local.recordingIdForStart(startAt, forceNew);
-      if (token === idResolveToken) effectiveLocalRecordingId.value = id;
+      if (token !== idResolveToken) return;
+      effectiveLocalRecordingId.value = id;
+      // Give the recording an on-disk identity so its row is real and renamable
+      // while it captures (#355), not only after Stop. A manual recording gets
+      // it right away; an auto one waits until it outlives the discard window
+      // (see the duration watcher), because handleStop discards a sub-15s blip
+      // without ever finalizing and there is no delete for local recordings —
+      // the stub would be a permanent phantom row.
+      pendingStubId = id;
+      if (!isAuto) await writeLocalRecordingStub();
     } catch (e) {
       // Fall back to this session's own id so recording still works if the
       // resolve fails (worst case: today's behavior, a new-recording row).
@@ -297,114 +274,11 @@ watch(
 const stateHeartbeat = setInterval(() => broadcastState(), 1_000);
 onUnmounted(() => clearInterval(stateHeartbeat));
 
-function expand() {
-  // Don't expand during upload/result states.
-  if (isUploading.value || uploadResult.value) return;
-  isExpanded.value = true;
-}
-
-function collapse() {
-  isExpanded.value = false;
-}
-
-type WindowsDragState = {
-  pointerId: number;
-  startPointerX: number;
-  startPointerY: number;
-  startWindowX: number;
-  startWindowY: number;
-  handle: HTMLElement;
-};
-
-let windowsDrag: WindowsDragState | null = null;
-
-function finishWindowsDrag(event?: PointerEvent) {
-  if (!windowsDrag || (event && event.pointerId !== windowsDrag.pointerId)) return;
-
-  const { handle, pointerId } = windowsDrag;
-  windowsDrag = null;
-  window.removeEventListener('pointermove', moveWindowsWindow, true);
-  window.removeEventListener('pointerup', finishWindowsDrag, true);
-  window.removeEventListener('pointercancel', finishWindowsDrag, true);
-  handle.removeEventListener('lostpointercapture', finishWindowsDrag);
-  if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
-}
-
-function moveWindowsWindow(event: PointerEvent) {
-  if (
-    !windowsDrag
-    || event.pointerId !== windowsDrag.pointerId
-    || event.isPrimary === false
-    || (event.buttons & 1) === 0
-  ) return;
-
-  event.preventDefault();
-  const x = windowsDrag.startWindowX + event.screenX - windowsDrag.startPointerX;
-  const y = windowsDrag.startWindowY + event.screenY - windowsDrag.startPointerY;
-  // CSSOM screen coordinates and Tauri LogicalPosition use logical pixels, so
-  // this remains correct on Windows displays with non-100% scaling.
-  void getCurrentWebviewWindow().setPosition(new LogicalPosition(x, y)).catch((e) => {
-    console.error('Failed to move recorder window', e);
-    finishWindowsDrag(event);
-  });
-}
-
-async function startWindowDrag(event: PointerEvent) {
-  if (/Windows/i.test(navigator.userAgent)) {
-    if (event.isPrimary === false || event.button !== 0) return;
-    finishWindowsDrag();
-
-    const handle = event.currentTarget as HTMLElement;
-    windowsDrag = {
-      pointerId: event.pointerId,
-      startPointerX: event.screenX,
-      startPointerY: event.screenY,
-      startWindowX: window.screenX,
-      startWindowY: window.screenY,
-      handle,
-    };
-    window.addEventListener('pointermove', moveWindowsWindow, true);
-    window.addEventListener('pointerup', finishWindowsDrag, true);
-    window.addEventListener('pointercancel', finishWindowsDrag, true);
-    handle.addEventListener('lostpointercapture', finishWindowsDrag);
-    handle.setPointerCapture?.(event.pointerId);
-    return;
-  }
-
-  try {
-    await getCurrentWebviewWindow().startDragging();
-  } catch (e) {
-    console.error('Failed to start recorder window drag', e);
-  }
-}
-
-onUnmounted(() => finishWindowsDrag());
-
-// Clicking the pill body (not the controls or the drag handle) brings up the
-// meetings window and surfaces the meeting being recorded. A window that was
-// only minimized is already running, so it needs the explicit `reveal` nudge;
-// a freshly-created one instead lands on the recording via its own
-// recordingMeetingId watch once the recorder strip's first heartbeat arrives.
-async function showMeetings() {
-  try {
-    await invoke('create_library_window');
-    await emit('recording://reveal');
-  } catch (e) {
-    console.error('Failed to open meetings window', e);
-  }
-}
-
-// Keep the empty transparent window from intercepting clicks meant for the
-// window underneath it while the pill isn't painted.
-async function applyPillVisibility(hidden: boolean) {
-  pillHidden.value = hidden;
-  try {
-    await getCurrentWebviewWindow().setIgnoreCursorEvents(hidden);
-  } catch { /* permission denied / shutting down */ }
-}
-
-let unlistenPillVisible: UnlistenFn | null = null;
 let unlistenPendingUploaded: UnlistenFn | null = null;
+let unlistenYield: UnlistenFn | null = null;
+let unlistenRetryUpload: UnlistenFn | null = null;
+let unlistenContinueRecording: UnlistenFn | null = null;
+let unlistenDiscardRecording: UnlistenFn | null = null;
 let unlistenPause: UnlistenFn | null = null;
 let unlistenResume: UnlistenFn | null = null;
 let unlistenStop: UnlistenFn | null = null;
@@ -472,11 +346,11 @@ async function startRecording() {
     return;
   }
 
-  // WebKit never resolves getUserMedia for a window that isn't actually on
-  // screen. The pill is hidden whenever the library's embedded strip is the
-  // visible recording UI — including across a failed-upload → Resume, where it
-  // stays hidden from the prior stop. Show it before capture so getUserMedia
-  // can resolve; the native pill watcher re-hides it once capture is active.
+  // Webviews don't reliably resolve getUserMedia for a window that isn't on
+  // screen, and this window is hidden once capture starts — including across a
+  // failed-upload → Resume, where it stays hidden from the prior stop. Show it
+  // (empty and click-through) before capture so getUserMedia can resolve; the
+  // native pill watcher re-hides it once capture is active.
   try {
     await getCurrentWebviewWindow().show();
   } catch {
@@ -492,17 +366,19 @@ async function startRecording() {
     await rollbackAndClose();
     return;
   }
-  const analyser = recorder.getAnalyser();
-  if (analyser) {
-    waveform.start(analyser);
-  }
   await invoke('set_tray_recording', { isRecording: true, isPaused: false });
 }
+
+// True once an Ariso auto-trigger has run and found no calendar meeting to
+// attach to. Such a session has no identity at all today, so nothing can
+// surface it while it runs; `createAdHocMeeting` gives it one.
+const needsAdHocMeeting = ref(false);
+let adHocMeetingRequested = false;
 
 // Auto-trigger: attach to a matching calendar meeting when one is found. The
 // user has already opted in via the pre-recording notification prompt (or
 // auto-record is on), so there's no in-pill confirmation — a no-match recording
-// simply proceeds unattached.
+// gets its own ad-hoc meeting instead (see the duration watcher below).
 async function resolveAuto() {
   try {
     if (backend.value?.id === 'ariso') {
@@ -513,6 +389,10 @@ async function resolveAuto() {
       const assoc = resolveAssociation('ariso', meetings, now);
       if (assoc.kind === 'matched') {
         effectiveMeetingId.value = assoc.meetingId ?? null;
+      } else {
+        // No calendar match. Don't create the meeting yet: this could still be
+        // a two-second mic blip that handleStop discards.
+        needsAdHocMeeting.value = true;
       }
     }
   } catch (e) {
@@ -520,10 +400,131 @@ async function resolveAuto() {
   }
 }
 
+// Once an unmatched auto recording outlives the discard threshold it is a real
+// meeting, so give it a real one — the same ad-hoc endpoint "Record a new
+// meeting" uses. From here it is indistinguishable, to every list/pill/tray
+// surface, from a manually-started ad-hoc recording.
+//
+// Deferring to this point sidesteps a hard problem for free: there is no
+// delete-meeting endpoint, so a meeting created for a session that then gets
+// discarded would be permanent garbage.
+async function createAdHocMeeting(): Promise<void> {
+  if (adHocMeetingRequested) return;
+  adHocMeetingRequested = true; // one attempt per session, never a mid-session retry
+  try {
+    const { meetingId } = await useMeetingApi().createAudioMeeting();
+    effectiveMeetingId.value = meetingId;
+  } catch (e) {
+    // Leave the session unattached for its remaining duration — identical to
+    // today's behavior, not a regression. Finalize still creates a meeting
+    // server-side when the upload arrives with no id attached.
+    console.error('Failed to create an ad-hoc meeting for this recording', e);
+  }
+}
+
+// An auto recording only earns a persistent identity once it outlives the
+// discard threshold — before that, handleStop throws the capture away and
+// neither backend can clean up after itself (no delete-meeting endpoint on
+// Ariso, no delete at all for local recordings). Both deferrals land here.
+watch(
+  () => recorder.durationSeconds.value,
+  (seconds) => {
+    if (isStopping.value) return;
+    if (seconds < MIN_AUTO_DURATION_S) return;
+    if (needsAdHocMeeting.value) {
+      needsAdHocMeeting.value = false;
+      void createAdHocMeeting();
+    }
+    if (isAuto && pendingStubId) void writeLocalRecordingStub();
+  },
+);
+
+// Draft the transcript live while recording (local backend). Purely additive:
+// if it can't start or dies, checkpoints and the pass after Stop still run.
+let liveFeed: LiveTranscriptFeed | null = null;
+function stopLiveTranscript(): void {
+  recorder.setFrameSink(null);
+  liveFeed?.stop();
+  liveFeed = null;
+}
+function startLiveTranscript(): void {
+  stopLiveTranscript();
+  const id = effectiveLocalRecordingId.value;
+  const startAt = recorder.startedAt.value;
+  if (!id || !startAt || isStopping.value) return;
+  liveFeed = createLiveTranscriptFeed(id, id !== localRecordingIdFromStart(startAt));
+  recorder.setFrameSink(liveFeed.write);
+}
+watch(() => effectiveLocalRecordingId.value, startLiveTranscript, { immediate: true });
+onUnmounted(stopLiveTranscript);
+
+// Persist + transcribe the audio captured since the last checkpoint. Errors are
+// swallowed: a recording must never be interrupted by a preview failure.
+async function runCheckpoint(): Promise<void> {
+  if (checkpointInFlight || isStopping.value) return;
+  // Schedule the next one off the current clock BEFORE awaiting (so a
+  // long-running checkpoint doesn't queue up a burst behind it) and BEFORE the
+  // eligibility checks below, so a transient null id/startedAt can't wedge the
+  // watcher into re-entering on every subsequent tick.
+  nextCheckpointAt =
+    Math.floor(recorder.durationSeconds.value / CHECKPOINT_INTERVAL_S) * CHECKPOINT_INTERVAL_S +
+    CHECKPOINT_INTERVAL_S;
+  const id = effectiveLocalRecordingId.value;
+  const startAt = recorder.startedAt.value;
+  if (!id || !startAt) return;
+  const { bytes, startByte } = recorder.sliceFrom(lastCheckpointByte);
+  // `durationSeconds` is wall-clock-derived and not coupled to encoder byte
+  // growth, so a genuine audio-pipeline stall (device drop, callback
+  // starvation) can produce an empty slice at a 300s boundary. Rust's
+  // duplicate-ingest branch no-ops on a zero-length chunk, so this isn't a
+  // correctness fix — it just avoids an IPC round-trip and a disk read on the
+  // webview thread that is simultaneously encoding live audio.
+  if (bytes.length === 0) return;
+  checkpointInFlight = true;
+  try {
+    const result = await local.checkpointRecording(
+      bytes,
+      id,
+      startAt,
+      timestampTitle(startAt),
+      startByte,
+    );
+    if (result.stale) {
+      // Finalize (or an append) already owns this recording; nothing more to do.
+      checkpointsEnabled = false;
+      return;
+    }
+    lastCheckpointByte = result.ingestedBytes;
+  } catch (e) {
+    // Leave lastCheckpointByte where it is: the next checkpoint resends from
+    // the same offset, and Rust skips whatever prefix it already ingested.
+    console.error('Checkpoint failed; resending from the same offset next time', e);
+  } finally {
+    checkpointInFlight = false;
+  }
+}
+
+// Driven by `durationSeconds`, not setTimeout/setInterval. That clock is
+// advanced from the audio callback, so it keeps ticking when this hidden
+// webview's JS timers are throttled — and it excludes pauses, so checkpoints
+// fire every 300 s of RECORDED audio rather than of wall time.
+watch(
+  () => recorder.durationSeconds.value,
+  (seconds) => {
+    if (!checkpointsEnabled || isStopping.value) return;
+    if (seconds < nextCheckpointAt) return;
+    void runCheckpoint();
+  },
+);
+
 // Discard the in-progress capture without uploading, then close.
 async function discardRecording() {
   if (isStopping.value) return;
   isStopping.value = true;
+  // Stop scheduling checkpoints; the in-flight one (if any) is not awaited —
+  // Rust orders it against finalize with the per-recording lock.
+  checkpointsEnabled = false;
+  stopLiveTranscript();
   if (closeTimer) {
     clearTimeout(closeTimer);
     closeTimer = null;
@@ -544,7 +545,6 @@ async function discardRecording() {
     meetingEndPromptShownAt = null;
     void invoke('dismiss_meeting_end_prompt');
   }
-  waveform.stop();
   try {
     await recorder.stopRecording();
   } catch {
@@ -582,6 +582,10 @@ async function handleStop() {
     return;
   }
   isStopping.value = true;
+  // Stop scheduling checkpoints; the in-flight one (if any) is not awaited —
+  // Rust orders it against finalize with the per-recording lock.
+  checkpointsEnabled = false;
+  stopLiveTranscript();
   // Tear down the backstop timer so it can't fire post-stop.
   if (silenceTimer) {
     clearInterval(silenceTimer);
@@ -599,9 +603,7 @@ async function handleStop() {
     meetingEndPromptShownAt = null;
     void invoke('dismiss_meeting_end_prompt');
   }
-  collapse();
   isUploading.value = true;
-  waveform.stop();
   const endAt = new Date().toISOString();
   const startAt = recorder.startedAt.value;
   const newBlob = await recorder.stopRecording();
@@ -858,6 +860,34 @@ async function handlePendingUploadSucceeded() {
   await closeWindow();
 }
 
+// A new recording was requested while this window still holds the one recorder
+// slot (see open_waveform_window). Stand down so it can take over — the native
+// side re-opens a fresh pill once this one is destroyed.
+//
+// Only from a settled post-upload state. The stopped audio is already buffered
+// on disk (finalizeRecording persists it before attempting the upload), so the
+// Pending uploads sidebar owns the retry from here; drop the in-memory copy
+// WITHOUT discarding the buffer, exactly like handlePendingUploadSucceeded.
+//
+// Refusing while capture or a finalize is still in flight is the point. Tearing
+// the window down mid-upload can strand a buffer whose upload actually
+// succeeded — discardAudio runs here, after the request resolves — and the next
+// retry would upload it a second time. `inFlightFinalize` covers the finalize
+// that outlived its 120s UI timeout and left a 'failed' pill up while still
+// running; it clears when that work truly settles, so the block is temporary.
+// A refusal leaves the pre-existing behavior: the request expires natively and
+// this pill just took focus.
+async function handleYield() {
+  if (uploadResult.value === null || isUploading.value || inFlightFinalize) return;
+  if (closeTimer) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+  }
+  stoppedBlob.value = null;
+  stoppedMeta.value = null;
+  await closeWindow();
+}
+
 // Keep the failed recording's audio and resume capturing into a fresh buffer.
 // The next stop concatenates the held blob with the new segment (see handleStop).
 async function resumeFailed() {
@@ -871,8 +901,20 @@ async function resumeFailed() {
   inFlightFinalize = null;
   uploadResult.value = null;
   isStopping.value = false;
+  checkpointsEnabled = false;
+  lastCheckpointByte = 0;
+  nextCheckpointAt = CHECKPOINT_INTERVAL_S;
   await startRecording();
   broadcastState();
+}
+
+// The native pill's failed-upload controls (Retry / Continue / Discard) arrive
+// as events and only act while an upload has actually failed.
+function whenFailed(action: () => Promise<void>) {
+  return () => {
+    if (uploadResult.value !== 'failed') return;
+    void action();
+  };
 }
 
 async function closeWindow() {
@@ -900,13 +942,17 @@ onMounted(async () => {
 
   backend.value = await getActiveBackend();
 
-  // Match the window's click behavior to its initial (param-driven) paint state.
-  await applyPillVisibility(pillHidden.value);
-  unlistenPillVisible = await listen<boolean>('recorder://pill-visible', (e) => {
-    void applyPillVisibility(!e.payload);
-  });
+  // The window stays on screen until capture starts (see startRecording) but
+  // is empty: let clicks fall through to whatever is underneath.
+  try {
+    await getCurrentWebviewWindow().setIgnoreCursorEvents(true);
+  } catch { /* permission denied / shutting down */ }
 
   unlistenPendingUploaded = await listen('pending-upload://succeeded', handlePendingUploadSucceeded);
+  unlistenYield = await listen('recorder://yield', handleYield);
+  unlistenRetryUpload = await listen('recorder://retry-upload', whenFailed(runFinalize));
+  unlistenContinueRecording = await listen('recorder://continue-recording', whenFailed(resumeFailed));
+  unlistenDiscardRecording = await listen('recorder://discard-recording', whenFailed(dismissFailed));
 
   unlistenPause = await listen('tray://pause-recording', handlePause);
   unlistenResume = await listen('tray://resume-recording', handleResume);
@@ -1030,8 +1076,11 @@ onMounted(async () => {
 onUnmounted(() => {
   if (silenceTimer) clearInterval(silenceTimer);
   if (closeTimer) clearTimeout(closeTimer);
-  unlistenPillVisible?.();
   unlistenPendingUploaded?.();
+  unlistenYield?.();
+  unlistenRetryUpload?.();
+  unlistenContinueRecording?.();
+  unlistenDiscardRecording?.();
   unlistenPause?.();
   unlistenResume?.();
   unlistenStop?.();
@@ -1060,188 +1109,5 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-}
-</style>
-
-<style scoped>
-/* Fills the (fixed-size) window and bottom-centers the pill, leaving transparent
-   room above and around it for the shadow and the upward growth. */
-.stage {
-  width: 100vw;
-  height: 100vh;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: 22px;
-  box-sizing: border-box;
-}
-
-.pill {
-  width: 48px;
-  background: #0d0d0d;
-  border-radius: 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 7px 0;
-  box-sizing: border-box;
-  overflow: hidden;
-  cursor: grab; /* open hand on hover */
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-}
-.pill:active { cursor: grabbing; } /* closed/grabbing hand while pressed */
-
-.logo {
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-.bars {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 18px;
-  margin-top: 7px;
-  flex-shrink: 0;
-}
-
-.bar {
-  width: 3px;
-  border-radius: 2px;
-  background: #f9d852;
-  transition: height 75ms, background 150ms;
-}
-
-.bar.paused {
-  background: #4b5563;
-}
-
-/* Revealed on hover: animates open/closed so the pill grows/shrinks smoothly. */
-.expanded-area {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  max-height: 0;
-  margin-top: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-  flex-shrink: 0;
-  transition: max-height 180ms ease, margin-top 180ms ease, opacity 150ms ease;
-}
-
-.expanded-area.open {
-  max-height: 130px;
-  margin-top: 7px;
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.timer {
-  font-size: 10px;
-  font-family: monospace;
-  color: #9ca3af;
-}
-
-.ctrl-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #1f1f1f;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.ctrl-btn:hover {
-  background: #2a2a2a;
-}
-
-.stop-btn { color: #f87171; }
-.pause-btn { color: #ffffff; }
-
-/* Fixed margin above + the pill's bottom padding below give the handle the same
-   surrounding space whether the pill is collapsed or expanded. */
-.drag-handle {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 7px;
-  flex-shrink: 0;
-  cursor: grab;
-}
-/* Give the nested handle graphics the same affordance as their hit target. */
-.drag-handle * { cursor: grab; }
-.drag-handle:active,
-.drag-handle:active * { cursor: grabbing; }
-
-.divider {
-  width: 22px;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.drag-dots {
-  display: grid;
-  grid-template-columns: repeat(3, 3.2px);
-  gap: 2.4px 3.2px;
-  justify-content: center;
-  margin-top: 6px;
-}
-
-.dot {
-  width: 3.2px;
-  height: 3.2px;
-  border-radius: 50%;
-  background: #6b7280;
-}
-
-.status-icon {
-  margin-top: 8px;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.status-icon.ok { color: #34d399; }
-.status-icon.err { color: #f87171; }
-
-.retry-btn {
-  margin-top: 8px;
-  color: #818cf8;
-  font-size: 15px;
-  font-weight: 700;
-}
-.resume-btn {
-  margin-top: 6px;
-  color: #34d399;
-  font-size: 13px;
-  font-weight: 700;
-}
-.dismiss-btn {
-  margin-top: 6px;
-  color: #f87171;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.spinner {
-  margin-top: 8px;
-  width: 16px;
-  height: 16px;
-  border: 2px solid #4b5563;
-  border-top-color: #818cf8;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
 }
 </style>

@@ -1,7 +1,9 @@
 //! Auto-trigger microphone monitor. Watches per-process input through Core
 //! Audio on macOS or capture-endpoint sessions on Windows, excludes our own
-//! PID, and feeds one shared debounced state machine. A sustained external
-//! mic-on opens the recorder; a sustained mic-off emits `auto-record://stop`.
+//! PID, and feeds one shared debounced state machine. Detection requires both
+//! an external mic-on AND system audio output active (ruling out in-person,
+//! audio-only-from-the-device meetings); a sustained mic-off emits
+//! `auto-record://stop`.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,23 +50,28 @@ impl Machine {
 
     /// Advance one tick. `now` is a monotonic millisecond counter. `external`
     /// is the set of PIDs (excluding our own) currently running audio input.
-    /// `recording_active` is whether any recording (manual or auto) is in
-    /// progress. Returns an `Action` when a transition demands one.
+    /// `system_audio_active` is whether any other process currently has sound
+    /// coming out of the device. A meeting needs both: mic-only (e.g. an
+    /// in-person meeting picked up ambient sound) or system-audio-only (e.g.
+    /// music playing) must not arm detection. `recording_active` is whether
+    /// any recording (manual or auto) is in progress. Returns an `Action`
+    /// when a transition demands one.
     pub fn tick(
         &mut self,
         now: u64,
         external: &HashSet<i32>,
+        system_audio_active: bool,
         recording_active: bool,
     ) -> Option<Action> {
         match &self.phase {
             Phase::Idle => {
-                if !external.is_empty() && !recording_active {
+                if !external.is_empty() && system_audio_active && !recording_active {
                     self.phase = Phase::Arming { since: now };
                 }
                 None
             }
             Phase::Arming { since } => {
-                if external.is_empty() {
+                if external.is_empty() || !system_audio_active {
                     self.phase = Phase::Idle;
                     None
                 } else if now.saturating_sub(*since) >= START_DEBOUNCE_MS {
@@ -112,6 +119,30 @@ impl Machine {
     }
 }
 
+/// Waveform-window launch parameters for a mic-monitor detection.
+pub(crate) struct AutoRecordLaunch {
+    pub meeting_id: Option<i64>,
+    pub local_append_id: Option<String>,
+    pub force_new: bool,
+    pub auto: bool,
+}
+
+/// A detection means a *new* call just started, so the recorder always opens a
+/// brand-new recording: no meeting attachment, no append target, and `force_new`
+/// set so the local backend's 5-minute auto-append window can't silently merge
+/// this call into an earlier one — including whichever meeting the user happens
+/// to have open in the detail pane. Pure so the contract is unit-tested without
+/// a running app. `force_new` is a no-op on the Ariso path (only the local
+/// backend reads it), so this is effectively a local-mode guarantee.
+fn auto_record_launch() -> AutoRecordLaunch {
+    AutoRecordLaunch {
+        meeting_id: None,
+        local_append_id: None,
+        force_new: true,
+        auto: true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,67 +152,149 @@ mod tests {
     }
 
     #[test]
+    fn auto_record_launches_a_brand_new_recording() {
+        let launch = auto_record_launch();
+        assert_eq!(
+            launch.meeting_id, None,
+            "a detection never attaches to a meeting"
+        );
+        assert_eq!(
+            launch.local_append_id, None,
+            "a detection has no explicit append target"
+        );
+        assert!(
+            launch.auto,
+            "the recorder must know this start was automatic"
+        );
+        assert!(
+            launch.force_new,
+            "a detection is a new call: it must never auto-append into an earlier recording"
+        );
+        // Compose through the real URL builder so a regression at the decision
+        // point fails here, not just a re-read of the struct field.
+        assert_eq!(
+            crate::commands::waveform_url(
+                launch.meeting_id,
+                launch.auto,
+                launch.local_append_id.as_deref(),
+                launch.force_new,
+            ),
+            "/#/waveform?forceNew=1&auto=1"
+        );
+    }
+
+    #[test]
+    fn monitor_runs_only_when_supported_and_the_microphone_is_enabled() {
+        use serde_json::Value;
+        // Mic on (explicitly, or the unset first-run default) → detect.
+        assert!(monitor_desired(true, Some(&Value::Bool(true))));
+        assert!(monitor_desired(true, None));
+        // Mic toggled off in Settings → no detection, so no prompt.
+        assert!(!monitor_desired(true, Some(&Value::Bool(false))));
+        // Unsupported OS never runs, whatever the setting.
+        assert!(!monitor_desired(false, Some(&Value::Bool(true))));
+        assert!(!monitor_desired(false, None));
+    }
+
+    #[test]
     fn brief_blip_does_not_start() {
         let mut m = Machine::new();
-        assert_eq!(m.tick(0, &pids(&[42]), false), None); // -> Arming
+        assert_eq!(m.tick(0, &pids(&[42]), true, false), None); // -> Arming
         // Mic released before the 3s debounce elapses.
-        assert_eq!(m.tick(1_000, &pids(&[]), false), None); // -> Idle
-        assert_eq!(m.tick(5_000, &pids(&[]), false), None);
+        assert_eq!(m.tick(1_000, &pids(&[]), true, false), None); // -> Idle
+        assert_eq!(m.tick(5_000, &pids(&[]), true, false), None);
     }
 
     #[test]
     fn sustained_mic_starts_after_debounce() {
         let mut m = Machine::new();
-        assert_eq!(m.tick(0, &pids(&[42]), false), None); // Arming
-        assert_eq!(m.tick(2_000, &pids(&[42]), false), None); // still arming
-        assert_eq!(m.tick(3_000, &pids(&[42]), false), Some(Action::Start));
+        assert_eq!(m.tick(0, &pids(&[42]), true, false), None); // Arming
+        assert_eq!(m.tick(2_000, &pids(&[42]), true, false), None); // still arming
+        assert_eq!(m.tick(3_000, &pids(&[42]), true, false), Some(Action::Start));
+    }
+
+    #[test]
+    fn mic_alone_never_arms() {
+        let mut m = Machine::new();
+        // Microphone active but no system audio output (e.g. an in-person
+        // meeting): must never arm, however long the mic stays on.
+        assert_eq!(m.tick(0, &pids(&[42]), false, false), None);
+        assert_eq!(m.tick(3_000, &pids(&[42]), false, false), None);
+        assert_eq!(m.tick(60_000, &pids(&[42]), false, false), None);
+    }
+
+    #[test]
+    fn system_audio_alone_never_arms() {
+        let mut m = Machine::new();
+        // System audio playing but no external mic input: must never arm.
+        assert_eq!(m.tick(0, &pids(&[]), true, false), None);
+        assert_eq!(m.tick(3_000, &pids(&[]), true, false), None);
+        assert_eq!(m.tick(60_000, &pids(&[]), true, false), None);
+    }
+
+    #[test]
+    fn system_audio_dropping_during_arming_cancels() {
+        let mut m = Machine::new();
+        assert_eq!(m.tick(0, &pids(&[42]), true, false), None); // Arming
+        // System audio stops before the debounce elapses, mic stays on.
+        assert_eq!(m.tick(1_000, &pids(&[42]), false, false), None); // -> Idle
+        assert_eq!(m.tick(4_000, &pids(&[42]), false, false), None); // still no start
     }
 
     #[test]
     fn active_recording_suppresses_start() {
         let mut m = Machine::new();
         // recording_active true keeps us out of Arming entirely.
-        assert_eq!(m.tick(0, &pids(&[42]), true), None);
-        assert_eq!(m.tick(3_000, &pids(&[42]), true), None);
+        assert_eq!(m.tick(0, &pids(&[42]), true, true), None);
+        assert_eq!(m.tick(3_000, &pids(&[42]), true, true), None);
+    }
+
+    #[test]
+    fn process_tree_collects_all_descendants_only() {
+        // 10 = oats; 20 = WebView2 browser; 30 = its audio utility process;
+        // 40 = an unrelated app; 0 = the idle process, its own parent.
+        let processes = [(0, 0), (10, 1), (20, 10), (30, 20), (40, 1)];
+        assert_eq!(process_tree(10, &processes), HashSet::from([10, 20, 30]));
+        assert_eq!(process_tree(0, &processes), HashSet::from([0]));
     }
 
     #[test]
     fn stops_after_trigger_pids_release() {
         let mut m = Machine::new();
-        m.tick(0, &pids(&[42]), false);
-        assert_eq!(m.tick(3_000, &pids(&[42]), false), Some(Action::Start));
+        m.tick(0, &pids(&[42]), true, false);
+        assert_eq!(m.tick(3_000, &pids(&[42]), true, false), Some(Action::Start));
         // Our own capture appears as a new PID — must be ignored.
-        assert_eq!(m.tick(4_000, &pids(&[42, 99]), false), None);
+        assert_eq!(m.tick(4_000, &pids(&[42, 99]), true, false), None);
         // Trigger app releases; only PID 99 (ours) remains.
-        assert_eq!(m.tick(5_000, &pids(&[99]), false), None); // -> Stopping
-        assert_eq!(m.tick(13_000, &pids(&[99]), false), Some(Action::Stop));
+        assert_eq!(m.tick(5_000, &pids(&[99]), true, false), None); // -> Stopping
+        assert_eq!(m.tick(13_000, &pids(&[99]), true, false), Some(Action::Stop));
     }
 
     #[test]
     fn reacquire_during_stopping_cancels_stop() {
         let mut m = Machine::new();
-        m.tick(0, &pids(&[42]), false);
-        m.tick(3_000, &pids(&[42]), false); // Start
-        m.tick(4_000, &pids(&[]), false); // Stopping
+        m.tick(0, &pids(&[42]), true, false);
+        m.tick(3_000, &pids(&[42]), true, false); // Start
+        m.tick(4_000, &pids(&[]), true, false); // Stopping
         // Trigger app comes back before the 8s stop debounce.
-        assert_eq!(m.tick(6_000, &pids(&[42]), false), None); // -> Recording
-        assert_eq!(m.tick(20_000, &pids(&[42]), false), None); // stays recording
+        assert_eq!(m.tick(6_000, &pids(&[42]), true, false), None); // -> Recording
+        assert_eq!(m.tick(20_000, &pids(&[42]), true, false), None); // stays recording
     }
 
     #[test]
     fn reset_machine_rearms_for_next_back_to_back_call() {
         let mut m = Machine::new();
-        m.tick(0, &pids(&[42]), false);
-        assert_eq!(m.tick(3_000, &pids(&[42]), false), Some(Action::Start)); // Recording
+        m.tick(0, &pids(&[42]), true, false);
+        assert_eq!(m.tick(3_000, &pids(&[42]), true, false), Some(Action::Start)); // Recording
         // Same app holds the mic across the call boundary: no stop fires, and the
         // machine is stuck in Recording.
-        assert_eq!(m.tick(4_000, &pids(&[42]), false), None);
+        assert_eq!(m.tick(4_000, &pids(&[42]), true, false), None);
         // request_mic_monitor_rearm replaces the machine with a fresh one while the
         // recorder is now stopped (recording_active == false). It re-arms on the
         // still-held mic and starts a SEPARATE recording for call B.
         m = Machine::new();
-        assert_eq!(m.tick(5_000, &pids(&[42]), false), None); // Idle -> Arming
-        assert_eq!(m.tick(8_000, &pids(&[42]), false), Some(Action::Start));
+        assert_eq!(m.tick(5_000, &pids(&[42]), true, false), None); // Idle -> Arming
+        assert_eq!(m.tick(8_000, &pids(&[42]), true, false), Some(Action::Start));
     }
 }
 
@@ -200,6 +313,41 @@ fn external_input_pids() -> HashSet<i32> {
     {
         HashSet::new()
     }
+}
+
+/// Whether any other process currently has sound coming out of the device
+/// (system audio output). Returns `false` when the endpoint cannot be
+/// queried.
+fn system_audio_active() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        coreaudio::system_audio_active(std::process::id() as i32)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows_audio::system_audio_active(std::process::id())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        false
+    }
+}
+
+/// `root` plus every process descending from it, given `(pid, parent_pid)`
+/// pairs. Used on Windows to exclude our own WebView2 children, which play
+/// library audio from processes other than ours.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn process_tree(root: u32, processes: &[(u32, u32)]) -> HashSet<u32> {
+    let mut tree = HashSet::from([root]);
+    let mut frontier = vec![root];
+    while let Some(parent) = frontier.pop() {
+        for &(pid, ppid) in processes {
+            if ppid == parent && pid != parent && tree.insert(pid) {
+                frontier.push(pid);
+            }
+        }
+    }
+    tree
 }
 
 /// Whether the per-process input API (macOS 14.4+) is available at runtime.
@@ -223,6 +371,8 @@ pub fn is_supported() -> bool {
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const SETTINGS_PATH: &str = "settings.json";
 const ENABLED_KEY: &str = "autoRecordEnabled";
+/// Settings → Microphone. Shared with the frontend's recording-source toggles.
+const MIC_KEY: &str = "recordMicEnabled";
 
 /// Holds the running monitor task (if any) plus a re-arm request flag. The flag
 /// is set by `request_mic_monitor_rearm` and consumed by `run_loop` to reset the
@@ -241,11 +391,11 @@ impl MicMonitorManager {
     }
 }
 
-/// Whether auto-record is enabled (defaults to true). The monitor now runs
-/// regardless — on detection it always prompts — so this only decides the
-/// no-response default: enabled → start recording when the prompt times out;
-/// disabled → skip. Read fresh per detection so a settings toggle takes effect
-/// without restarting the monitor.
+/// Whether auto-record is enabled (defaults to true). It doesn't gate the
+/// monitor — on detection it always prompts — so this only decides the
+/// no-response default (and the prompt's primary button): enabled → start
+/// recording when the prompt times out; disabled → skip. Read fresh per
+/// detection so a settings toggle takes effect without restarting the monitor.
 fn enabled(app: &AppHandle) -> bool {
     use tauri_plugin_store::StoreExt;
     match app.store(SETTINGS_PATH) {
@@ -254,12 +404,26 @@ fn enabled(app: &AppHandle) -> bool {
     }
 }
 
-/// Start the monitor if the OS supports per-process input detection; otherwise
-/// stop it. The enabled setting no longer gates the monitor (it only sets the
-/// prompt's timeout default), so the prompt fires in both modes. Safe to call
-/// repeatedly (startup, settings toggle).
+/// Whether the monitor should run: the OS must support per-process input
+/// detection and Settings → Microphone must be on. An unset value counts as on,
+/// matching the frontend's first-run default. Pure so it's unit-tested.
+fn monitor_desired(supported: bool, mic_setting: Option<&serde_json::Value>) -> bool {
+    supported && !matches!(mic_setting, Some(serde_json::Value::Bool(false)))
+}
+
+/// The raw Settings → Microphone value, or `None` if unset / the store is
+/// unreadable (both treated as on).
+fn mic_setting(app: &AppHandle) -> Option<serde_json::Value> {
+    use tauri_plugin_store::StoreExt;
+    app.store(SETTINGS_PATH).ok().and_then(|store| store.get(MIC_KEY))
+}
+
+/// Start the monitor when `monitor_desired` holds; otherwise stop it. The
+/// Microphone toggle gates detection (mic off → no prompt); the auto-record
+/// setting only sets the prompt's timeout default. Safe to call repeatedly
+/// (startup, settings toggle).
 pub async fn sync(app: &AppHandle) {
-    let desired = is_supported();
+    let desired = monitor_desired(is_supported(), mic_setting(app).as_ref());
     let mgr = app.state::<MicMonitorManager>();
     let mut guard = mgr.handle.lock().unwrap();
     if !desired {
@@ -292,10 +456,11 @@ async fn run_loop(app: AppHandle) {
             machine = Machine::new();
         }
         let external = external_input_pids();
+        let system_audio = system_audio_active();
         let recording_active = app
             .state::<crate::recording_state::RecordingState>()
             .is_active();
-        if let Some(action) = machine.tick(elapsed, &external, recording_active) {
+        if let Some(action) = machine.tick(elapsed, &external, system_audio, recording_active) {
             match action {
                 Action::Start => {
                     // Prompt the user (Record/Dismiss, 10s) before recording.
@@ -306,45 +471,59 @@ async fn run_loop(app: AppHandle) {
                     let app2 = app.clone();
                     let default_record = enabled(&app2);
                     tauri::async_runtime::spawn(async move {
-                        // An Ariso notetaker already records meetings flagged for
-                        // server-side auto-join — don't double-record. Skip
-                        // silently: no prompt, no recording.
-                        if crate::meeting_notifications::current_meeting_auto_join_scheduled(&app2)
-                            .await
-                        {
-                            return;
-                        }
-                        // Local backend: don't auto-record until both on-device
-                        // models are downloaded. Surface Settings (which auto-
-                        // starts the downloads) and skip this meeting — checked
-                        // before the record prompt so the user isn't asked to
-                        // record and then bailed on. Ariso path is unaffected.
+                        use crate::meeting_notifications::{StartDecision, start_decision};
+                        // An Ariso notetaker records this meeting — don't
+                        // double-record. If Ari is joining or already in the
+                        // call, say so instead of counting down; if it's only
+                        // scheduled to auto-join, skip silently.
+                        let subtitle = match start_decision(&app2).await {
+                            StartDecision::AriPresent { joining, title } => {
+                                crate::meeting_notifications::show_ari_notice(
+                                    &app2, joining, title,
+                                )
+                                .await;
+                                return;
+                            }
+                            StartDecision::SkipAutoJoin => return,
+                            StartDecision::Prompt { subtitle } => subtitle,
+                        };
+                        // Local backend: recording is never blocked on model
+                        // state. Nudge any missing download in the background
+                        // and fall through to the normal record prompt exactly
+                        // as when models are already ready. Ariso path is
+                        // unaffected.
                         if crate::commands::active_backend(&app2) == "local"
                             && !crate::commands::local_models_ready()
                         {
-                            let app_main = app2.clone();
-                            let _ = app2.run_on_main_thread(move || {
-                                crate::commands::surface_model_download(&app_main);
-                            });
-                            return;
+                            crate::commands::request_local_model_downloads(&app2);
                         }
-                        let record =
-                            crate::meeting_notifications::prompt_auto_record(&app2, default_record)
-                                .await;
+                        let record = crate::meeting_notifications::prompt_auto_record(
+                            &app2,
+                            subtitle,
+                            default_record,
+                        )
+                        .await;
                         // A manual recording may have started during the prompt;
-                        // don't stack a second recorder on top of it.
+                        // don't stack a second recorder on top of it. Also bail if
+                        // Settings → Microphone was disabled while the prompt was
+                        // showing — this detached task outlives run_loop, which is
+                        // what `sync` aborts on toggle-off.
                         if record
+                            && monitor_desired(is_supported(), mic_setting(&app2).as_ref())
                             && !app2
                                 .state::<crate::recording_state::RecordingState>()
                                 .is_active()
                         {
                             let app_main = app2.clone();
+                            let launch = auto_record_launch();
                             let _ = app2.run_on_main_thread(move || {
-                                if let Err(e) =
-                                    crate::commands::open_waveform_window(
-                                        &app_main, None, None, false, true,
-                                    )
-                                {
+                                if let Err(e) = crate::commands::open_waveform_window(
+                                    &app_main,
+                                    launch.meeting_id,
+                                    launch.local_append_id,
+                                    launch.force_new,
+                                    launch.auto,
+                                ) {
                                     eprintln!("mic-monitor: failed to open recorder window: {e}");
                                 }
                             });
@@ -398,14 +577,16 @@ mod windows_audio {
         }
 
         let result = query_external_input_pids(our_pid).unwrap_or_default();
-        deinitialize();
+        // SAFETY: balances the successful `initialize_mta` above on this thread;
+        // the query owns and drops every COM object before returning.
+        unsafe { deinitialize() };
         result
     }
 
     fn query_external_input_pids(our_pid: i32) -> Result<HashSet<i32>, String> {
         let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
         let device = enumerator
-            .get_default_device(&Direction::Capture)
+            .get_default_device(Direction::Capture)
             .map_err(|e| e.to_string())?;
         let manager = device
             .get_iaudiosessionmanager()
@@ -434,6 +615,79 @@ mod windows_audio {
         }
         Ok(pids)
     }
+
+    /// Whether any session on the default render (playback) endpoint is
+    /// active and owned by another app, i.e. sound is coming out of the
+    /// device. Skips the shared System Sounds session (pid 0) and our own
+    /// process tree, so library playback in oats' WebView2 doesn't count.
+    pub fn system_audio_active(our_pid: u32) -> bool {
+        let hr = initialize_mta();
+        if hr.is_err() {
+            return false;
+        }
+
+        let excluded = super::process_tree(our_pid, &process_list());
+        let result = query_output_active(&excluded).unwrap_or(false);
+        // SAFETY: balances the successful `initialize_mta` above on this thread;
+        // the query owns and drops every COM object before returning.
+        unsafe { deinitialize() };
+        result
+    }
+
+    fn query_output_active(excluded: &HashSet<u32>) -> Result<bool, String> {
+        let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
+        let device = enumerator
+            .get_default_device(Direction::Render)
+            .map_err(|e| e.to_string())?;
+        let manager = device
+            .get_iaudiosessionmanager()
+            .map_err(|e| e.to_string())?;
+        let sessions = manager
+            .get_audiosessionenumerator()
+            .map_err(|e| e.to_string())?;
+
+        for index in 0..sessions.get_count().map_err(|e| e.to_string())? {
+            let Ok(session) = sessions.get_session(index) else {
+                continue;
+            };
+            if session.get_state().ok() != Some(SessionState::Active) {
+                continue;
+            }
+            let Ok(pid) = session.get_process_id() else {
+                continue;
+            };
+            if pid != 0 && !excluded.contains(&pid) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `(pid, parent_pid)` for every running process; empty if the snapshot
+    /// fails, which only loses the child exclusion, not our own pid.
+    fn process_list() -> Vec<(u32, u32)> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        };
+
+        let mut processes = Vec::new();
+        let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+            return processes;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut next = unsafe { Process32FirstW(snapshot, &mut entry) };
+        while next.is_ok() {
+            processes.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            next = unsafe { Process32NextW(snapshot, &mut entry) };
+        }
+        let _ = unsafe { CloseHandle(snapshot) };
+        processes
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -450,6 +704,7 @@ mod coreaudio {
     const PROCESS_OBJECT_LIST: u32 = fourcc(b"prs#"); // kAudioHardwarePropertyProcessObjectList
     const PROCESS_PID: u32 = fourcc(b"ppid"); // kAudioProcessPropertyPID
     const IS_RUNNING_INPUT: u32 = fourcc(b"piri"); // kAudioProcessPropertyIsRunningInput (14.4+)
+    const IS_RUNNING_OUTPUT: u32 = fourcc(b"piro"); // kAudioProcessPropertyIsRunningOutput (14.4+)
 
     const fn fourcc(s: &[u8; 4]) -> u32 {
         ((s[0] as u32) << 24) | ((s[1] as u32) << 16) | ((s[2] as u32) << 8) | (s[3] as u32)
@@ -557,6 +812,25 @@ mod coreaudio {
             }
         }
         set
+    }
+
+    /// Whether any other process has sound currently coming out of the
+    /// device.
+    pub fn system_audio_active(our_pid: i32) -> bool {
+        let Some(objects) = process_object_list() else {
+            return false;
+        };
+        for obj in objects {
+            if read_u32(obj, IS_RUNNING_OUTPUT).unwrap_or(0) == 0 {
+                continue;
+            }
+            if let Some(pid) = read_u32(obj, PROCESS_PID).map(|v| v as i32) {
+                if pid > 0 && pid != our_pid {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Probe availability: the process-object-list selector is 14.0+, and the

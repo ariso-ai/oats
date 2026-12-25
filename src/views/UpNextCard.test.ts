@@ -130,17 +130,19 @@ describe('UpNextCard', () => {
     expect(wrapper.emitted('select')?.[0]?.[0]).toMatchObject({ id: 'a' });
   });
 
-  it('emits record when the Impromptu Meeting button is clicked', async () => {
+  it('emits record when the New Meeting button is clicked', async () => {
     const wrapper = mountCard([meeting({ id: 'a' })]);
     await flushPromises();
-    await wrapper.find('.impromptu-btn').trigger('click');
+    expect(wrapper.find('.new-meeting-label').text()).toBe('New Meeting');
+    await wrapper.find('.new-meeting-btn').trigger('click');
     expect(wrapper.emitted('record')).toHaveLength(1);
   });
 
-  it('shows the Impromptu Meeting button even with no upcoming meetings', async () => {
+  it('shows the New Meeting button even with no upcoming meetings', async () => {
     const wrapper = mountCard([meeting({ id: 'past', timestamp: '2020-01-01T00:00:00Z', endTimestamp: '2020-01-01T01:00:00Z' })]);
     await flushPromises();
-    expect(wrapper.find('.impromptu-btn').exists()).toBe(true);
+    expect(wrapper.find('.new-meeting-btn').exists()).toBe(true);
+    expect(wrapper.find('.new-meeting-label').text()).toBe('New Meeting');
   });
 
   it('pages between upcoming meetings with the chevrons', async () => {
@@ -209,6 +211,50 @@ describe('UpNextCard', () => {
     expect(wrapper.find('.next-day-head').text()).toBeTruthy();
     const rows = preview.findAll('.meeting-row:not(.meeting-row--more)');
     expect(rows.map((r) => r.find('.row-title').text())).toEqual(['Standup', 'Sync']);
+  });
+});
+
+describe('UpNextCard organization branding', () => {
+  const LOGO = 'data:image/png;base64,iVBORw0KGgo=';
+
+  function mountBranded(props: Record<string, unknown>) {
+    return mount(UpNextCard, { props: { meetings: [meeting({})], now: NOW, ...props } });
+  }
+
+  it('greets with the org name and moves the date/time to a smaller line', async () => {
+    const wrapper = mountBranded({ orgName: 'Acme' });
+    await flushPromises();
+    expect(wrapper.find('.greeting').text()).toBe("Acme's Notetaker");
+    const time = wrapper.find('.greeting-time');
+    expect(time.exists()).toBe(true);
+    expect(time.text()).toMatch(/\d{1,2}:\d{2}(AM|PM)/i);
+  });
+
+  it('shows the org logo above the heading and keeps the oats mark in the prompt', async () => {
+    const wrapper = mountBranded({ orgName: 'Acme', orgLogo: LOGO });
+    await flushPromises();
+    const logo = wrapper.find('.org-logo');
+    expect(logo.attributes('src')).toBe(LOGO);
+    expect(logo.attributes('alt')).toBe('Acme');
+    // The logo sits directly before the heading.
+    expect(logo.element.nextElementSibling).toBe(wrapper.find('.greeting').element);
+    expect(wrapper.find('.prompt-logo').attributes('alt')).toBe('oats');
+  });
+
+  it('omits the org logo when the org has none', async () => {
+    const wrapper = mountBranded({ orgName: 'Acme', orgLogo: '' });
+    await flushPromises();
+    expect(wrapper.find('.org-logo').exists()).toBe(false);
+    expect(wrapper.find('.prompt-logo').attributes('alt')).toBe('oats');
+  });
+
+  it('keeps the plain date/time greeting without an org', async () => {
+    const wrapper = mountBranded({});
+    await flushPromises();
+    expect(wrapper.find('.greeting').text()).toMatch(/\d{1,2}:\d{2}(AM|PM)/i);
+    expect(wrapper.find('.greeting-time').exists()).toBe(false);
+    expect(wrapper.find('.org-logo').exists()).toBe(false);
+    expect(wrapper.find('.prompt-logo').attributes('alt')).toBe('oats');
   });
 });
 

@@ -1,9 +1,12 @@
 name: Apply review fixes
 
 # Triggered when CodeRabbit or shawnzhu submits a PR review. Fetches the
-# major/critical findings, runs Claude with edit tools to apply them,
-# verifies the Tauri + Rust builds, then commits + pushes as
-# github-actions[bot]. CodeRabbit re-reviews the new commit and posts
+# major/critical and minor findings, runs Claude with edit tools to apply
+# them (minors only when triage confirms a true positive), verifies the
+# Tauri + Rust builds, then commits + pushes as
+# github-actions[bot]. It replies on every finding's thread and resolves
+# the CodeRabbit threads it fixed or ruled false positives; findings that
+# need a human stay open. CodeRabbit re-reviews the new commit and posts
 # the merge verdict (configured by .coderabbit.yaml). This workflow does
 # not gate merges itself.
 
@@ -22,12 +25,28 @@ concurrency:
 env:
   CODERABBIT_BOT_LOGIN: "coderabbitai[bot]"
   HUMAN_REVIEWERS: "shawnzhu"
-  # Match CodeRabbit's severity badge (🔴 Critical / 🟠 Major) and hard
-  # blockers — NOT '⚠️ Potential issue', which prefixes every finding
-  # header (including 🟡 Minor nits) and so let doc-only minors through
-  # as "majors". The keyword alternatives still catch severe issues by
-  # content even if the badge wording shifts.
-  MAJOR_PATTERN: '🛑|🔴 Critical|🟠 Major|security|data loss|race condition'
+  # Match CodeRabbit's severity badge and hard blockers — NOT '⚠️
+  # Potential issue', which prefixes every finding header (including
+  # minor nits) and so let doc-only minors through as "majors".
+  # CodeRabbit has used two badge formats; match both:
+  #   - emoji (until 2026-10):  '🟠 Major'
+  #   - icon (since 2026-10):   '**<picture><img …/major-16.svg …></picture> Major** · …'
+  # The icon file names are not the severity (Minor's is amber-16.svg),
+  # so match the word that follows </picture>. The keyword alternatives
+  # still catch severe issues by content.
+  MAJOR_PATTERN: '🛑|🔴 Critical|🟠 Major|</picture> (Critical|Major)\*\*|security|data loss|race condition'
+  # CodeRabbit's Minor badge, in both formats. Minors go to Claude in
+  # their own bucket and are held to a stricter bar — fixed only when
+  # triage confirms a true positive (see .github/apply-fixes-prompt.md).
+  MINOR_PATTERN: '🟡 Minor|</picture> Minor\*\*'
+  # Severities this workflow deliberately ignores (Trivial, nitpicks). A
+  # CodeRabbit finding matching none of the three patterns means the
+  # badge format changed again: the findings step warns instead of
+  # silently counting zero.
+  IGNORED_PATTERN: '🔵 Trivial|</picture> Trivial\*\*|nitpick'
+  # GraphQL login of the identity that posts this workflow's thread
+  # replies (github-actions[bot], [bot] suffix stripped).
+  ACTIONS_BOT_GQL: "github-actions"
 
 jobs:
   apply-fixes:
@@ -122,51 +141,83 @@ jobs:
             ' \
             | jq -s '[.[] | .data.repository.pullRequest.reviewThreads.nodes[]]')
 
-          # Split into coderabbit majors + shawnzhu (all unresolved inline).
-          # Resolved threads are dropped (already handled).
+          # Split into coderabbit majors, coderabbit minors, and shawnzhu
+          # (all unresolved inline). Resolved threads are dropped (already
+          # handled). So are threads this workflow already replied to,
+          # unless a human reviewer followed up after that reply: skipped
+          # findings stay unresolved, and without this every CodeRabbit
+          # re-review would re-triage them and post a duplicate reply.
           jq \
             --arg cr "$CODERABBIT_GQL" \
+            --arg bot "$ACTIONS_BOT_GQL" \
             --arg human "$HUMAN_REVIEWERS" \
             --arg major "$MAJOR_PATTERN" \
+            --arg minor "$MINOR_PATTERN" \
+            --arg ignored "$IGNORED_PATTERN" \
             '
+            def finding:
+              {threadId: .id, path, line,
+               rootCommentId: .comments.nodes[0].databaseId,
+               body: .comments.nodes[0].body,
+               replies: [.comments.nodes[1:][]
+                         | {author: (.author.login // ""), body}]};
             ($human | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $humans
-            | . as $threads
+            | [
+                .[]
+                | select(.isResolved == false)
+                | (.comments.nodes | map(.author.login // "")) as $authors
+                | ($authors | indices($bot) | last) as $replied_at
+                | select($replied_at == null
+                         or any($authors[($replied_at + 1):][]; IN($humans[])))
+              ] as $threads
+            | [$threads[] | select((.comments.nodes[0].author.login // "") == $cr)] as $cr_threads
             | {
                 coderabbit: [
-                  $threads[]
-                  | select(.isResolved == false)
-                  | select((.comments.nodes[0].author.login // "") == $cr)
+                  $cr_threads[]
                   | select(.comments.nodes[0].body | test($major; "i"))
-                  | {threadId: .id, path, line,
-                     rootCommentId: .comments.nodes[0].databaseId,
-                     body: .comments.nodes[0].body}
+                  | finding
+                ],
+                coderabbit_minor: [
+                  $cr_threads[]
+                  | select(.comments.nodes[0].body | test($major; "i") | not)
+                  | select(.comments.nodes[0].body | test($minor))
+                  | finding
                 ],
                 shawnzhu: [
                   $threads[]
-                  | select(.isResolved == false)
-                  # Bind author.login first; otherwise `$humans | index(…)`
-                  # would re-evaluate the path expression against $humans
-                  # (an array) and error out.
-                  | (.comments.nodes[0].author.login // "") as $login
-                  | select(($humans | index($login)) != null)
-                  | {threadId: .id, path, line,
-                     rootCommentId: .comments.nodes[0].databaseId,
-                     body: .comments.nodes[0].body}
+                  | select((.comments.nodes[0].author.login // "") | IN($humans[]))
+                  | finding
+                ],
+                unmatched: [
+                  $cr_threads[]
+                  | select(.comments.nodes[0].body
+                           | (test($major; "i") or test($minor) or test($ignored; "i")) | not)
+                  | {path, line}
                 ]
               }
-            ' <<< "$threads_json" > "$RUNNER_TEMP/actionable-findings.json"
+            ' <<< "$threads_json" > "$RUNNER_TEMP/triage.json"
+
+          # Unrecognized severity => the badge format changed. Surface it
+          # rather than letting the run pass as a clean no-op.
+          unmatched=$(jq '.unmatched | length' "$RUNNER_TEMP/triage.json")
+          if [ "$unmatched" -gt 0 ]; then
+            echo "::warning::$unmatched unresolved CodeRabbit finding(s) match no severity pattern (MAJOR/MINOR/IGNORED_PATTERN); CodeRabbit's badge format may have changed: $(jq -c '.unmatched' "$RUNNER_TEMP/triage.json")"
+          fi
+          jq 'del(.unmatched)' "$RUNNER_TEMP/triage.json" > "$RUNNER_TEMP/actionable-findings.json"
 
           cr_count=$(jq '.coderabbit | length' "$RUNNER_TEMP/actionable-findings.json")
+          minor_count=$(jq '.coderabbit_minor | length' "$RUNNER_TEMP/actionable-findings.json")
           sz_count=$(jq '.shawnzhu | length' "$RUNNER_TEMP/actionable-findings.json")
-          total=$((cr_count + sz_count))
+          total=$((cr_count + minor_count + sz_count))
           echo "CodeRabbit majors: $cr_count"
+          echo "CodeRabbit minors: $minor_count"
           echo "shawnzhu comments: $sz_count"
           echo "total=$total" >> "$GITHUB_OUTPUT"
 
       - name: Exit early if nothing actionable
         if: steps.findings.outputs.total == '0'
         run: |
-          echo "No unresolved major findings to apply. Done."
+          echo "No unresolved, untriaged findings to apply. Done."
           exit 0
 
       - name: Run Claude to triage + apply fixes
@@ -215,19 +266,73 @@ jobs:
           git commit -F /tmp/commit-message.txt
           git push origin "HEAD:$HEAD_REF"
 
+      # Reply on each thread, then resolve the CodeRabbit threads Claude
+      # fixed, found already fixed, or ruled a false positive. needs-human
+      # threads stay open, and so does every human reviewer's thread —
+      # the reviewer resolves those. The file existence check is in the
+      # script because hashFiles() only sees GITHUB_WORKSPACE, so a
+      # hashFiles('/tmp/...') condition is always empty and skips the step.
       - name: Post thread replies
-        if: steps.findings.outputs.total != '0' && hashFiles('/tmp/thread-replies.json') != ''
+        if: steps.findings.outputs.total != '0'
+        env:
+          NO_CHANGES: ${{ steps.changes.outputs.no_changes }}
         run: |
           set -euo pipefail
-          count=$(jq 'length' /tmp/thread-replies.json)
+          replies=/tmp/thread-replies.json
+          if [ ! -s "$replies" ]; then
+            echo "No thread replies to post."
+            exit 0
+          fi
+          findings="$RUNNER_TEMP/actionable-findings.json"
+          count=$(jq 'length' "$replies")
           echo "Posting $count thread replies"
-          jq -c '.[]' /tmp/thread-replies.json | while IFS= read -r reply; do
+          jq -c '.[]' "$replies" | while IFS= read -r reply; do
             id=$(jq -r '.rootCommentId' <<< "$reply")
+            kind=$(jq -r '.kind // ""' <<< "$reply")
             body=$(jq -r '.body' <<< "$reply")
-            gh api "repos/$REPO/pulls/$PR/comments/$id/replies" \
-              -f body="$body" >/dev/null \
-              && echo "  replied to comment $id" \
-              || echo "::warning::failed to reply to comment $id"
+            # Take the thread from the findings this run handed Claude,
+            # not from Claude's output, so it can only reply to and
+            # resolve threads it was asked to triage.
+            match=$(jq -c --arg id "$id" '
+              [(.coderabbit + .coderabbit_minor)[]
+                 | select((.rootCommentId | tostring) == $id)
+                 | {threadId, coderabbit: true}]
+              + [.shawnzhu[]
+                 | select((.rootCommentId | tostring) == $id)
+                 | {threadId, coderabbit: false}]
+              | first // empty
+            ' "$findings")
+            if [ -z "$match" ]; then
+              echo "::warning::skipping reply to comment $id: not one of this run's findings"
+              continue
+            fi
+            if ! gh api "repos/$REPO/pulls/$PR/comments/$id/replies" \
+                 -f body="$body" >/dev/null; then
+              echo "::warning::failed to reply to comment $id"
+              continue
+            fi
+            echo "  replied to comment $id ($kind)"
+            case "$kind" in
+              # An "applied" claim with nothing committed fixed nothing.
+              applied) [ "$NO_CHANGES" = "false" ] || continue ;;
+              already-fixed|false-positive) ;;
+              *) continue ;;
+            esac
+            [ "$(jq -r '.coderabbit' <<< "$match")" = "true" ] || continue
+            thread_id=$(jq -r '.threadId' <<< "$match")
+            if gh api graphql \
+                 -f threadId="$thread_id" \
+                 -f query='
+                   mutation($threadId: ID!) {
+                     resolveReviewThread(input: {threadId: $threadId}) {
+                       thread { isResolved }
+                     }
+                   }
+                 ' >/dev/null; then
+              echo "  resolved thread for comment $id"
+            else
+              echo "::warning::failed to resolve thread for comment $id"
+            fi
           done
 
       # Step 5 of the prompt requires Claude to write thread-replies.json
@@ -242,7 +347,7 @@ jobs:
             echo "::error::Claude applied no fixes and wrote no /tmp/thread-replies.json. Per Step 5 it must record a triage reply for every finding — treating this as a failed run, not a clean no-op."
             exit 1
           fi
-          echo "No fixes applied; triage replies were recorded and posted."
+          echo "No fixes applied; triage replies were recorded (see Post thread replies)."
 
       - name: Cleanup
         if: always()

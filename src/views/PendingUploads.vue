@@ -11,7 +11,9 @@
           <span class="pi-title">{{ titleFor(it) }}</span>
           <span class="pi-dur">{{ durationFor(it) }}</span>
         </div>
-        <div class="pi-controls">
+        <!-- Leaving the row disarms this recording's discard confirmation, like
+             the "Discard all" row below. -->
+        <div class="pi-controls" @mouseleave="disarmItem(it)">
           <span class="pi-play">
             <RecordingAudioPlayer
               :load="() => loadAudio(it)"
@@ -25,16 +27,44 @@
           >
             Locate
           </button>
+          <button
+            class="pi-upload"
+            type="button"
+            :disabled="actionsDisabled"
+            :aria-label="uploadingItem === it.createdAt ? 'Uploading this recording…' : 'Upload this recording now'"
+            :title="uploadingItem === it.createdAt ? 'Uploading this recording…' : 'Upload this recording now'"
+            @click="onUploadItem(it)"
+          >
+            <span v-if="uploadingItem === it.createdAt" class="pi-spinner" aria-hidden="true" />
+            <svg v-else viewBox="0 0 24 24" class="ic" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <path d="M17 8l-5-5-5 5" />
+              <path d="M12 3v12" />
+            </svg>
+          </button>
+          <button
+            class="pi-discard"
+            type="button"
+            :class="{ armed: confirmingItem === it.createdAt }"
+            :disabled="actionsDisabled"
+            :aria-label="confirmingItem === it.createdAt ? 'Click again to confirm deleting this recording' : 'Delete this buffered recording without uploading it'"
+            :title="confirmingItem === it.createdAt ? 'Click again to confirm deleting this recording' : 'Delete this buffered recording without uploading it'"
+            @click="onDiscardItem(it)"
+          >
+            <svg viewBox="0 0 24 24" class="ic" aria-hidden="true">
+              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+            </svg>
+          </button>
         </div>
       </div>
       <!-- Leaving the actions row cancels a pending discard confirmation so the
            destructive second click can't linger armed after the user moves away. -->
       <div class="pending-actions" @mouseleave="confirmingDiscard = false">
-        <button class="pending-btn upload" :disabled="busy" @click="onUpload">
+        <button class="pending-btn upload" :disabled="actionsDisabled" @click="onUpload">
           <span v-if="busy" class="spinner" />
           <span v-else>Upload ({{ items.length }})</span>
         </button>
-        <button class="pending-btn discard" :disabled="busy" @click="onDiscard">
+        <button class="pending-btn discard" :disabled="actionsDisabled" @click="onDiscard">
           {{ confirmingDiscard ? 'Confirm discard' : 'Discard all' }}
         </button>
       </div>
@@ -50,10 +80,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { auth, pending, type PendingUploadMeta } from '../tauri';
-import { combineAndUpload, discardAll } from '../composables/usePendingUploads';
+import { combineAndUpload, discardAll, uploadItem, PartialUploadError } from '../composables/usePendingUploads';
+import { useMeetingProcessing } from '../composables/useMeetingProcessing';
 import RecordingAudioPlayer from './RecordingAudioPlayer.vue';
+
+const processing = useMeetingProcessing();
 
 const emit = defineEmits<{ uploaded: [] }>();
 
@@ -61,6 +94,18 @@ const items = ref<PendingUploadMeta[]>([]);
 const busy = ref(false);
 const error = ref<string | null>(null);
 const confirmingDiscard = ref(false);
+// The `createdAt` of the one recording whose Discard is armed, if any.
+const confirmingItem = ref<string | null>(null);
+// A single-recording discard in flight. Kept apart from `busy` so it doesn't
+// put the upload spinner on the Upload button.
+const discardingItem = ref(false);
+// The `createdAt` of the one recording whose per-row Upload is in flight, if any.
+const uploadingItem = ref<string | null>(null);
+// Any upload or discard in flight locks every action: discarding a buffer
+// mid-retry could pull it out from under the combine/upload.
+const actionsDisabled = computed(
+  () => busy.value || discardingItem.value || uploadingItem.value !== null
+);
 // Rust resolves this ($HOME on macOS, %USERPROFILE% on Windows, ARISO_ROOT in
 // dev), so the recovery line names a folder the user can actually open. The
 // literal is only the pre-IPC placeholder and the fallback when the lookup
@@ -124,23 +169,87 @@ async function onUpload(): Promise<void> {
   busy.value = true;
   error.value = null;
   confirmingDiscard.value = false;
+  confirmingItem.value = null;
   try {
     if (!(await auth.checkSession())) {
       error.value = 'Upload failed — sign in to Ari again, then retry.';
       return;
     }
-    await combineAndUpload(items.value);
+    const meetingIds = await combineAndUpload(items.value);
+    // The audio is in, but the server still has to transcribe it. Track each
+    // meeting so its Library row and detail panel say "processing" instead of
+    // showing the same empty state as a meeting that will never have notes.
+    for (const id of meetingIds) processing.markUploaded(id);
     await refresh();
     emit('uploaded');
   } catch (e) {
     console.error('Pending upload failed', e);
+    // A partial failure still uploaded some groups — track those as processing
+    // and refresh so they drop off the pending list, even though we surface
+    // the failure for the group that didn't make it.
+    if (e instanceof PartialUploadError && e.uploadedMeetingIds.length > 0) {
+      for (const id of e.uploadedMeetingIds) processing.markUploaded(id);
+      await refresh();
+    }
     error.value = uploadErrorMessage(e);
   } finally {
     busy.value = false;
   }
 }
 
+// Mirrors onUpload but for exactly one buffered recording: same session check and
+// error message, but a full failure here can't be partial (it's one group), so
+// there's no PartialUploadError case to handle.
+async function onUploadItem(it: PendingUploadMeta): Promise<void> {
+  confirmingDiscard.value = false;
+  confirmingItem.value = null;
+  error.value = null;
+  uploadingItem.value = it.createdAt;
+  try {
+    if (!(await auth.checkSession())) {
+      error.value = 'Upload failed — sign in to Ari again, then retry.';
+      return;
+    }
+    const meetingId = await uploadItem(it);
+    processing.markUploaded(meetingId);
+    await refresh();
+    emit('uploaded');
+  } catch (e) {
+    console.error('Pending upload failed', e);
+    error.value = uploadErrorMessage(e);
+  } finally {
+    uploadingItem.value = null;
+  }
+}
+
+function disarmItem(it: PendingUploadMeta): void {
+  if (confirmingItem.value === it.createdAt) confirmingItem.value = null;
+}
+
+// Two clicks, like "Discard all": the first arms this recording (disarming any
+// other), the second deletes just its buffer.
+async function onDiscardItem(it: PendingUploadMeta): Promise<void> {
+  confirmingDiscard.value = false;
+  if (confirmingItem.value !== it.createdAt) {
+    confirmingItem.value = it.createdAt;
+    return;
+  }
+  confirmingItem.value = null;
+  discardingItem.value = true;
+  error.value = null;
+  try {
+    await pending.discardAudio(it.createdAt);
+    await refresh();
+  } catch (e) {
+    console.error('Discard pending upload failed', e);
+    error.value = 'Could not discard this recording.';
+  } finally {
+    discardingItem.value = false;
+  }
+}
+
 async function onDiscard(): Promise<void> {
+  confirmingItem.value = null;
   if (!confirmingDiscard.value) {
     confirmingDiscard.value = true;
     return;
@@ -180,17 +289,17 @@ onMounted(async () => {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 1.5px;
-  color: #9a9a96;
+  color: var(--text-tertiary);
   padding: 14px 10px 4px;
 }
 .pending-card {
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid #dedbd6;
+  border: 1px solid var(--border-soft);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 1px 2px rgba(28, 28, 28, 0.04);
+  background: var(--bg-card-glass);
+  box-shadow: inset 0 1px 0 var(--highlight-card), 0 1px 2px var(--shadow-card-soft);
 }
 .pending-item {
   display: flex;
@@ -212,25 +321,25 @@ onMounted(async () => {
   min-width: 0;
 }
 .pending-item + .pending-item {
-  border-top: 1px solid #e5e2dd;
+  border-top: 1px solid var(--border-section);
 }
 .pi-dot {
   width: 12px;
   height: 12px;
   flex: 0 0 12px;
   border-radius: 999px;
-  background: #a19d94;
-  box-shadow: inset 0 1px 1px rgba(28, 28, 28, 0.18);
+  background: var(--bg-dot);
+  box-shadow: inset 0 1px 1px var(--shadow-dot);
 }
 .pi-wave {
   width: 20px;
   height: 24px;
   flex: 0 0 20px;
   background:
-    linear-gradient(#8f8c86, #8f8c86) 0 50% / 3px 10px no-repeat,
-    linear-gradient(#8f8c86, #8f8c86) 6px 50% / 3px 24px no-repeat,
-    linear-gradient(#8f8c86, #8f8c86) 12px 50% / 3px 17px no-repeat,
-    linear-gradient(#8f8c86, #8f8c86) 18px 50% / 3px 10px no-repeat;
+    linear-gradient(var(--text-faint), var(--text-faint)) 0 50% / 3px 10px no-repeat,
+    linear-gradient(var(--text-faint), var(--text-faint)) 6px 50% / 3px 24px no-repeat,
+    linear-gradient(var(--text-faint), var(--text-faint)) 12px 50% / 3px 17px no-repeat,
+    linear-gradient(var(--text-faint), var(--text-faint)) 18px 50% / 3px 10px no-repeat;
   border-radius: 999px;
 }
 .pi-title {
@@ -239,14 +348,14 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #1c1c1c;
+  color: var(--text);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.25;
 }
 .pi-dur {
   flex-shrink: 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -276,24 +385,72 @@ onMounted(async () => {
   font-size: 13px;
   padding: 5px 10px;
   border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: #ffffff;
-  color: #1d1d1f;
+  border: 1px solid var(--border-locate);
+  background: var(--bg-surface);
+  color: var(--text-body);
   cursor: pointer;
   white-space: nowrap;
 }
 .pi-locate:hover {
-  background: #f7f6f4;
-  border-color: #bdbbb6;
+  background: var(--bg-window);
+  border-color: var(--border-control-hover);
+}
+/* Icon-only, same footprint as Locate; muted like the old "Discard" text, red
+   once armed so the confirming second click reads as destructive. */
+.pi-upload,
+.pi-discard {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.pi-upload:not(:disabled):hover,
+.pi-discard:not(:disabled):hover {
+  background: var(--bg-window);
+  border-color: var(--border-control-hover);
+  color: var(--text);
+}
+.pi-upload .ic,
+.pi-discard .ic {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pi-discard.armed,
+.pi-discard.armed:not(:disabled):hover {
+  border-color: var(--danger-border-soft);
+  color: var(--danger-text-soft);
+}
+.pi-upload:disabled,
+.pi-discard:disabled { opacity: 0.6; cursor: default; }
+.pi-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--spinner-track);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
 }
 .pending-error {
   margin: 0 10px;
-  color: #c2413b;
+  color: var(--danger-text-soft);
   font-size: 12px;
 }
 .pending-recovery {
   margin: 2px 10px 0;
-  color: #6f6f6f;
+  color: var(--text-secondary);
   font-size: 11px;
 }
 .pending-actions {
@@ -303,7 +460,7 @@ onMounted(async () => {
   gap: 14px;
   min-height: 56px;
   padding: 10px 12px;
-  border-top: 1px solid #e5e2dd;
+  border-top: 1px solid var(--border-section);
   box-sizing: border-box;
 }
 .pending-btn {
@@ -323,28 +480,167 @@ onMounted(async () => {
 .pending-btn:disabled { opacity: 0.6; cursor: default; }
 .upload {
   flex: 0 1 128px;
-  background: #1c1c1c;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
-.upload:not(:disabled):hover { background: #343434; }
+.upload:not(:disabled):hover { background: var(--accent-hover); }
 .discard {
   flex: 0 1 126px;
-  background: rgba(255, 255, 255, 0.62);
-  border-color: #d7d6d2;
-  color: #6f6f6f;
+  background: var(--bg-input-glass);
+  border-color: var(--border-control);
+  color: var(--text-secondary);
 }
 .discard:not(:disabled):hover {
-  background: #ffffff;
-  border-color: #bdbbb6;
-  color: #1c1c1c;
+  background: var(--bg-surface);
+  border-color: var(--border-control-hover);
+  color: var(--text);
 }
 .spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #ffffff;
+  border: 2px solid var(--on-accent-spinner-track);
+  border-top-color: var(--bg-surface);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* macOS theme */
+/* Sidebar box: a sidebar group title over a hairline-bordered box of compact
+   rows with push buttons; Upload is the default button. */
+:root[data-theme="macos"] .pending {
+  gap: 4px;
+  padding: 0 0 6px;
+}
+
+:root[data-theme="macos"] .group-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  padding: 10px 8px 4px;
+}
+
+:root[data-theme="macos"] .pending-card {
+  border: none;
+  border-radius: 8px;
+  box-shadow: 0 0 0 0.5px var(--border-soft);
+}
+
+:root[data-theme="macos"] .pending-item {
+  gap: 6px;
+  padding: 8px;
+}
+
+:root[data-theme="macos"] .pending-item + .pending-item,
+:root[data-theme="macos"] .pending-actions {
+  border-top-width: 0.5px;
+}
+
+:root[data-theme="macos"] .pi-dot {
+  width: 10px;
+  height: 10px;
+  flex-basis: 10px;
+}
+
+:root[data-theme="macos"] .pi-title {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .pi-dur {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* Push buttons. */
+:root[data-theme="macos"] .pi-locate,
+:root[data-theme="macos"] .pi-locate:hover,
+:root[data-theme="macos"] .pi-upload,
+:root[data-theme="macos"] .pi-discard,
+:root[data-theme="macos"] .pi-upload:not(:disabled):hover,
+:root[data-theme="macos"] .pi-discard:not(:disabled):hover {
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .pi-locate,
+:root[data-theme="macos"] .pi-locate:hover {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .pi-upload,
+:root[data-theme="macos"] .pi-discard,
+:root[data-theme="macos"] .pi-upload:not(:disabled):hover,
+:root[data-theme="macos"] .pi-discard:not(:disabled):hover {
+  width: 26px;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="macos"] .pi-upload .ic,
+:root[data-theme="macos"] .pi-discard .ic {
+  width: 13px;
+  height: 13px;
+}
+
+/* Armed discard keeps its destructive red. */
+:root[data-theme="macos"] .pi-discard.armed,
+:root[data-theme="macos"] .pi-discard.armed:not(:disabled):hover {
+  box-shadow: 0 0 0 0.5px var(--danger-border-soft), var(--shadow-btn);
+  color: var(--danger-text-soft);
+}
+
+:root[data-theme="macos"] .pending-actions {
+  gap: 8px;
+  min-height: 0;
+  padding: 8px;
+}
+
+:root[data-theme="macos"] .pending-btn {
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:root[data-theme="macos"] .upload,
+:root[data-theme="macos"] .upload:not(:disabled):hover {
+  background: var(--accent);
+  box-shadow: var(--shadow-btn);
+}
+
+:root[data-theme="macos"] .discard,
+:root[data-theme="macos"] .discard:not(:disabled):hover {
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+}
+
+:root[data-theme="macos"] .spinner {
+  border-top-color: var(--accent-contrast);
+}
+
+:root[data-theme="macos"] .pending-error {
+  margin: 0 8px;
+  font-size: 11px;
+}
+
+:root[data-theme="macos"] .pending-recovery {
+  margin: 2px 8px 0;
+}
+
+/* Recording titles, the error and the saved-at path are content people copy. */
+:root[data-theme="macos"] .pi-title,
+:root[data-theme="macos"] .pending-error,
+:root[data-theme="macos"] .pending-recovery {
+  -webkit-user-select: text;
+  user-select: text;
+}
 </style>

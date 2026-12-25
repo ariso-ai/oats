@@ -23,7 +23,7 @@
           :key="i"
           class="bar"
           :class="{ paused: state.isPaused }"
-          :style="{ height: `${Math.max(12, Math.min(100, Math.sqrt(level) * 150))}%` }"
+          :style="{ height: `${barHeightPercent(level)}%` }"
         />
       </div>
       <span class="timer">{{ formattedDuration }}</span>
@@ -54,6 +54,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { barHeightPercent } from './waveformBars';
 
 /** Mirror of the recording running in the (hidden) waveform window. This
  *  component renders `recorder://state` broadcasts and sends the same tray
@@ -98,14 +99,18 @@ function recordedMeetingId(s: RecorderState): string | null {
 }
 
 // The strip belongs to the recorded meeting: render it only while the detail
-// panel shows that meeting. Recordings with no id at all (e.g. an Ariso
-// auto-recording awaiting confirmation) have no home row, so they show
-// wherever the user is.
+// panel shows that meeting. A recording with no id at all belongs to no row —
+// an Ariso auto-recording that matched no calendar event stays that way for
+// the whole session, a local one only until it resolves its id — so while it
+// is capturing it never docks (#318): a live strip above a meeting reads as
+// "this meeting is being recorded". The library shows its titlebar "In
+// recording" badge instead. Its upload outcome still shows wherever the user
+// is, because a homeless "Upload failed" has nowhere else to surface.
 const visible = computed(() => {
   if (!state.value) return false;
   const id = recordedMeetingId(state.value);
-  if (id == null) return true;
-  return id === props.meetingId;
+  if (id != null) return id === props.meetingId;
+  return state.value.phase !== 'starting' && state.value.phase !== 'recording';
 });
 
 watch(state, (s) => {
@@ -167,32 +172,32 @@ onUnmounted(() => {
   height: 44px;
   padding: 0 18px;
   border-radius: 22px;
-  background: #0d0d0d;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  background: #0d0d0d; /* theme-fixed */
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); /* theme-fixed */
 }
 
 .bars {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 18px;
+  height: 20px;
 }
 
 .bar {
   width: 3px;
   border-radius: 2px;
-  background: #f9d852;
+  background: #f9d852; /* theme-fixed */
   transition: height 75ms, background 150ms;
 }
 
 .bar.paused {
-  background: #4b5563;
+  background: #4b5563; /* theme-fixed */
 }
 
 .timer {
   font-size: 12px;
   font-weight: 600;
-  color: #e5e5e5;
+  color: #e5e5e5; /* theme-fixed */
   font-variant-numeric: tabular-nums;
 }
 
@@ -207,22 +212,22 @@ onUnmounted(() => {
   height: 26px;
   border-radius: 50%;
   border: none;
-  background: #1e1e1e;
+  background: #1e1e1e; /* theme-fixed */
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition: background 0.15s;
 }
-.ctrl-btn:hover { background: #2a2a2a; }
-.pause-btn { color: #ffffff; }
-.stop-btn { color: #f87171; }
+.ctrl-btn:hover { background: #2a2a2a; } /* theme-fixed */
+.pause-btn { color: #ffffff; } /* theme-fixed */
+.stop-btn { color: #f87171; } /* theme-fixed */
 
 .spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid #4b5563;
-  border-top-color: #f9d852;
+  border: 2px solid #4b5563; /* theme-fixed */
+  border-top-color: #f9d852; /* theme-fixed */
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -230,11 +235,11 @@ onUnmounted(() => {
 .status-label {
   font-size: 12px;
   font-weight: 600;
-  color: #e5e5e5;
+  color: #e5e5e5; /* theme-fixed */
 }
 .status-icon { font-size: 14px; font-weight: 700; }
-.status-icon.ok { color: #34d399; }
-.status-icon.err { color: #f87171; }
+.status-icon.ok { color: #34d399; } /* theme-fixed */
+.status-icon.err { color: #f87171; } /* theme-fixed */
 
 @keyframes spin {
   to { transform: rotate(360deg); }

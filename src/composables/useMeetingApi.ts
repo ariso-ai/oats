@@ -1,5 +1,6 @@
 import { api } from '../tauri';
 import { UploadStageError, type UploadStage } from './useDiagnostics';
+import { isTranscriptionFailedMeetingStatus } from './meetingStatus';
 
 interface TranscriptSegment {
   speaker: number;
@@ -27,6 +28,9 @@ export interface MeetingAudioClip {
   duration_ms: number | null;
   created_at: string;
   legacy: boolean;
+  /** The provider's error from this clip's latest transcription (vendor name
+   *  stripped server-side); null/absent when it succeeded or hasn't run. */
+  result?: string | null;
 }
 
 interface Meeting {
@@ -64,6 +68,35 @@ interface ScheduledMeeting {
   prep_id?: number | string;
 }
 
+/** One meeting's worth of action items assigned to the requester, as served by
+ *  `/meeting-notes/action-items?day=…`. */
+export interface DayActionItems {
+  meetingId: number | string;
+  meetingTitle: string | null;
+  startAt: string;
+  actionItems: Array<{ name?: string; item: string }>;
+}
+
+/** The requester's follow-up for one of a meeting's action items. The server
+ *  links the two only by text (`source_type` 'action_item', `source_id` the
+ *  meeting id), so `description` is the action item's text. Follow-ups are per
+ *  user: `completed` is whether *the requester* has checked the item off. */
+export interface ActionItemFollowUp {
+  /** A bigint the server serializes as a string ("138"); kept as one. */
+  id: string;
+  description: string;
+  completed: boolean;
+  /** When the requester checked it off, if the server says. ISO timestamp. */
+  completedAt?: string;
+}
+
+/** Who an action item belongs to after a reassignment, as the server resolved
+ *  it. `meetingParticipantId` null means unassigned (or a bare-name owner). */
+export interface ActionItemOwner {
+  name: string;
+  meetingParticipantId: number | null;
+}
+
 /** A meeting prep, reduced to the two fields the desktop consumes: the markdown
  *  to render, and the meeting it belongs to (used to resolve a prep-ready
  *  notification back to a row in the library). */
@@ -81,13 +114,61 @@ interface MeetingSearchResult extends ScheduledMeeting {
 }
 
 interface MeetingNotesParticipant {
-  id?: number;
+  /** The participant's org-user mapping id, absent for external attendees.
+   *  Numeric in shape but not consistently JSON-typed across the endpoints
+   *  that carry it, so it is compared as a string wherever identity matters. */
+  id?: number | string;
   name?: string;
   email?: string;
   role?: string;
   self?: boolean;
   avatar_url?: string | null;
+  /** Display label set when a speaker was assigned by name rather than to an
+   *  org member. Preferred over `name` when present. */
+  display_name?: string;
+  /** Diarization index this participant was confirmed as ("Speaker N" is
+   *  `participant_id` N-1). Null for calendar attendees who never spoke. */
+  participant_id?: number | null;
+  /** Whether a human confirmed this speaker↔person link (as opposed to it
+   *  coming from an unreviewed auto-match). */
+  manual_confirm?: boolean;
+  /** The meeting_participants row id — the id an action item's assignee is
+   *  written as. Absent on responses that predate action-item reassignment.
+   *  A bigint, so it may arrive as a numeric string; read it via parseRowId. */
+  meeting_participant_id?: number | string | null;
 }
+
+/** A diarized voice in a recording, before anyone has said who it belongs to.
+ *  The server's voice-matching fills the `auto_match_*` fields when it
+ *  recognizes the voice; they are a suggestion, never an assignment. */
+export interface AudioSpeaker {
+  speaker_index: number;
+  auto_matched_profile_id: number | null;
+  auto_match_confidence: number | null;
+  auto_match_name: string | null;
+  /** Strong identity of the matched voice profile, so accepting a suggestion
+   *  binds the speaker to its org user (or email) instead of degrading to a
+   *  bare display name and duplicating that person's existing row. */
+  auto_match_org_user_mapping_id: string | null;
+  auto_match_email: string | null;
+}
+
+/** An org member the host can assign a speaker to, as returned by the
+ *  speaker-search endpoint. */
+export interface SpeakerSearchMember {
+  /** Org-user mapping id — the same id space as a participant's `id`. */
+  id: number | string;
+  email: string;
+  name: string;
+}
+
+/** Who a speaker is being assigned to. The server resolves these strongest-
+ *  first: an org user is an identity, an email is an identity, a bare display
+ *  name is only a label. */
+export type SpeakerIdentity =
+  | { orgUserMappingId: number | string }
+  | { email: string }
+  | { displayName: string };
 
 // The `/meeting-notes/:id` payload. `summary` is either a JSON string or an
 // already-parsed object holding digest/summary/actionItems/score/coaching.
@@ -104,10 +185,28 @@ interface MeetingNotes {
   shareMeetingNotesToPublic?: 'attendee_and_host' | 'host_only' | 'off';
   summary?: string | Record<string, unknown> | null;
   participants?: MeetingNotesParticipant[];
+  /** Diarized speakers for the recording. Only served on the authenticated
+   *  path — a public share never exposes them. */
+  speakers?: AudioSpeaker[];
+  /** Whether the meeting has recorded audio at all; gates the speaker surface,
+   *  which is meaningless for an imported or bot-captured transcript. */
+  hasAudioRecording?: boolean;
   hasTranscript?: boolean;
   // Requester's personal note (authenticated view); null when none written.
   individual_note?: { content?: string | null; title?: string | null } | null;
   audio_clips?: MeetingAudioClip[];
+}
+
+/** Whether the server has produced *anything* for a meeting yet. These are the
+ *  same two fields `ArisoBackend.getMeetingDetail` reads off `/meeting-notes/:id`
+ *  to decide whether the Transcript/AI-Notes tabs exist, so one truthy value is
+ *  enough to call the meeting "no longer processing" — the later assessment and
+ *  coaching fields lag and must not hold the indicator up. A meeting whose
+ *  transcription failed for good is settled too: nothing more is coming. */
+export function isMeetingNotesReady(
+  n: Pick<MeetingNotes, 'hasTranscript' | 'summary' | 'status'>
+): boolean {
+  return !!n.hasTranscript || !!n.summary || isTranscriptionFailedMeetingStatus(n.status);
 }
 
 interface ScheduledMeetingsResponse {
@@ -129,6 +228,52 @@ function parseTranscriptChunks(raw: unknown): TranscriptChunk[] | null {
     }))
     .filter((c) => c.content.length > 0);
   return chunks.length ? chunks : null;
+}
+
+/** A database row id as the API may send it: a number, or — for bigint
+ *  columns — a numeric string. Anything else is not an id. */
+export function parseRowId(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isSafeInteger(raw)) return raw;
+  if (typeof raw === 'string' && /^\d+$/.test(raw)) {
+    const n = Number(raw);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
+// A follow-up row keeps its text in `raw.description`; older rows carry it in
+// `searchable_json` or at the top level. A row with no text can't be tied to
+// any action item, so it normalizes to null.
+function parseActionItemFollowUp(raw: unknown): ActionItemFollowUp | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const f = raw as {
+    id?: unknown;
+    description?: unknown;
+    raw?: { description?: unknown; completed?: unknown; completed_at?: unknown } | null;
+    searchable_json?: { description?: unknown } | null;
+    completed_at?: unknown;
+  };
+  const description = [f.raw?.description, f.searchable_json?.description, f.description].find(
+    (d): d is string => typeof d === 'string' && d.length > 0
+  );
+  // The id is only ever sent back in a URL, so keep it verbatim as a string
+  // rather than risk a bigint losing precision as a number.
+  const id =
+    typeof f.id === 'number' && Number.isSafeInteger(f.id)
+      ? String(f.id)
+      : typeof f.id === 'string' && /^\d+$/.test(f.id)
+        ? f.id
+        : null;
+  if (!id || !description) return null;
+  const completed = f.raw?.completed === true;
+  const out: ActionItemFollowUp = { id, description, completed };
+  // Only a completed follow-up has a meaningful completion time; take it from
+  // whichever layer carries it, and only when it parses as a date.
+  const at = [f.raw?.completed_at, f.completed_at].find(
+    (v): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v))
+  );
+  if (completed && at) out.completedAt = at;
+  return out;
 }
 
 function assertOk(res: { status: number; data: unknown }, expected: number, action: string): void {
@@ -406,6 +551,133 @@ export function useMeetingApi() {
     };
   }
 
+  // The signed-in user's action items for one calendar day, grouped by the
+  // meeting they came from. The endpoint serves a single day (resolved in the
+  // user's profile timezone) and already scopes items to the caller, so the
+  // Todo tab fans out one request per day it shows.
+  async function listActionItemsByDay(day: string): Promise<DayActionItems[]> {
+    const params = new URLSearchParams({ day });
+    const res = await api.request('GET', `/meeting-notes/action-items?${params.toString()}`);
+    assertOk(res, 200, 'list action items');
+    const data = res.data as { actionItems?: DayActionItems[] } | null;
+    return data?.actionItems ?? [];
+  }
+
+  // The requester's follow-ups for one meeting's action items. Checking an
+  // item off lives on its follow-up, not on the item, so this is how both the
+  // detail panel and the Todo tab learn which items are done.
+  async function listFollowUpsBySource(
+    meetingId: number | string
+  ): Promise<ActionItemFollowUp[]> {
+    const params = new URLSearchParams({
+      source_id: String(meetingId),
+      source_type: 'action_item',
+    });
+    const res = await api.request('GET', `/follow-ups/by-source?${params.toString()}`);
+    assertOk(res, 200, 'list follow-ups');
+    const data = res.data as { followUps?: unknown[] } | null;
+    return (data?.followUps ?? [])
+      .map(parseActionItemFollowUp)
+      .filter((f): f is ActionItemFollowUp => f !== null);
+  }
+
+  // Create the requester's follow-up for an action item. The body matches the
+  // web meeting-notes page so both clients' follow-ups look the same.
+  async function createActionItemFollowUp(
+    meetingId: number | string,
+    meetingTitle: string,
+    text: string
+  ): Promise<ActionItemFollowUp> {
+    const res = await api.request('POST', '/follow-ups', {
+      description: text,
+      importance: 0.7,
+      reasoning: `Action item from meeting: ${meetingTitle}`,
+      expiresAt: null,
+      sourceId: String(meetingId),
+      sourceType: 'action_item',
+    });
+    assertOk2xx(res, 'create follow-up');
+    const followUp = parseActionItemFollowUp((res.data as { followUp?: unknown } | null)?.followUp);
+    if (!followUp) throw new Error('Server did not return the follow-up');
+    return followUp;
+  }
+
+  async function setFollowUpCompleted(followUpId: string, completed: boolean): Promise<void> {
+    const res = await api.request(
+      'PATCH',
+      `/follow-ups/${encodeURIComponent(followUpId)}/complete`,
+      { completed }
+    );
+    assertOk2xx(res, 'update follow-up');
+  }
+
+  // Move an action item to another attendee (null = Unassigned). Any attendee
+  // may do this. Returns the owner the server resolved, which is what the next
+  // fetch will show.
+  async function reassignActionItem(
+    meetingId: number | string,
+    actionItemId: string,
+    meetingParticipantId: number | null
+  ): Promise<ActionItemOwner> {
+    const res = await api.request(
+      'PATCH',
+      `/meeting-notes/${encodeURIComponent(String(meetingId))}/action-items/${encodeURIComponent(actionItemId)}/assignee`,
+      { meetingParticipantId }
+    );
+    assertOk2xx(res, 'reassign action item');
+    const item = (res.data as { actionItem?: { name?: unknown; meetingParticipantId?: unknown } } | null)
+      ?.actionItem;
+    if (!item || typeof item.name !== 'string') {
+      throw new Error('Server did not return the reassigned action item');
+    }
+    const ownerId = item.meetingParticipantId === null ? null : parseRowId(item.meetingParticipantId);
+    if (item.meetingParticipantId !== null && ownerId === null) {
+      throw new Error('Server returned an invalid action-item owner');
+    }
+    return { name: item.name, meetingParticipantId: ownerId };
+  }
+
+  // Search org members to assign a diarized speaker to. Scoped to the
+  // meeting's org by the endpoint. Errors collapse to [] — this is a passive
+  // type-ahead lookup, and an empty result already has a rendered state
+  // ("no team members found", offering the query as a plain label instead).
+  async function searchSpeakerMembers(
+    meetingId: number | string,
+    query: string
+  ): Promise<SpeakerSearchMember[]> {
+    const encoded = encodeURIComponent(String(meetingId));
+    const params = new URLSearchParams({ q: query });
+    try {
+      const res = await api.request(
+        'GET',
+        `/meeting-notes/${encoded}/speakers/search?${params.toString()}`
+      );
+      if (res.status !== 200) return [];
+      const data = res.data as { members?: SpeakerSearchMember[] } | null;
+      return data?.members ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  // Confirm that a diarized speaker is a particular person. The server holds
+  // one person to at most one speaker index per meeting, so this also unlinks
+  // them from any other speaker in the same meeting — which is why the caller
+  // has to reconcile its local participant list afterwards.
+  async function assignSpeaker(
+    meetingId: number | string,
+    speakerIndex: number,
+    identity: SpeakerIdentity
+  ): Promise<void> {
+    const encoded = encodeURIComponent(String(meetingId));
+    const res = await api.request(
+      'POST',
+      `/meeting-notes/${encoded}/speakers/${speakerIndex}/assign`,
+      identity
+    );
+    assertOk2xx(res, 'assign speaker');
+  }
+
   async function updateMeeting(
     meetingId: number,
     updates: { status?: string; title?: string }
@@ -545,7 +817,10 @@ export function useMeetingApi() {
       meetingId?: number;
     }
   ): Promise<{ meetingId: number }> {
+    // `source` identifies these uploads as coming from oats (vs. a generic
+    // file upload) in the meeting's metadata.
     const metadata: Record<string, string> = {
+      source: 'oats',
       endAt: options?.endAt ?? new Date().toISOString(),
     };
     if (options?.startAt) metadata.startAt = options.startAt;
@@ -562,6 +837,7 @@ export function useMeetingApi() {
     const presignRes = await withStage('presign', () =>
       api.request('POST', presignPath, {
         filename: 'recording.mp3',
+        fileSize: audioBlob.size,
         title: options?.title?.trim() || undefined,
         metadata,
       })
@@ -619,6 +895,13 @@ export function useMeetingApi() {
     getMeetingTranscript,
     getMeetingIndividualNote,
     getMeetingPrep,
+    listActionItemsByDay,
+    listFollowUpsBySource,
+    createActionItemFollowUp,
+    setFollowUpCompleted,
+    reassignActionItem,
+    searchSpeakerMembers,
+    assignSpeaker,
     updateMeeting,
     endMeeting,
     saveTranscript,
