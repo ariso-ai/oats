@@ -197,7 +197,8 @@
            own: a cloud meeting still being processed has no tabs yet, and the
            chip is the only thing that tells it apart from one that will never
            have notes. -->
-      <div v-if="availableTabs.length || showStatusChip" class="card-tabs">
+      <div v-if="availableTabs.length || showStatusChip" class="card-tabs" :class="{ 'card-tabs--translate': showTranslation }">
+        <div class="tab-lead">
         <div class="segment">
           <button
             v-for="t in availableTabs"
@@ -208,6 +209,22 @@
             :disabled="t.disabled"
             @click="onTabClick(t)"
           >{{ t.label }}</button>
+        </div>
+        <!-- Shares a wrapper with the tabs so it always matches their height. -->
+        <div v-if="showTranslation" class="tab-translate" :aria-busy="translation.busy.value">
+          <select
+            class="translate-select"
+            aria-label="Translate to"
+            title="Translate to"
+            :value="translation.language.value"
+            @change="translation.select(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ translation.language.value ? 'Off' : 'Translate to…' }}</option>
+            <option v-for="l in translation.languages.value" :key="l.id" :value="l.id">{{ l.name }}</option>
+          </select>
+          <span v-if="translation.busy.value" class="spinner translate-mark" />
+          <svg v-else viewBox="0 0 24 24" class="ic translate-mark" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </div>
         </div>
         <div v-if="showStatusChip" class="tab-status">
           <span v-if="statusGenerating" class="spinner spinner--sm" />
@@ -250,7 +267,7 @@
           @click="onDownloadAudioClick"
         >
           <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
-          Download audio
+          <span class="tab-download-label" data-short="Audio">Download audio</span>
         </button>
         <!-- Download = copy the recording's existing transcript.md to a path the user
              picks. Sits in the tab row beside Regenerate notes, and like it is shown only
@@ -265,7 +282,7 @@
           @click="onDownloadTranscriptClick"
         >
           <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
-          Download
+          <span class="tab-download-label" data-short="Text">Download</span>
         </button>
       </div>
 
@@ -400,12 +417,26 @@
             <p v-if="clipDeleteError" class="clip-delete-error" role="alert">⚠ {{ clipDeleteError }}</p>
           </div>
 
+          <p v-if="showTranslation && translation.needsDownload.value.length" class="translate-status" role="status">
+            To translate from {{ translation.needsDownload.value.join(', ') }}, add both languages in System
+            Settings → General → Language &amp; Region → Translation Languages.
+            <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+          </p>
+          <p v-else-if="showTranslation && translation.failed.value" class="translate-status translate-status--err" role="status">
+            Translation failed.
+            <button class="translate-retry" type="button" @click="translation.retry()">Try again</button>
+          </p>
+
           <div v-if="loadingTranscript" class="card-state"><span class="spinner" /><span>Loading transcript…</span></div>
           <div v-else-if="showSavedTranscript && transcriptMarkdown" class="md" v-html="renderMarkdown(transcriptMarkdown)" />
-          <ol v-else-if="showSavedTranscript && displayedChunks?.length" class="transcript">
+          <ol
+            v-else-if="showSavedTranscript && displayedChunks?.length"
+            class="transcript"
+            :class="{ 'transcript--translated': showTranslation && translation.language.value }"
+          >
             <li v-for="r in transcriptRows" :key="r.key" class="transcript-line">
               <span class="transcript-ts">{{ r.ts }}</span>
-              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> {{ r.text }}</span>
+              <span class="transcript-content"><span v-if="r.speaker" class="transcript-speaker">{{ r.speaker }}:</span> <span class="transcript-words"><span :class="{ 'transcript-original': r.translation }">{{ r.text }}</span><span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
             </li>
           </ol>
           <div v-else-if="transcriptFailed" class="content-empty transcript-failure" role="alert">
@@ -427,10 +458,14 @@
             <p class="live-note">{{ live.status.value === 'failed'
               ? 'Live transcription stopped. This draft is incomplete.'
               : 'Live draft. Speaker names are added after the recording ends.' }}</p>
-            <ol v-if="liveRows.length" class="transcript">
+            <ol
+              v-if="liveRows.length"
+              class="transcript"
+              :class="{ 'transcript--translated': showTranslation && translation.language.value }"
+            >
               <li v-for="r in liveRows" :key="r.key" class="transcript-line">
                 <span class="transcript-ts">{{ r.ts }}</span>
-                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }">{{ r.text }}</span>
+                <span class="transcript-content" :class="{ 'transcript-content--partial': r.partial }"><span class="transcript-words"><span :class="{ 'transcript-original': r.translation }">{{ r.text }}</span><span v-if="r.translation" class="transcript-translation" :lang="translation.language.value">{{ r.translation }}</span></span></span>
               </li>
             </ol>
             <p v-else class="content-empty">{{ live.status.value === 'loading' ? 'Loading the speech model…' : 'Listening…' }}</p>
@@ -525,6 +560,7 @@ import { shareTextNative, local, pickMarkdownSavePath, pickAudioSavePath, getDes
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ariJoinChip, isTranscriptionFailedMeetingStatus } from '../composables/meetingStatus';
 import { useLiveTranscript } from '../composables/useLiveTranscript';
+import { useTranscriptTranslation } from '../composables/useTranscriptTranslation';
 import {
   useLocalRecordingProgress,
   type LocalProgressStage,
@@ -1307,11 +1343,15 @@ const displayedChunks = computed<TranscriptChunk[] | null>(() => {
 // so the label the transcript emphasizes is always the one the rest of the app
 // treats as a speaker.
 const transcriptRows = computed(() =>
-  (displayedChunks.value ?? []).map((c) => ({
-    key: c.chunk_index,
-    ts: formatTimestamp(c.start_ms),
-    ...splitSpeakerLine(c.content),
-  }))
+  (displayedChunks.value ?? []).map((c) => {
+    const line = splitSpeakerLine(c.content);
+    return {
+      key: c.chunk_index,
+      ts: formatTimestamp(c.start_ms),
+      ...line,
+      translation: translation.textFor(line.text),
+    };
+  })
 );
 
 const liveRows = computed(() => {
@@ -1320,10 +1360,11 @@ const liveRows = computed(() => {
     ts: formatTimestamp(s.startMs),
     text: s.text,
     partial: false,
+    translation: translation.textFor(s.text),
   }));
   const p = live.partial.value;
   // Keyed as the segment it is about to become, so the row is updated in place.
-  if (p) rows.push({ key: rows.length, ts: formatTimestamp(p.startMs), text: p.text, partial: true });
+  if (p) rows.push({ key: rows.length, ts: formatTimestamp(p.startMs), text: p.text, partial: true, translation: null });
   return rows;
 });
 // A draft covers its whole recording, so it stands in for the checkpointed
@@ -1331,6 +1372,26 @@ const liveRows = computed(() => {
 // or when the draft failed and the checkpoints are the only text still growing.
 const showSavedTranscript = computed(
   () => !showLive.value || live.appended.value || live.status.value === 'failed'
+);
+
+// Local only, and only the lines on screen. The live line still being spoken
+// changes every couple of seconds, so it waits until it is final.
+const translation = useTranscriptTranslation({
+  id: () => (detail.value?.isLocal ? detail.value.id : null),
+  lines: () => [
+    ...(showSavedTranscript.value ? (displayedChunks.value ?? []) : []).map(
+      (c) => splitSpeakerLine(c.content).text
+    ),
+    ...(showLive.value ? live.segments.value.map((s) => s.text) : []),
+  ],
+  visible: () => activeTab.value === 'transcript',
+});
+const showTranslation = computed(
+  () =>
+    !!detail.value?.isLocal &&
+    activeTab.value === 'transcript' &&
+    translation.available.value &&
+    !transcriptMarkdown.value
 );
 
 // Follow new live text only while the reader is at the bottom; someone who has
@@ -2355,6 +2416,22 @@ const durationLabel = computed<string | null>(() => {
 /* The tabs and Download hold their size; the player is the one that gives. Without this the
    browser would shrink whichever flex item it liked, including Download. */
 .segment, .tab-download { flex-shrink: 0; }
+/* The language menu gives way before the tabs do. */
+.tab-lead { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.tab-translate { position: relative; display: flex; flex: 0 1 132px; min-width: 64px; }
+.translate-select {
+  width: 100%; min-width: 0; margin: 0; padding: 0 26px 0 10px; appearance: none;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 10px;
+  font-family: inherit; font-size: 14px; color: var(--text-strong); text-overflow: ellipsis; cursor: pointer;
+}
+.translate-mark { position: absolute; top: 0; bottom: 0; right: 8px; margin: auto 0; width: 12px; height: 12px; pointer-events: none; }
+/* Beside the language menu the full labels only fit in a wide window. */
+.card-tabs--translate { container-type: inline-size; gap: 8px; }
+@container (max-width: 860px) {
+  .card-tabs--translate .tab-download-label { font-size: 0; }
+  .card-tabs--translate .tab-download-label::after { content: attr(data-short); font-size: 13px; }
+  .card-tabs--translate .tab-download, .card-tabs--translate .tab-audio :deep(.play-btn) { padding: 0 8px; }
+}
 /* When the generation chip is also present it owns the row's free space; the
    button then sits directly beside it instead of splitting the gap. */
 .tab-status ~ .tab-download { margin-left: 0; }
@@ -2459,6 +2536,20 @@ const durationLabel = computed<string | null>(() => {
 .transcript-ts { flex-shrink: 0; min-width: 48px; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-dim); padding-top: 1px; }
 .transcript-content { color: var(--text-muted); }
 .transcript-content--partial { opacity: 0.6; }
+/* The speaker gets a column of its own, so a translation lines up with the
+   words it translates rather than with the label. */
+.transcript--translated .transcript-content { flex: 1; display: flex; align-items: baseline; gap: 0.3em; min-width: 0; }
+.transcript--translated .transcript-speaker { flex-shrink: 0; max-width: 40%; }
+.transcript--translated .transcript-words { min-width: 0; }
+/* Most readers follow one language: the translation is the body text, and the
+   original recedes above it. Rows sit further apart than the two lines within
+   one, so each pair reads as a unit. */
+.transcript--translated { gap: 18px; }
+.transcript-original { font-size: 12px; color: var(--text-muted); }
+.transcript-translation { display: block; color: var(--text); }
+.translate-status { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
+.translate-status--err { color: var(--danger); }
+.translate-retry { padding: 0; border: none; background: none; font: inherit; text-decoration: underline; color: var(--text-strong); cursor: pointer; }
 .live-note { margin: 0 0 12px; font-size: 12px; color: var(--text-dim); }
 .transcript + .live-transcript, .md + .live-transcript { margin-top: 20px; }
 /* The label carries the line's structure, so it takes the weight and the
@@ -2756,6 +2847,25 @@ const durationLabel = computed<string | null>(() => {
   background: var(--toggle-off);
 }
 
+:root[data-theme="macos"] .translate-select {
+  padding: 0 22px 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-control);
+  box-shadow: 0 0 0 0.5px var(--border-strong), var(--shadow-btn);
+  color: var(--text);
+  font-size: 12px;
+}
+
+:root[data-theme="macos"] .translate-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-theme="macos"] .translate-mark {
+  right: 6px;
+}
+
 :root[data-theme="macos"] .seg-btn {
   padding: 1px 10px;
   border-radius: 5px;
@@ -2917,6 +3027,15 @@ const durationLabel = computed<string | null>(() => {
 /* Transcript and rendered notes: 13px body. */
 :root[data-theme="macos"] .transcript {
   gap: 8px;
+}
+
+:root[data-theme="macos"] .transcript--translated {
+  gap: 16px;
+}
+
+/* Lighter than the translation, but still above 4.5:1; --text-secondary is not. */
+:root[data-theme="macos"] .transcript-original {
+  color: color-mix(in srgb, var(--text-body) 65%, transparent);
 }
 
 :root[data-theme="macos"] .transcript-line {

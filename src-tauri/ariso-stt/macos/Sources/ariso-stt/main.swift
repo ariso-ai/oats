@@ -392,6 +392,29 @@ func downmixToMonoIfNeeded(_ url: URL) throws -> URL {
 
 let arguments = CommandLine.arguments
 
+// Uses the system's translation models, so these take no --models.
+if arguments.count > 1 && arguments[1] == "translate-languages" {
+    runToCompletion {
+        do {
+            FileHandle.standardOutput.write(try JSONEncoder().encode(await Translator.languages()))
+        } catch {
+            fail("translate error: \(error)")
+        }
+    }
+}
+if arguments.count > 1 && arguments[1] == "translate" {
+    runToCompletion {
+        do {
+            let input = try FileHandle.standardInput.readToEnd() ?? Data()
+            let request = try JSONDecoder().decode(Translator.Request.self, from: input)
+            FileHandle.standardOutput.write(
+                try JSONEncoder().encode(await Translator.translate(request)))
+        } catch {
+            fail("translate error: \(error)")
+        }
+    }
+}
+
 guard let modelsPath = argValue("--models") else { fail("missing --models") }
 let modelsURL = URL(fileURLWithPath: modelsPath)
 // The STT models (ASR + diarizer) are downloaded and integrity-verified by the

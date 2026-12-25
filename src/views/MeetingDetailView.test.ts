@@ -83,6 +83,14 @@ function resolveProcessing(id: string): void {
   processingMock.version!.value++;
 }
 const liveTranscriptRead = vi.hoisted(() => vi.fn());
+const translateTranscript = vi.hoisted(() => vi.fn());
+const isTranslationEnabled = vi.hoisted(() => vi.fn(() => Promise.resolve(false)));
+vi.mock('../composables/useTranscriptSettings', () => ({
+  isTranslationEnabled: () => isTranslationEnabled(),
+  onTranslationEnabledChange: () => Promise.resolve(() => {}),
+  getMeetingLanguage: () => Promise.resolve(''),
+  setMeetingLanguage: () => Promise.resolve(),
+}));
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
 vi.mock('../tauri', () => ({
   LIVE_TRANSCRIPT_UPDATED: 'live-transcript-updated',
@@ -96,6 +104,8 @@ vi.mock('../tauri', () => ({
   local: {
     recordingStatus: (id: string) => recordingStatus(id),
     liveTranscriptRead: (...a: unknown[]) => liveTranscriptRead(...a),
+    translationLanguages: () => Promise.resolve(['es']),
+    translateTranscript: (...a: unknown[]) => translateTranscript(...a),
     readRecordingFile: (id: string, kind: string) => readRecordingFile(id, kind),
     retryTranscription: (id: string) => retryTranscription(id),
     retryNotes: (id: string) => retryNotes(id),
@@ -1315,6 +1325,59 @@ describe('MeetingDetailView local generation progress', () => {
       expect(wrapper.find('.live-transcript').exists()).toBe(false);
       expect(wrapper.text()).toContain('No live transcript yet.');
       expect(wrapper.text()).not.toContain('No transcript available.');
+    });
+
+    describe('translation', () => {
+      beforeEach(() => {
+        isTranslationEnabled.mockResolvedValue(true);
+        translateTranscript.mockImplementation(async (t: string, texts: string[]) => ({
+          texts: texts.map((x) => `${t}:${x}`), needsDownload: [],
+        }));
+      });
+      afterEach(() => {
+        isTranslationEnabled.mockResolvedValue(false);
+        translateTranscript.mockReset();
+      });
+
+      it('has no language menu while switched off', async () => {
+        isTranslationEnabled.mockResolvedValue(false);
+        status('done');
+        const wrapper = await openTranscript(
+          detail({ isLocal: true, hasTranscript: true, transcript: saved }));
+        expect(wrapper.find('.translate-select').exists()).toBe(false);
+      });
+
+      it('shows a saved line, without its speaker label, in the chosen language', async () => {
+        status('done');
+        const wrapper = await openTranscript(
+          detail({ isLocal: true, hasTranscript: true, transcript: saved, note: '## Note' }));
+        expect(wrapper.find('.transcript-translation').exists()).toBe(false);
+        await wrapper.find('.card-tabs .translate-select').setValue('es');
+        await flushPromises();
+        // Beside the words, not under the speaker label.
+        expect(wrapper.find('.transcript--translated .transcript-words .transcript-translation').text())
+          .toBe('es:Saved words.');
+        expect(wrapper.text()).toContain('Speaker 1: Saved words.');
+        expect(wrapper.find('.transcript-original').text()).toBe('Saved words.');
+
+        // The menu belongs to the Transcript tab alone.
+        await wrapper.findAll('.seg-btn').find((b) => b.text() === 'AI Notes')!.trigger('click');
+        expect(wrapper.find('.translate-select').exists()).toBe(false);
+      });
+
+      it('translates finished live lines but not the one still being spoken', async () => {
+        status('recording');
+        liveTranscriptRead.mockResolvedValue(draft());
+        const wrapper = await openTranscript(detail({ isLocal: true }));
+        await wrapper.find('.translate-select').setValue('es');
+        await flushPromises();
+        expect(translateTranscript.mock.calls.map((c) => c[1])).toEqual([['Live words.']]);
+        expect(wrapper.findAll('.transcript-translation').map((e) => e.text()))
+          .toEqual(['es:Live words.']);
+        // Only a line that has a translation steps back behind it.
+        expect(wrapper.findAll('.transcript-original').map((e) => e.text()))
+          .toEqual(['Live words.']);
+      });
     });
 
     it('stands in for the checkpointed preview of the same recording', async () => {

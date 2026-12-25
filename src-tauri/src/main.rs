@@ -12,6 +12,7 @@ mod speech_model;
 mod remote_notes;
 mod deep_link;
 mod live_transcript;
+mod translation;
 mod meeting_notifications;
 mod mic_monitor;
 mod platform;
@@ -249,6 +250,8 @@ fn main() {
             live_transcript::live_transcript_push,
             live_transcript::live_transcript_stop,
             live_transcript::live_transcript_read,
+            translation::translation_languages,
+            translation::translate_transcript,
             transcribe::retry_local_transcription,
             transcribe::retry_local_notes,
             model_manager::local_model_status,

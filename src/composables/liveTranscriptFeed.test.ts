@@ -9,6 +9,9 @@ vi.mock('../tauri', () => ({
   local: { liveTranscriptStart: start, liveTranscriptPush: push, liveTranscriptStop: stop },
 }));
 
+const liveEnabled = vi.hoisted(() => vi.fn());
+vi.mock('./useTranscriptSettings', () => ({ isLiveTranscriptEnabled: liveEnabled }));
+
 import { createDownmixer, createLiveTranscriptFeed } from './liveTranscriptFeed';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -16,6 +19,7 @@ const second = (value = 100) => new Int16Array(44100).fill(value);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  liveEnabled.mockResolvedValue(true);
   start.mockResolvedValue(undefined);
   push.mockResolvedValue(undefined);
   stop.mockResolvedValue(undefined);
@@ -42,6 +46,7 @@ describe('createLiveTranscriptFeed', () => {
     let ready = () => {};
     start.mockReturnValueOnce(new Promise((r) => { ready = r; }));
     const feed = createLiveTranscriptFeed('r', true);
+    await flush();
     expect(start).toHaveBeenCalledWith('r', true);
     feed.write(second(), null);
     await flush();
@@ -66,6 +71,26 @@ describe('createLiveTranscriptFeed', () => {
     expect(push).toHaveBeenCalledTimes(2);
     expect(push.mock.calls[1][1]).toHaveLength(32000);
     expect(push.mock.calls[1][1][0]).toBe(2);
+  });
+
+  it('does nothing when live transcripts are switched off', async () => {
+    liveEnabled.mockResolvedValue(false);
+    const feed = createLiveTranscriptFeed('r', false);
+    feed.write(second(), null);
+    await flush();
+    feed.write(second(), null);
+    feed.stop();
+    await flush();
+    expect(start).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('stays on when the setting cannot be read', async () => {
+    liveEnabled.mockRejectedValue(new Error('no store'));
+    createLiveTranscriptFeed('r', false);
+    await flush();
+    expect(start).toHaveBeenCalled();
   });
 
   it('sends the remainder before stopping', async () => {

@@ -575,6 +575,70 @@
     </section>
 
     <!-- Vault -->
+    <section v-if="backend === 'local'" class="section" data-test="transcript-section">
+      <h2 class="section-title">Transcript</h2>
+      <div class="card">
+        <div class="setting-row">
+          <span class="setting-label">Live</span>
+          <label class="toggle">
+            <input
+              type="checkbox"
+              class="toggle-input"
+              aria-label="Live transcript"
+              :checked="liveTranscriptEnabled"
+              @change="onToggleLiveTranscript"
+            />
+            <span class="toggle-track">
+              <span class="toggle-thumb"></span>
+            </span>
+          </label>
+        </div>
+        <p class="setting-hint">
+          Shows the transcript as you record.
+        </p>
+
+        <!-- macOS only for now. -->
+        <template v-if="platformCapabilities.os === 'macos'">
+          <div class="setting-row" style="margin-top: 16px">
+            <span class="label-with-help">
+              <span class="setting-label">Translation</span>
+              <span class="help">
+                <button
+                  type="button"
+                  class="help-btn"
+                  data-test="translation-help"
+                  aria-label="About translation"
+                  aria-describedby="translation-help-text"
+                >
+                  ?
+                </button>
+                <span id="translation-help-text" role="tooltip" class="help-tooltip">
+                  Only available when this Mac supports Apple Intelligence and it
+                  is turned on in System Settings.
+                </span>
+              </span>
+            </span>
+            <label class="toggle">
+              <input
+                type="checkbox"
+                class="toggle-input"
+                aria-label="Transcript translation"
+                :checked="translationEnabled && translationSupported"
+                :disabled="!translationSupported"
+                @change="onToggleTranslation"
+              />
+              <span class="toggle-track">
+                <span class="toggle-thumb"></span>
+              </span>
+            </label>
+          </div>
+          <p class="setting-hint">
+            Translates transcripts on this device.
+          </p>
+        </template>
+      </div>
+    </section>
+
     <section v-if="backend === 'local'" class="section" data-test="vault-section">
       <h2 class="section-title">Vault</h2>
       <div class="card">
@@ -922,6 +986,12 @@ import {
   setSilenceDetectionEnabled,
 } from '../composables/useSilenceDetection';
 import {
+  isLiveTranscriptEnabled,
+  isTranslationEnabled,
+  setLiveTranscriptEnabled,
+  setTranslationEnabled,
+} from '../composables/useTranscriptSettings';
+import {
   isMeetingEndReminderEnabled,
   setMeetingEndReminderEnabled,
 } from '../composables/useMeetingEndReminder';
@@ -958,6 +1028,10 @@ const systemAudioEnabled = ref(true);
 const autoRecordEnabled = ref(true);
 const autoRecordSupported = ref(true);
 const silenceDetectionEnabled = ref(true);
+const liveTranscriptEnabled = ref(true);
+const translationEnabled = ref(false);
+// Whether Apple Intelligence is available and on.
+const translationSupported = ref(false);
 const meetingEndReminder = ref(true);
 const micStatus = ref<PermissionStatus>('');
 const systemAudioStatus = ref<PermissionStatus>('');
@@ -1679,6 +1753,17 @@ async function refreshRecordingState() {
 
 function onWindowFocus() {
   void refreshRecordingState();
+  // The user may be coming back from turning Apple Intelligence on or off.
+  void refreshTranslationSupport();
+}
+
+async function refreshTranslationSupport() {
+  try {
+    translationSupported.value = (await local.translationLanguages()).length > 0;
+  } catch (e) {
+    translationSupported.value = false;
+    console.warn('Failed to check for translation support', e);
+  }
 }
 
 watch(recordingActive, (active) => {
@@ -2040,6 +2125,28 @@ async function onToggleSilenceDetection(e: Event) {
   }
 }
 
+async function onToggleLiveTranscript(e: Event) {
+  const checked = (e.target as HTMLInputElement).checked;
+  const previous = liveTranscriptEnabled.value;
+  liveTranscriptEnabled.value = checked;
+  try {
+    await setLiveTranscriptEnabled(checked);
+  } catch {
+    liveTranscriptEnabled.value = previous;
+  }
+}
+
+async function onToggleTranslation(e: Event) {
+  const checked = (e.target as HTMLInputElement).checked;
+  const previous = translationEnabled.value;
+  translationEnabled.value = checked;
+  try {
+    await setTranslationEnabled(checked);
+  } catch {
+    translationEnabled.value = previous;
+  }
+}
+
 async function onToggleDiagnostics(e: Event) {
   const checked = (e.target as HTMLInputElement).checked;
   const previous = diagnosticsEnabled.value;
@@ -2113,6 +2220,15 @@ onMounted(async () => {
   } catch (e) {
     console.warn('Failed to initialize recording settings', e);
   }
+
+  try {
+    liveTranscriptEnabled.value = await isLiveTranscriptEnabled();
+    translationEnabled.value = await isTranslationEnabled();
+  } catch (e) {
+    console.warn('Failed to load transcript settings', e);
+  }
+  // Not awaited: it asks the sidecar, which must not hold up the rest.
+  void refreshTranslationSupport();
 
   meetingNotifications.value = await isMeetingNotificationsEnabled();
   // Isolated: a settings-store read failure must leave diagnostics off, not

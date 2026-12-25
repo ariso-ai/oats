@@ -1,4 +1,5 @@
 import { local } from '../tauri';
+import { isLiveTranscriptEnabled } from './useTranscriptSettings';
 
 const SOURCE_RATE = 44100;
 const TARGET_RATE = 16000;
@@ -45,7 +46,8 @@ export interface LiveTranscriptFeed {
 /**
  * Streams the recording to the on-device live transcript. Never throws and
  * never blocks: sends are strictly one at a time (concurrent IPC calls could
- * arrive out of order), and the first failure ends the feed for good.
+ * arrive out of order), and the first failure ends the feed for good. Does
+ * nothing when live transcripts are switched off in Settings.
  */
 export function createLiveTranscriptFeed(id: string, appended: boolean): LiveTranscriptFeed {
   const downmix = createDownmixer();
@@ -88,6 +90,12 @@ export function createLiveTranscriptFeed(id: string, appended: boolean): LiveTra
   }
 
   void (async () => {
+    // On by default, so an unreadable setting doesn't turn it off.
+    if (!(await isLiveTranscriptEnabled().catch(() => true))) {
+      dead = true;
+      queue = [];
+      return;
+    }
     try {
       await local.liveTranscriptStart(id, appended);
     } catch (e) {

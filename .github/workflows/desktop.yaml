@@ -117,11 +117,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             job_name: Validate (frontend + cargo build)
           - os: windows-latest
             job_name: Validate (windows-latest)
-    # macos-15 is a GitHub-hosted Apple Silicon (arm64) runner; macos-13 is Intel.
+    # macos-26 is a GitHub-hosted Apple Silicon (arm64) runner. macos-15 stops at
+    # Xcode 26.3, which is too old for the sidecar.
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -164,16 +165,16 @@ jobs:
       - name: Build frontend
         run: npm run vite:build
 
-      # mlx-audio-swift (Qwen3-ASR) needs Swift 6.2 / Xcode 26+. Select it
+      # The sidecar needs the macOS 26.4 SDK (see the action). Select its Xcode
       # before the fingerprint so the sidecar cache key names the Xcode used.
-      - name: Select Xcode 26+
+      - name: Select Xcode 26.4+
         if: runner.os == 'macOS'
         uses: ./.github/actions/select-xcode
 
       # The sidecar artifacts (Metal/MLX) are toolchain-specific, and this cache
       # is shared with release.yaml's signed build. Key it on the Xcode toolchain
       # so a sidecar built by one runner's Xcode is never restored into another's
-      # — e.g. this GitHub-hosted macos-15 build vs release.yaml's self-hosted Mac.
+      # — e.g. this GitHub-hosted macos-26 build vs release.yaml's self-hosted Mac.
       - name: Fingerprint Xcode toolchain
         if: runner.os == 'macOS'
         id: toolchain

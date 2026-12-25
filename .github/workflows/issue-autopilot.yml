@@ -283,9 +283,9 @@ jobs:
           name: issue-context
           path: ${{ runner.temp }}/issue-context
 
-      # mlx-audio-swift (Qwen3-ASR) needs Swift 6.2 / Xcode 26+. Select it
+      # The sidecar needs the macOS 26.4 SDK (see the action). Select its Xcode
       # before the fingerprint so the sidecar cache key names the Xcode used.
-      - name: Select Xcode 26+
+      - name: Select Xcode 26.4+
         uses: ./.github/actions/select-xcode
 
       # The sidecar is a gitignored build artifact that tauri's `externalBin`

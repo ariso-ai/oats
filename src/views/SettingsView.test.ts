@@ -87,6 +87,15 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
   emit: (...args: unknown[]) => emit(...args),
 }));
+const translationLanguages = vi.fn(() => Promise.resolve(['es']));
+const setLiveTranscriptEnabled = vi.fn((_: boolean) => Promise.resolve());
+const setTranslationEnabled = vi.fn((_: boolean) => Promise.resolve());
+vi.mock('../composables/useTranscriptSettings', () => ({
+  isLiveTranscriptEnabled: () => Promise.resolve(true),
+  isTranslationEnabled: () => Promise.resolve(false),
+  setLiveTranscriptEnabled: (v: boolean) => setLiveTranscriptEnabled(v),
+  setTranslationEnabled: (v: boolean) => setTranslationEnabled(v),
+}));
 vi.mock('../tauri', () => ({
   AUTH_CHANGED_EVENT: 'auth://changed',
   SIGN_IN_CANCELED_ERROR: 'Sign-in canceled',
@@ -127,6 +136,7 @@ vi.mock('../tauri', () => ({
   setVaultDir: (path: string) => setVaultDir(path),
   pickVaultFolder: (current?: string) => pickVaultFolder(current),
   local: {
+    translationLanguages: () => translationLanguages(),
     modelStatus: () => modelStatus(),
     downloadStt: (model?: unknown) => downloadStt(model),
     downloadLlm: () => downloadLlm(),
@@ -174,9 +184,10 @@ vi.mock('../composables/useAutoRecord', () => ({
   setAutoRecordEnabled: vi.fn(),
   isAutoRecordSupported: () => Promise.resolve(true),
 }));
+const platformOs = vi.hoisted(() => ({ value: 'macos' }));
 vi.mock('../composables/usePlatformCapabilities', () => {
   const capabilities = () => ({
-    os: 'macos',
+    os: platformOs.value,
     localBackend: { supported: true, engine: 'swift-mlx' },
     systemAudio: {
       supported: true,
@@ -2543,5 +2554,68 @@ describe('SettingsView appearance', () => {
     await flushPromises();
     expect(optionFor(wrapper, 'default').attributes('aria-checked')).toBe('true');
     expect(applyTheme).toHaveBeenLastCalledWith('default');
+  });
+});
+
+describe('SettingsView transcript section', () => {
+  const SECTION = '[data-test="transcript-section"]';
+  async function mountOn(backend: 'local' | 'ariso') {
+    getBackendSetting.mockResolvedValue(backend as never);
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    return wrapper;
+  }
+  beforeEach(() => {
+    setLiveTranscriptEnabled.mockClear();
+    setTranslationEnabled.mockClear();
+  });
+
+  it('is only there for the Local backend', async () => {
+    expect((await mountOn('ariso')).find(SECTION).exists()).toBe(false);
+    expect((await mountOn('local')).find(SECTION).exists()).toBe(true);
+  });
+
+  it('has Live on and Translation off, and saves changes', async () => {
+    const section = (await mountOn('local')).get(SECTION);
+    const [live, translation] = section.findAll<HTMLInputElement>('input.toggle-input');
+    expect([live.element.checked, translation.element.checked]).toEqual([true, false]);
+    await live.setValue(false);
+    await translation.setValue(true);
+    expect(setLiveTranscriptEnabled).toHaveBeenCalledWith(false);
+    expect(setTranslationEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it('puts the toggle back when saving fails', async () => {
+    setTranslationEnabled.mockRejectedValueOnce(new Error('disk full'));
+    const section = (await mountOn('local')).get(SECTION);
+    const translation = section.findAll<HTMLInputElement>('input.toggle-input')[1];
+    await translation.setValue(true);
+    await flushPromises();
+    expect(translation.element.checked).toBe(false);
+  });
+
+  it('disables Translation without Apple Intelligence, and says why', async () => {
+    translationLanguages.mockResolvedValue([]);
+    const section = (await mountOn('local')).get(SECTION);
+    const translation = section.findAll<HTMLInputElement>('input.toggle-input')[1];
+    expect(translation.element.disabled).toBe(true);
+    const help = section.get('[data-test="translation-help"]');
+    expect(section.get(`#${help.attributes('aria-describedby')}`).text()).toContain('Apple Intelligence');
+
+    // Turned on in System Settings, then back to this window.
+    translationLanguages.mockResolvedValue(['es']);
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(translation.element.disabled).toBe(false);
+  });
+
+  it('has no Translation row on Windows', async () => {
+    platformOs.value = 'windows';
+    try {
+      const section = (await mountOn('local')).get(SECTION);
+      expect(section.findAll('.setting-label').map((l) => l.text())).toEqual(['Live']);
+    } finally {
+      platformOs.value = 'macos';
+    }
   });
 });

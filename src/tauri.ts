@@ -483,6 +483,14 @@ export interface Participant {
   label: string;
 }
 
+export interface TranscriptTranslationReply {
+  /** Aligned with the request. Null: already in the target language, or it
+   *  couldn't be translated. */
+  texts: (string | null)[];
+  /** Languages to install in System Settings before this can work. */
+  needsDownload: string[];
+}
+
 export const local = {
   finalizeRecording(
     audio: Uint8Array,
@@ -535,6 +543,16 @@ export const local = {
   /** The draft of `id` from segment `from` on; null when it has none. */
   liveTranscriptRead(id: string, from: number): Promise<LiveTranscriptView | null> {
     return invoke<LiveTranscriptView | null>('live_transcript_read', { id, from });
+  },
+  /** Languages a transcript can be translated into; empty when this computer
+   *  can't translate. */
+  translationLanguages(): Promise<string[]> {
+    return invoke<string[]>('translation_languages');
+  },
+  /** Translate transcript lines on this device. `context` only helps tell which
+   *  language very short lines are in. */
+  translateTranscript(target: string, texts: string[], context: string): Promise<TranscriptTranslationReply> {
+    return invoke<TranscriptTranslationReply>('translate_transcript', { target, texts, context });
   },
   listRecordings(): Promise<RecordingSummary[]> {
     return invoke<RecordingSummary[]>('list_local_recordings');
