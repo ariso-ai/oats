@@ -1231,6 +1231,15 @@ pub async fn set_tray_recording(app: tauri::AppHandle, is_recording: bool, is_pa
     Ok(())
 }
 
+/// Return whether a recording session is still starting or actively capturing.
+/// Unlike waveform-window presence, this becomes false as soon as capture stops,
+/// so Settings does not remain locked during finalization or terminal recovery.
+#[tauri::command]
+pub fn is_recording_active(app: tauri::AppHandle) -> bool {
+    app.state::<crate::recording_state::RecordingState>()
+        .is_active()
+}
+
 /// Tell the native side what the active recording is attached to, so the tray's
 /// recording menu can name it and open it. Called by the recorder window
 /// whenever a real identity becomes known: a calendar-matched Ariso meeting, an

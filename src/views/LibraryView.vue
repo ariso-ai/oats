@@ -148,8 +148,8 @@
         :class="{ 'add-btn--static': !recordingMeetingId }"
         :type="recordingMeetingId ? 'button' : undefined"
         :role="recordingMeetingId ? undefined : 'status'"
-        :aria-label="recordingMeetingId ? 'Show current recording' : undefined"
-        :title="recordingMeetingId ? 'Show current recording' : 'Recording in progress'"
+        :aria-label="recordingMeetingId ? offscreenRecordingLabel : undefined"
+        :title="offscreenRecordingLabel"
         @click="showRecordingMeeting"
       >
         <span class="rec-wave" aria-hidden="true">
@@ -158,7 +158,7 @@
           <span class="rec-wave-bar" />
           <span class="rec-wave-bar" />
         </span>
-        <span class="add-btn-label">In recording</span>
+        <span class="add-btn-label">{{ offscreenRecordingLabel }}</span>
       </component>
       <button
         v-else
@@ -217,6 +217,14 @@
     <div v-if="recordingStartError" class="recording-start-error" role="alert">
       <span>{{ recordingStartError }}</span>
       <button type="button" aria-label="Dismiss recording error" @click="recordingStartError = null">×</button>
+    </div>
+    <div
+      v-else-if="micSilent && !micSilentDismissed"
+      class="recording-start-error recording-mic-silent"
+      role="status"
+    >
+      <span>Your microphone is silent. Recording continues, but check that it isn't muted or choose another input in Settings.</span>
+      <button type="button" aria-label="Dismiss microphone warning" @click="micSilentDismissed = true">×</button>
     </div>
 
     <aside v-if="leftPanelVisible" class="sidebar">
@@ -391,6 +399,7 @@
         :meeting-id="activeView === 'todo' ? null : (selectedItem?.id ?? null)"
         @recording-change="recordingMeetingId = $event"
         @recording-active="recordingActive = $event"
+        @mic-silent="onMicSilent"
         @recording-phase="onRecorderPhase"
       />
     </section>
@@ -475,6 +484,8 @@ const meetings = ref<MeetingListItem[]>([]);
 const loading = ref(true);
 const error = ref<string | null>(null);
 const recordingStartError = ref<string | null>(null);
+const micSilent = ref(false);
+const micSilentDismissed = ref(false);
 const recording = ref(false);
 type RecorderPhase = 'starting' | 'recording' | 'uploading' | 'success' | 'failed' | 'closed';
 const recordingPhase = ref<RecorderPhase | null>(null);
@@ -535,7 +546,16 @@ const recorderStripVisible = computed(
 // A recording is running but its meeting isn't on-screen (the user closed the
 // detail or navigated to another meeting). The titlebar then shows a
 // "Recording" indicator instead of the Start button.
-const recordingOffscreen = computed(() => recordingActive.value && !recorderStripVisible.value);
+const recordingOffscreen = computed(
+  () =>
+    !recorderStripVisible.value &&
+    (recordingActive.value || recordingPhase.value === 'uploading' || recordingPhase.value === 'failed'),
+);
+const offscreenRecordingLabel = computed(() => {
+  if (recordingPhase.value === 'failed') return 'Needs attention';
+  if (recordingPhase.value === 'uploading') return 'Saving recording';
+  return 'In recording';
+});
 // A single waveform window owns capture, upload, and failed-upload recovery.
 // Keep every launcher disabled for that window's full lifetime so a second
 // click cannot race native creation or replace a recoverable failed session.
@@ -1178,12 +1198,16 @@ function setRecording(next: boolean): void {
   recording.value = next;
 }
 
+let recordingStateRefreshId = 0;
+
 function markRecordingStarting(): void {
+  recordingStateRefreshId += 1;
   recordingPhase.value = 'starting';
   setRecording(true);
 }
 
 function clearRecordingLaunch(): void {
+  recordingStateRefreshId += 1;
   recorderOwnsLifecycle.value = false;
   recordingActive.value = false;
   recordingPhase.value = null;
@@ -1262,15 +1286,20 @@ async function onPendingUploaded(): Promise<void> {
 
 // Recording runs in the separate "waveform" window; its presence is our signal.
 async function refreshRecordingState(): Promise<void> {
+  const requestId = ++recordingStateRefreshId;
   try {
     const wins = await getAllWebviewWindows();
+    if (requestId !== recordingStateRefreshId) return;
     const hasRecorder = wins.some((w) => w.label === 'waveform');
     if (hasRecorder) {
       if (!recordingActive.value && recordingPhase.value === null) {
         recordingPhase.value = 'starting';
       }
       setRecording(true);
-    } else {
+    } else if (recordingPhase.value !== 'starting') {
+      // A launch marks the phase before Rust creates the waveform window.
+      // Preserve that lock across the short pre-window gap; the command's
+      // error path or recorder lifecycle event owns clearing it.
       clearRecordingLaunch();
     }
   } catch (e) {
@@ -1448,7 +1477,11 @@ function blockingMeetingTitle(id: string | null): string | null {
 }
 
 function onRecordingStartFailed(event: { payload: unknown }): void {
-  const payload = event.payload;
+  showRecordingError(event.payload);
+  clearRecordingLaunch();
+}
+
+function showRecordingError(payload: unknown): void {
   // A start blocked by the incumbent recorder pill names which recording is in
   // the way and what clears it (#320); every other failure arrives with a
   // ready-made message.
@@ -1468,7 +1501,20 @@ function onRecordingStartFailed(event: { payload: unknown }): void {
         ? payload.message
         : recordingStartErrorMessage(payload);
   }
-  clearRecordingLaunch();
+}
+
+// Repeats with every recorder heartbeat, so a dismissal lasts until the
+// microphone recovers or the recording ends.
+function onMicSilent(silent: boolean): void {
+  micSilent.value = silent;
+  if (!silent) micSilentDismissed.value = false;
+}
+
+function onRecordingCaptureFailed(event: { payload: unknown }): void {
+  // Runtime capture failure is already being finalized by the recorder. Keep
+  // its launch lock/state until the normal stop lifecycle closes it, while
+  // still warning the user immediately.
+  showRecordingError(event.payload);
 }
 
 // Fetch an ad-hoc Ariso meeting's metadata and keep it in the sidebar until a
@@ -1641,6 +1687,7 @@ let clockTimer: number | undefined;
 let unlistenRecordingStarted: UnlistenFn | null = null;
 let unlistenRecordingState: UnlistenFn | null = null;
 let unlistenRecordingStartFailed: UnlistenFn | null = null;
+let unlistenRecordingCaptureFailed: UnlistenFn | null = null;
 let unlistenRecordingReveal: UnlistenFn | null = null;
 let unlistenVaultChanged: UnlistenFn | null = null;
 let unlistenBackendChanged: UnlistenFn | null = null;
@@ -1693,6 +1740,9 @@ onMounted(() => {
   void listen('recording://start-failed', onRecordingStartFailed).then((un) => {
     unlistenRecordingStartFailed = un;
   });
+  void listen('recording://capture-failed', onRecordingCaptureFailed).then((un) => {
+    unlistenRecordingCaptureFailed = un;
+  });
   // The floating recorder pill asks (on click) to surface the meeting it's
   // recording — re-dock the strip even if the user had navigated away.
   void listen('recording://reveal', () => {
@@ -1744,6 +1794,7 @@ onUnmounted(() => {
   unlistenRecordingStarted?.();
   unlistenRecordingState?.();
   unlistenRecordingStartFailed?.();
+  unlistenRecordingCaptureFailed?.();
   unlistenRecordingReveal?.();
   unlistenVaultChanged?.();
   unlistenBackendChanged?.();
