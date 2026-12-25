@@ -283,10 +283,14 @@ jobs:
           jq -r '.result // "(no result field)"' "$RUNNER_TEMP/claude-output.json"
           echo "::$fence::"
 
+      # The agent's `cargo build` regenerates the tracked gen/schemas files, so
+      # restore them first: otherwise a reverted fix still looks like a change
+      # and its no-fix report is never posted.
       - name: Detect changes
         id: changes
         if: steps.branch.outputs.proceed == 'true'
         run: |
+          git restore -- src-tauri/gen/schemas
           if [ -z "$(git status --porcelain -uall)" ]; then
             echo "no_changes=true" >> "$GITHUB_OUTPUT"
             echo "Claude made no file changes."
@@ -372,6 +376,8 @@ jobs:
         if: steps.changes.outputs.no_changes == 'false'
         run: |
           set -euo pipefail
+          # The verification build regenerated these again; keep them out of the PR.
+          git restore -- src-tauri/gen/schemas
           git add -A
           git commit -F "$RUNNER_TEMP/commit-message.txt"
           # Explicit authenticated URL because checkout ran with

@@ -158,6 +158,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline
 
+      - name: Test frontend
+        run: npm test
+
       - name: Build frontend
         run: npm run vite:build
 
