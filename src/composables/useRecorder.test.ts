@@ -55,7 +55,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 // Mock ../tauri so startMicrophoneCapture / stopMicrophoneCapture are available
 // without pulling in the Tauri plugin-store dependency.
 vi.mock('../tauri', () => ({
-  startMicrophoneCapture: vi.fn(async () => {}),
+  startMicrophoneCapture: vi.fn(async () => ({ silent: false })),
   stopMicrophoneCapture: vi.fn(async () => {}),
 }));
 vi.mock('./usePlatformCapabilities', () => ({
@@ -300,6 +300,7 @@ describe('useRecorder mic native capture', () => {
     };
     vi.mocked(startMicrophoneCapture).mockImplementationOnce(async () => {
       listeners['microphone-capture-error']?.({ payload: 'microphone ended during setup' });
+      return { silent: false };
     });
     const rec = useRecorder();
 
@@ -339,6 +340,37 @@ describe('useRecorder mic native capture', () => {
     expect(startMicrophoneCapture).toHaveBeenCalledWith('usb-mic');
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
     await rec.stopRecording();
+  });
+
+  it('records from a silent microphone and clears the flag once sound arrives', async () => {
+    platformCapabilities.value = {
+      os: 'windows',
+      systemAudio: { supported: false, settingsUrl: 'ms-settings:sound' },
+    };
+    vi.mocked(startMicrophoneCapture).mockResolvedValueOnce({ silent: true });
+    const rec = useRecorder();
+
+    await rec.startRecording('mic');
+    expect(rec.isRecording.value).toBe(true);
+    expect(rec.micSilent.value).toBe(true);
+
+    pushMicFrame(0);
+    expect(rec.micSilent.value).toBe(true);
+    pushMicFrame(500);
+    expect(rec.micSilent.value).toBe(false);
+    await rec.stopRecording();
+  });
+
+  it('does not carry the silent flag past the end of a recording', async () => {
+    platformCapabilities.value = {
+      os: 'windows',
+      systemAudio: { supported: false, settingsUrl: 'ms-settings:sound' },
+    };
+    vi.mocked(startMicrophoneCapture).mockResolvedValueOnce({ silent: true });
+    const rec = useRecorder();
+    await rec.startRecording('mic');
+    await rec.stopRecording();
+    expect(rec.micSilent.value).toBe(false);
   });
 
   it('does not silently fall back if the selected input disconnects during start', async () => {
@@ -382,9 +414,9 @@ describe('useRecorder mic native capture', () => {
       os: 'windows',
       systemAudio: { supported: true, settingsUrl: 'ms-settings:sound' },
     };
-    let resolveMic!: () => void;
+    let resolveMic!: (start: { silent: boolean }) => void;
     vi.mocked(startMicrophoneCapture).mockImplementationOnce(
-      () => new Promise<void>((resolve) => { resolveMic = resolve; }),
+      () => new Promise((resolve) => { resolveMic = resolve; }),
     );
     const rec = useRecorder();
 
@@ -394,7 +426,7 @@ describe('useRecorder mic native capture', () => {
       expect(invoke).toHaveBeenCalledWith('start_system_audio_capture');
     });
 
-    resolveMic();
+    resolveMic({ silent: false });
     await starting;
     await rec.stopRecording();
   });

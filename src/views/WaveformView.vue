@@ -119,6 +119,7 @@ function broadcastState(phase: RecorderPhase = currentPhase()): void {
     bars: centerWeightedBars(recorder.frameLevels.value.slice(0, 20), 3),
     durationSeconds: recorder.durationSeconds.value,
     isPaused: recorder.isPaused.value,
+    micSilent: recorder.micSilent.value,
     meetingId: effectiveMeetingId.value,
     // Local recordings have no meeting id. Broadcast the id the recording will
     // finalize INTO — the append target when resuming the recent recording, else
@@ -134,7 +135,7 @@ function broadcastState(phase: RecorderPhase = currentPhase()): void {
 
 watch(() => recorder.frameLevels.value, () => broadcastState());
 watch(
-  [() => recorder.durationSeconds.value, () => recorder.isPaused.value, isUploading, uploadResult],
+  [() => recorder.durationSeconds.value, () => recorder.isPaused.value, () => recorder.micSilent.value, isUploading, uploadResult],
   () => broadcastState(),
 );
 watch(() => recorder.error.value, (message) => {

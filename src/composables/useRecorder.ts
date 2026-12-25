@@ -69,6 +69,8 @@ export function useRecorder() {
   let micCaptureErrorUnlisten: UnlistenFn | null = null;
   let pendingMicCaptureError: string | null = null;
   let micUsesNativeCapture = false;
+  /** Capturing, but the microphone has sent only digital silence so far. */
+  const micSilent = ref(false);
   // Ring buffer for incoming mic audio (already 44.1kHz — no resample needed)
   let micAudioBuffer: Int16Array = new Int16Array(0);
 
@@ -196,6 +198,7 @@ export function useRecorder() {
             merged.set(micAudioBuffer);
             merged.set(samples, micAudioBuffer.length);
             micAudioBuffer = merged;
+            if (micSilent.value && samples.some((sample) => sample !== 0)) micSilent.value = false;
           });
           micCaptureErrorUnlisten = await listen<string>(
             'microphone-capture-error',
@@ -216,7 +219,8 @@ export function useRecorder() {
           try {
             // macOS uses its HAL default-input path. Windows passes the native
             // endpoint ID selected in Settings, or undefined for System default.
-            await startMicrophoneCapture(selectedDeviceId ?? undefined);
+            const { silent } = await startMicrophoneCapture(selectedDeviceId ?? undefined);
+            micSilent.value = silent;
             micAudioActive = true;
           } catch (captureError) {
             micAudioUnlisten?.();
@@ -507,6 +511,7 @@ export function useRecorder() {
     micAudioBuffer = new Int16Array(0);
     pendingMicCaptureError = null;
     micUsesNativeCapture = false;
+    micSilent.value = false;
 
     if (micSource && processor) {
       try {
@@ -633,6 +638,7 @@ export function useRecorder() {
     isRecording,
     isPaused,
     error,
+    micSilent,
     durationSeconds,
     startedAt,
     lastSoundAt,

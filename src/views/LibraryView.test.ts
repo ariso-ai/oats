@@ -1874,6 +1874,35 @@ describe('LibraryView', () => {
     expect(wrapper.get('.add-btn').attributes('disabled')).toBeDefined();
   });
 
+  it('warns while the microphone is silent and clears once sound arrives', async () => {
+    listMeetings.mockResolvedValue([]);
+    const wrapper = mount(LibraryView);
+    await flushPromises();
+    const strip = wrapper.findComponent({ name: 'RecorderStrip' });
+
+    strip.vm.$emit('mic-silent', true);
+    await flushPromises();
+    expect(wrapper.get('.recording-mic-silent').text()).toContain('microphone is silent');
+
+    strip.vm.$emit('mic-silent', false);
+    await flushPromises();
+    expect(wrapper.find('.recording-mic-silent').exists()).toBe(false);
+  });
+
+  it('keeps a dismissed silent-microphone warning dismissed', async () => {
+    listMeetings.mockResolvedValue([]);
+    const wrapper = mount(LibraryView);
+    await flushPromises();
+    const strip = wrapper.findComponent({ name: 'RecorderStrip' });
+
+    strip.vm.$emit('mic-silent', true);
+    await flushPromises();
+    await wrapper.get('.recording-mic-silent button').trigger('click');
+    strip.vm.$emit('mic-silent', true); // the next heartbeat
+    await flushPromises();
+    expect(wrapper.find('.recording-mic-silent').exists()).toBe(false);
+  });
+
   // Starting a second recording while the first still holds the recorder pill:
   // the backend drops the queued request and reports which recording blocked it
   // and in what state, rather than leaving Start stuck forever (#320).

@@ -65,6 +65,18 @@ describe('RecorderStrip', () => {
     expect(emitEvent).toHaveBeenCalledWith('tray://resume-recording');
   });
 
+  it('reports a silent microphone only while capturing', async () => {
+    const wrapper = mount(RecorderStrip, { props: { meetingId: '42' } });
+    await flushPromises();
+    sendState(recording({ meetingId: 42, micSilent: true }));
+    await flushPromises();
+    expect(wrapper.emitted('mic-silent')?.at(-1)).toEqual([true]);
+
+    sendState(recording({ meetingId: 42, micSilent: true, phase: 'uploading' }));
+    await flushPromises();
+    expect(wrapper.emitted('mic-silent')?.at(-1)).toEqual([false]);
+  });
+
   it('stop button emits the tray stop event', async () => {
     const wrapper = mount(RecorderStrip, { props: { meetingId: '42' } });
     await flushPromises();

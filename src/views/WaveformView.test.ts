@@ -41,6 +41,7 @@ const recorderIsPaused = { value: false };
 const recorderDuration = ref(5);
 const recorderStartedAt = { value: '2026-06-09T10:00:00Z' };
 const recorderError = ref<string | null>(null);
+const recorderMicSilent = ref(false);
 // Mutable buffer backing the encoder-output accessors so tests can grow it
 // mid-recording (Task 13's checkpoint loop reads through these).
 const encoded = { bytes: new Uint8Array(0) };
@@ -59,6 +60,7 @@ vi.mock('../composables/useRecorder', () => ({
     lastSoundAt: { value: 0 },
     startedAt: recorderStartedAt,
     error: recorderError,
+    micSilent: recorderMicSilent,
     getAnalyser,
     setFrameSink: (...a: unknown[]) => setFrameSink(...a),
     startRecording: (...a: unknown[]) => startRecording(...a),
@@ -167,6 +169,7 @@ beforeEach(() => {
   recorderDuration.value = 5;
   recorderStartedAt.value = '2026-06-09T10:00:00Z';
   recorderError.value = null;
+  recorderMicSilent.value = false;
   encoded.bytes = new Uint8Array(0);
   loadRecordingEnabled.mockResolvedValue({ mic: true, systemAudio: false });
   isSilenceDetectionEnabled.mockResolvedValue(true);
@@ -308,6 +311,21 @@ describe('WaveformView recorder host', () => {
 
     expect(recordingStatus).toHaveBeenCalledWith('2026-06-09T10-00-00Z');
     expect(closeWin).toHaveBeenCalled();
+  });
+
+  it('broadcasts a silent microphone and its recovery', async () => {
+    mount(WaveformView);
+    await flushPromises();
+    recorderMicSilent.value = true;
+    await flushPromises();
+    expect(emitEvent).toHaveBeenLastCalledWith(
+      'recorder://state', expect.objectContaining({ micSilent: true }),
+    );
+    recorderMicSilent.value = false;
+    await flushPromises();
+    expect(emitEvent).toHaveBeenLastCalledWith(
+      'recorder://state', expect.objectContaining({ micSilent: false }),
+    );
   });
 
   it('stops and finalizes partial audio when native microphone capture fails at runtime', async () => {

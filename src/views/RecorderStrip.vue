@@ -63,6 +63,8 @@ interface RecorderState {
   bars: number[];
   durationSeconds: number;
   isPaused: boolean;
+  /** Capturing, but the microphone has sent only digital silence so far. */
+  micSilent?: boolean;
   meetingId: number | null;
   /** Deterministic id of an in-progress local recording (null for Ariso). */
   localRecordingId?: string | null;
@@ -80,6 +82,7 @@ const props = defineProps<{ meetingId: string | null }>();
 const emitToParent = defineEmits<{
   'recording-change': [string | null];
   'recording-active': [boolean];
+  'mic-silent': [boolean];
   'recording-phase': [RecorderState['phase'] | null];
 }>();
 
@@ -116,6 +119,7 @@ const visible = computed(() => {
 watch(state, (s) => {
   emitToParent('recording-change', s ? recordedMeetingId(s) : null);
   emitToParent('recording-active', s?.phase === 'recording');
+  emitToParent('mic-silent', s?.phase === 'recording' && s.micSilent === true);
   emitToParent('recording-phase', s?.phase ?? null);
 });
 

@@ -11,6 +11,8 @@
 //! `mic-audio-data` (base64) for the recorder frontend.
 
 use serde::Serialize;
+#[cfg(any(target_os = "windows", test))]
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +20,30 @@ pub struct MicrophoneInputDevice {
     pub device_id: String,
     pub label: String,
     pub is_default: bool,
+}
+
+/// How a capture came up. A silent start is still a live capture: a muted
+/// microphone must not cost the user the rest of the recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MicrophoneStart {
+    pub silent: bool,
+}
+
+/// How long a delivering-but-silent endpoint may hold up startup. Bluetooth
+/// microphones send zeros while switching to their hands-free profile.
+#[cfg(any(target_os = "windows", test))]
+const SILENT_START_GRACE: Duration = Duration::from_secs(3);
+
+/// Whether an endpoint that is delivering packets can be reported as started.
+#[cfg(any(target_os = "windows", test))]
+fn startup_readiness(has_signal: bool, elapsed: Duration) -> Option<MicrophoneStart> {
+    if has_signal {
+        Some(MicrophoneStart { silent: false })
+    } else if elapsed >= SILENT_START_GRACE {
+        Some(MicrophoneStart { silent: true })
+    } else {
+        None
+    }
 }
 
 const MAX_DEVICE_ID_LEN: usize = 2048;
@@ -43,7 +69,10 @@ mod imp {
     pub fn list() -> Result<Vec<MicrophoneInputDevice>, String> {
         Ok(Vec::new())
     }
-    pub fn start(_app: tauri::AppHandle, _device_id: Option<String>) -> Result<(), String> {
+    pub fn start(
+        _app: tauri::AppHandle,
+        _device_id: Option<String>,
+    ) -> Result<super::MicrophoneStart, String> {
         Err("Microphone capture is not supported on this platform".into())
     }
     pub fn stop() -> Result<(), String> {
@@ -59,14 +88,14 @@ mod imp {
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use super::MicrophoneInputDevice;
+    use super::{MicrophoneInputDevice, MicrophoneStart, SILENT_START_GRACE, startup_readiness};
     use crate::audio_util::{Resampler, base64_encode, downmix_interleaved_f32};
     use std::ptr;
     use std::slice;
     use std::sync::Mutex;
     use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
     use std::thread::JoinHandle;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use tauri::Emitter;
     use wasapi::{
         DeviceEnumerator, DeviceState, Direction, SampleType, WaveFormat, deinitialize,
@@ -92,7 +121,9 @@ mod imp {
 
     static CAPTURE: Mutex<Option<CaptureState>> = Mutex::new(None);
     const STARTUP_ATTEMPTS: usize = 3;
-    const STARTUP_SIGNAL_TIMEOUT: Duration = Duration::from_secs(3);
+    /// Outlasts `SILENT_START_GRACE`, so it only fires for an endpoint that
+    /// opened but never delivered a packet.
+    const STARTUP_SIGNAL_TIMEOUT: Duration = SILENT_START_GRACE.saturating_add(Duration::from_secs(2));
     const TRANSIENT_RETRY_DELAY: Duration = Duration::from_millis(250);
     const SHARED_EVENT_BUFFER_DURATION_HNS: i64 = 0;
     const SHARED_EVENT_PERIODICITY_HNS: i64 = 0;
@@ -109,7 +140,7 @@ mod imp {
     }
 
     fn route_capture_error(
-        ready: &mut Option<Sender<Result<(), String>>>,
+        ready: &mut Option<Sender<Result<MicrophoneStart, String>>>,
         error: String,
     ) -> Option<String> {
         if let Some(ready_tx) = ready.take() {
@@ -338,7 +369,7 @@ mod imp {
     fn run_capture(
         app: tauri::AppHandle,
         device_id: Option<String>,
-        ready: Sender<Result<(), String>>,
+        ready: Sender<Result<MicrophoneStart, String>>,
         stop: Receiver<()>,
     ) {
         let mut ready = Some(ready);
@@ -351,6 +382,7 @@ mod imp {
 
             unsafe { client.Start() }
                 .map_err(|error| format!("start Windows microphone capture: {error}"))?;
+            let started_at = Instant::now();
 
             let capture_result = (|| -> Result<(), String> {
                 loop {
@@ -408,13 +440,16 @@ mod imp {
                         let mut pcm = Vec::with_capacity(mono.len() * 2);
                         resampler.process(&mono, &mut pcm);
                         if !pcm.is_empty() {
-                            let has_signal = pcm_has_signal(&pcm);
-                            if ready.is_some() && !has_signal {
-                                continue;
-                            }
-                            if let Some(ready_tx) = ready.take() {
-                                if ready_tx.send(Ok(())).is_err() {
-                                    return Ok(());
+                            if ready.is_some() {
+                                let Some(start) =
+                                    startup_readiness(pcm_has_signal(&pcm), started_at.elapsed())
+                                else {
+                                    continue;
+                                };
+                                if let Some(ready_tx) = ready.take() {
+                                    if ready_tx.send(Ok(start)).is_err() {
+                                        return Ok(());
+                                    }
                                 }
                             }
                             let _ = app.emit("mic-audio-data", base64_encode(&pcm));
@@ -436,7 +471,10 @@ mod imp {
         }
     }
 
-    pub fn start(app: tauri::AppHandle, device_id: Option<String>) -> Result<(), String> {
+    pub fn start(
+        app: tauri::AppHandle,
+        device_id: Option<String>,
+    ) -> Result<MicrophoneStart, String> {
         let mut guard = CAPTURE.lock().map_err(|error| error.to_string())?;
         reap_finished_capture(&mut guard);
         if guard.is_some() {
@@ -453,12 +491,12 @@ mod imp {
                 .spawn(move || run_capture(capture_app, capture_device_id, ready_tx, stop_rx))
                 .map_err(|error| format!("start Windows microphone thread: {error}"))?;
             match ready_rx.recv_timeout(STARTUP_SIGNAL_TIMEOUT) {
-                Ok(Ok(())) => {
+                Ok(Ok(start)) => {
                     *guard = Some(CaptureState {
                         stop: stop_tx,
                         thread,
                     });
-                    return Ok(());
+                    return Ok(start);
                 }
                 Ok(Err(error)) => {
                     let _ = thread.join();
@@ -677,7 +715,10 @@ mod imp {
         Ok(Vec::new())
     }
 
-    pub fn start(app: tauri::AppHandle, _device_id: Option<String>) -> Result<(), String> {
+    pub fn start(
+        app: tauri::AppHandle,
+        _device_id: Option<String>,
+    ) -> Result<super::MicrophoneStart, String> {
         let mut guard = CAPTURE.lock().map_err(|e| e.to_string())?;
         if guard.is_some() {
             return Err("Microphone capture already running".into());
@@ -773,7 +814,7 @@ mod imp {
                 proc_id,
             });
         }
-        Ok(())
+        Ok(super::MicrophoneStart { silent: false })
     }
 
     pub fn stop() -> Result<(), String> {
@@ -891,7 +932,7 @@ mod imp {
 pub async fn start_microphone_capture(
     app: tauri::AppHandle,
     device_id: Option<String>,
-) -> Result<(), String> {
+) -> Result<MicrophoneStart, String> {
     let device_id = validate_device_id(device_id)?;
     tokio::task::spawn_blocking(move || imp::start(app, device_id))
         .await
@@ -936,6 +977,23 @@ pub fn check_microphone_permission() -> bool {
 #[cfg(test)]
 mod common_tests {
     use super::*;
+
+    #[test]
+    fn a_microphone_with_signal_is_ready_immediately() {
+        assert_eq!(
+            startup_readiness(true, Duration::ZERO),
+            Some(MicrophoneStart { silent: false })
+        );
+    }
+
+    #[test]
+    fn a_silent_microphone_starts_after_the_grace_period_instead_of_failing() {
+        assert_eq!(startup_readiness(false, Duration::ZERO), None);
+        assert_eq!(
+            startup_readiness(false, SILENT_START_GRACE),
+            Some(MicrophoneStart { silent: true })
+        );
+    }
 
     #[test]
     fn endpoint_id_validation_accepts_native_ids_and_default() {

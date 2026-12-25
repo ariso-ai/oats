@@ -891,9 +891,10 @@ export async function listMicrophoneInputDevices(): Promise<MicrophoneInputDevic
 }
 
 /** Start native microphone capture. Windows accepts an opaque endpoint ID;
- * omitting it follows the system default. macOS ignores the optional ID. */
-export async function startMicrophoneCapture(deviceId?: string): Promise<void> {
-  await invoke('start_microphone_capture', { deviceId: deviceId ?? null });
+ * omitting it follows the system default. macOS ignores the optional ID.
+ * `silent` means Windows is capturing but has heard only digital silence. */
+export async function startMicrophoneCapture(deviceId?: string): Promise<{ silent: boolean }> {
+  return invoke<{ silent: boolean }>('start_microphone_capture', { deviceId: deviceId ?? null });
 }
 
 /** Stop native microphone capture. */

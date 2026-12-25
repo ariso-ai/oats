@@ -218,6 +218,14 @@
       <span>{{ recordingStartError }}</span>
       <button type="button" aria-label="Dismiss recording error" @click="recordingStartError = null">×</button>
     </div>
+    <div
+      v-else-if="micSilent && !micSilentDismissed"
+      class="recording-start-error recording-mic-silent"
+      role="status"
+    >
+      <span>Your microphone is silent. Recording continues, but check that it isn't muted or choose another input in Settings.</span>
+      <button type="button" aria-label="Dismiss microphone warning" @click="micSilentDismissed = true">×</button>
+    </div>
 
     <aside v-if="leftPanelVisible" class="sidebar">
 
@@ -391,6 +399,7 @@
         :meeting-id="activeView === 'todo' ? null : (selectedItem?.id ?? null)"
         @recording-change="recordingMeetingId = $event"
         @recording-active="recordingActive = $event"
+        @mic-silent="onMicSilent"
         @recording-phase="onRecorderPhase"
       />
     </section>
@@ -475,6 +484,8 @@ const meetings = ref<MeetingListItem[]>([]);
 const loading = ref(true);
 const error = ref<string | null>(null);
 const recordingStartError = ref<string | null>(null);
+const micSilent = ref(false);
+const micSilentDismissed = ref(false);
 const recording = ref(false);
 type RecorderPhase = 'starting' | 'recording' | 'uploading' | 'success' | 'failed' | 'closed';
 const recordingPhase = ref<RecorderPhase | null>(null);
@@ -1490,6 +1501,13 @@ function showRecordingError(payload: unknown): void {
         ? payload.message
         : recordingStartErrorMessage(payload);
   }
+}
+
+// Repeats with every recorder heartbeat, so a dismissal lasts until the
+// microphone recovers or the recording ends.
+function onMicSilent(silent: boolean): void {
+  micSilent.value = silent;
+  if (!silent) micSilentDismissed.value = false;
 }
 
 function onRecordingCaptureFailed(event: { payload: unknown }): void {
