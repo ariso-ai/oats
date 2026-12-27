@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.30.0](https://github.com/ariso-ai/oats/compare/v0.29.0...v0.30.0) (2026-12-25)
+
+
+### Features
+
+* add Transcript settings for live text and translation ([7b0cad1](https://github.com/ariso-ai/oats/commit/7b0cad11671eb0d40e0f61415ed6ed145e9ebbd5))
+* add Transcript settings for live text and translation ([50babfb](https://github.com/ariso-ai/oats/commit/50babfb62ad5f36c39a682a14d359ee9724b9e95))
+* align transcript translations with the spoken words ([9efca8d](https://github.com/ariso-ai/oats/commit/9efca8de7c1e39597bcd690a082280848b5b51e2))
+* move the transcript language menu into the tab row ([7a2d675](https://github.com/ariso-ai/oats/commit/7a2d67594f2ff6cb20445b3095810c1352c100db))
+* require Apple Intelligence for transcript translation ([3467651](https://github.com/ariso-ai/oats/commit/3467651ef8a6b310dc1798e1022715b7381634f7))
+* set transcript translations apart from the original ([f8d921a](https://github.com/ariso-ai/oats/commit/f8d921af8067ad108c3c74a077ec5e9ef6395ce7))
+* stream a live transcript while recording with a local speech model ([fadbad5](https://github.com/ariso-ai/oats/commit/fadbad55b9cb8ae1e9467841773dc65b8f797075))
+* stream a live transcript while recording with a local speech model ([e21c224](https://github.com/ariso-ai/oats/commit/e21c224f17000121f7df8c790fcdd99b172d41f0))
+* **theme:** Appearance setting with a native macOS theme ([ecd1c8f](https://github.com/ariso-ai/oats/commit/ecd1c8f291d68f48f9075444bca8e2c010470f1c))
+
+
+### Bug Fixes
+
+* **ci:** match CodeRabbit's icon severity badges in apply-fixes ([dc56333](https://github.com/ariso-ai/oats/commit/dc56333a82a894185c577d98ab80c8e7e3eaf4d1))
+* **ci:** match CodeRabbit's icon severity badges in apply-fixes ([197bd89](https://github.com/ariso-ai/oats/commit/197bd893783e68f103bb539d66a02bb0e46cfe31))
+* **deps:** bump zip to 9.0.5 (GHSA-m665-v7pm-7grj) ([c6d081c](https://github.com/ariso-ai/oats/commit/c6d081cf3abd5e4d7f944418e293308d7509b109))
+* **deps:** bump zip to 9.0.5 (GHSA-m665-v7pm-7grj) ([729826a](https://github.com/ariso-ai/oats/commit/729826a67c4f22881c0a2541526167ac674cb7a9))
+* keep the Transcript tab open and the tab row still while recording ([4c7e6c8](https://github.com/ariso-ai/oats/commit/4c7e6c8e8c453aba41405478424c3f2a8cf8b66b))
+* **theme:** apply CodeRabbit review on [#538](https://github.com/ariso-ai/oats/issues/538) ([cf52898](https://github.com/ariso-ai/oats/commit/cf52898a1083fa3707f087987fabb52386413eee))
+* **theme:** don't hold timed prompts' mount on the theme read ([71790dc](https://github.com/ariso-ai/oats/commit/71790dca7489a106e81bf366e651a09b5efd253f))
+* **theme:** Finder-style gray Start recording button under macOS ([b2a71a7](https://github.com/ariso-ai/oats/commit/b2a71a7c9c6a960ed4b275f11d8c1db9e0b39b1a))
+* **theme:** readable 11px status text in macOS light Settings ([b2a6171](https://github.com/ariso-ai/oats/commit/b2a61711667510f50bdf47ecdc4d08f9ba222cba))
+* **theme:** reconcile the theme picker with the last saved theme ([1e7aa9c](https://github.com/ariso-ai/oats/commit/1e7aa9ccf0bedce009aa0b26c283d20ad5b3e5ec))
+* **windows:** wrap wasapi deinitialize in unsafe for wasapi 0.28 ([2bcf0a4](https://github.com/ariso-ai/oats/commit/2bcf0a47597e68f162133ddc23e3975854a94906))
+
 ## [0.29.0](https://github.com/ariso-ai/oats/compare/v0.28.0...v0.29.0) (2026-11-29)
 
 
