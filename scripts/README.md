@@ -113,13 +113,15 @@ successful silent uninstall.
 `verify-tauri-updater-signature.ps1` independently validates the updater
 signature with the pinned official minisign binary.
 
-`prepare-windows-nsis-template.ps1` downloads the official Tauri 2.11.4 NSIS
-template, verifies its pinned SHA-256, and applies the WiX/MSI-to-NSIS
-migration fix in the system temp directory. This avoids checking a generated
+`prepare-windows-nsis-template.ps1` downloads the official Tauri 2.13.1 NSIS
+template and its reinstall page, verifies their pinned SHA-256 hashes, and
+inlines the page with the WiX/MSI-to-NSIS migration fix applied, all in the
+system temp directory. This avoids checking a generated
 third-party template into Git while ensuring a legacy MSI and a newer NSIS
 install can coexist during migration. The script deliberately fails when the
 installed Tauri CLI version changes so the patch must be reviewed during an
-upgrade.
+upgrade. Desktop CI runs it on every pull request, so a CLI bump fails there
+rather than in the release workflow.
 
 The Windows NSIS hook at `src-tauri/windows/installer/nsis-hooks.nsh` removes
 only `%USERPROFILE%\.ariso\models` when the user selects **Delete app data**.

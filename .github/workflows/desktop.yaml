@@ -162,6 +162,13 @@ jobs:
       - name: Test frontend
         run: npm test
 
+      # Installers are only built at release time, so without this a Tauri CLI
+      # bump that outdates the pinned NSIS template patch would merge green.
+      - name: Verify Windows NSIS template patch
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare-windows-nsis-template.ps1 -OutputPath (Join-Path ([System.IO.Path]::GetTempPath()) "oats-nsis-check.nsi")
+
       - name: Build frontend
         run: npm run vite:build
 
