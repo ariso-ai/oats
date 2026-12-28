@@ -34,6 +34,10 @@ const SILENCE_RMS: f32 = 100.0;
 const PAUSE_RATIO: f32 = 0.12;
 /// Silence that ends a stretch of speech (0.6 s).
 const PAUSE_FRAMES: usize = 6;
+/// Loud frames a finished piece needs to count as speech. A lone blip in room
+/// noise is one frame; even a short quiet word ("Yes", "Hi") is three or more.
+/// Some models invent text ("The.") for near-silence, so blips aren't sent.
+const MIN_SPEECH_FRAMES: usize = 2;
 /// Speech without a pause is cut here (12 s), at the quietest recent frame.
 /// Also bounds each request inside Parakeet's single 15 s window.
 const MAX_FRAMES: usize = 120;
@@ -124,52 +128,61 @@ impl Segmenter {
     /// The next piece worth transcribing, or `None` until more audio arrives.
     /// `closed` means no more will: whatever speech is left is final.
     fn next(&mut self, closed: bool) -> Option<Piece> {
-        // Judged by the absolute floor only: relative to a loud voice later in
-        // the buffer, a quiet one speaking first would be thrown away.
-        let Some(first_speech) = self.levels.iter().position(|&l| l >= SILENCE_RMS) else {
-            self.drop_frames(self.levels.len().saturating_sub(LEAD_FRAMES));
-            return None;
-        };
-        self.drop_frames(first_speech.saturating_sub(LEAD_FRAMES));
+        // Each pass either returns or discards a blip too short to be speech,
+        // so the audio behind it is still judged in this call.
+        'pieces: loop {
+            // Judged by the absolute floor only: relative to a loud voice later
+            // in the buffer, a quiet one speaking first would be thrown away.
+            let Some(first_speech) = self.levels.iter().position(|&l| l >= SILENCE_RMS) else {
+                self.drop_frames(self.levels.len().saturating_sub(LEAD_FRAMES));
+                return None;
+            };
+            self.drop_frames(first_speech.saturating_sub(LEAD_FRAMES));
 
-        let window = &self.levels[..self.levels.len().min(MAX_FRAMES)];
-        let loudest = window.iter().copied().fold(0.0, f32::max);
-        let threshold = SILENCE_RMS.max(loudest * PAUSE_RATIO);
-        let mut spoken = false;
-        let mut quiet = 0;
-        for (i, &level) in window.iter().enumerate() {
-            if level >= threshold {
-                spoken = true;
-                quiet = 0;
-            } else {
-                quiet += 1;
-                if spoken && quiet == PAUSE_FRAMES {
-                    // Cut mid-pause, leaving silence on both sides.
-                    return Some(self.take(i + 1 - PAUSE_FRAMES / 2));
+            let window = &self.levels[..self.levels.len().min(MAX_FRAMES)];
+            let loudest = window.iter().copied().fold(0.0, f32::max);
+            let threshold = SILENCE_RMS.max(loudest * PAUSE_RATIO);
+            let mut loud = 0;
+            let mut quiet = 0;
+            for (i, &level) in window.iter().enumerate() {
+                if level >= threshold {
+                    loud += 1;
+                    quiet = 0;
+                } else {
+                    quiet += 1;
+                    if loud > 0 && quiet == PAUSE_FRAMES {
+                        // Cut mid-pause, leaving silence on both sides.
+                        let cut = i + 1 - PAUSE_FRAMES / 2;
+                        if loud < MIN_SPEECH_FRAMES {
+                            self.drop_frames(cut);
+                            continue 'pieces;
+                        }
+                        return Some(self.take(cut));
+                    }
                 }
             }
-        }
 
-        if window.len() == MAX_FRAMES {
-            let from = MAX_FRAMES - CUT_SEARCH_FRAMES;
-            let quietest = (from..MAX_FRAMES)
-                .min_by(|&a, &b| window[a].total_cmp(&window[b]))
-                .unwrap_or(MAX_FRAMES - 1);
-            return Some(self.take(quietest + 1));
+            if window.len() == MAX_FRAMES {
+                let from = MAX_FRAMES - CUT_SEARCH_FRAMES;
+                let quietest = (from..MAX_FRAMES)
+                    .min_by(|&a, &b| window[a].total_cmp(&window[b]))
+                    .unwrap_or(MAX_FRAMES - 1);
+                return Some(self.take(quietest + 1));
+            }
+            if closed {
+                let piece = self.peek(self.pending.len(), true);
+                self.start = piece.end;
+                self.last_partial = 0;
+                self.pending.clear();
+                self.levels.clear();
+                return (loud >= MIN_SPEECH_FRAMES).then_some(piece);
+            }
+            if self.pending.len() >= self.last_partial + PARTIAL_STEP {
+                self.last_partial = self.pending.len();
+                return Some(self.peek(self.pending.len(), false));
+            }
+            return None;
         }
-        if closed {
-            let piece = self.peek(self.pending.len(), true);
-            self.start = piece.end;
-            self.last_partial = 0;
-            self.pending.clear();
-            self.levels.clear();
-            return Some(piece);
-        }
-        if self.pending.len() >= self.last_partial + PARTIAL_STEP {
-            self.last_partial = self.pending.len();
-            return Some(self.peek(self.pending.len(), false));
-        }
-        None
     }
 }
 
@@ -610,6 +623,71 @@ mod tests {
         assert!(piece.is_final);
         assert_eq!(piece.samples.len(), tone(1.05, 0).len());
         assert_eq!(s.next(true), None);
+    }
+
+    fn blip_in_silence() -> Segmenter {
+        let mut s = Segmenter::default();
+        s.push(&tone(2.0, 0));
+        s.push(&tone(0.1, 150));
+        s.push(&tone(1.0, 0));
+        s
+    }
+
+    #[test]
+    fn a_lone_blip_in_silence_is_never_transcribed() {
+        let mut s = blip_in_silence();
+        assert_eq!(s.next(false), None);
+        assert_eq!(s.next(true), None);
+
+        let mut s = blip_in_silence();
+        assert_eq!(s.next(true), None, "closing doesn't send it either");
+
+        let mut s = Segmenter::default();
+        s.push(&tone(2.0, 0));
+        s.push(&tone(0.1, 150));
+        s.push(&tone(0.3, 0));
+        assert_eq!(s.next(false), None);
+        assert_eq!(s.next(true), None, "nor a blip cut short by the close");
+    }
+
+    #[test]
+    fn blips_spread_through_a_long_silence_are_dropped_and_released() {
+        let mut s = Segmenter::default();
+        for _ in 0..60 {
+            s.push(&tone(0.1, 150));
+            s.push(&tone(0.9, 0));
+        }
+        assert_eq!(s.next(false), None);
+        assert!(s.pending.len() <= SAMPLE_RATE, "pending kept {}", s.pending.len());
+        assert_eq!(s.next(true), None);
+    }
+
+    #[test]
+    fn speech_after_a_discarded_blip_is_still_returned_in_place() {
+        // Quiet enough (threshold stays at SILENCE_RMS) that the blip counts as
+        // loud and is discarded, rather than absorbed as lead-in silence.
+        let mut s = blip_in_silence();
+        s.push(&tone(2.0, 500));
+        s.push(&tone(1.0, 0));
+        let piece = s.next(false).unwrap();
+        assert!(piece.is_final);
+        assert!((seconds(piece.start) - 2.8).abs() < 0.01, "start {}", seconds(piece.start));
+        assert!((seconds(piece.end) - 5.4).abs() < 0.01, "end {}", seconds(piece.end));
+        assert_eq!(s.next(false), None);
+    }
+
+    #[test]
+    fn a_short_quiet_word_is_still_transcribed() {
+        let mut s = Segmenter::default();
+        s.push(&tone(2.0, 0));
+        s.push(&tone(0.3, 300));
+        s.push(&tone(1.0, 0));
+        assert!(s.next(false).unwrap().is_final);
+
+        let mut s = Segmenter::default();
+        s.push(&tone(2.0, 0));
+        s.push(&tone(0.3, 300));
+        assert!(s.next(true).unwrap().is_final);
     }
 
     #[test]
