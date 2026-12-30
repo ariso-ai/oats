@@ -840,6 +840,9 @@ async function closeWindow() {
 }
 
 async function handleAutoStop() {
+  // The monitor stops for the call it detected, even if that prompt was
+  // dismissed. A manual recording isn't tied to that call, so it keeps running.
+  if (!isAuto) return;
   if (captureStarting) {
     pendingAutoStop = true;
     return;
