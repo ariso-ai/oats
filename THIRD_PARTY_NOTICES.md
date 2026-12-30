@@ -1,15 +1,16 @@
 # Third-party notices
 
-oats can download and use the components below for its on-device speech model
-("TinyASR en-ru-uk"). They are downloaded only after you opt in under
-Settings > On-device models.
+oats's on-device speech model ("TinyASR en-ru-uk") uses the components below. The
+model files are downloaded only after you opt in under Settings > On-device models;
+the TinyASR library ships inside oats's macOS speech sidecar.
 
 ## TinyASR (library and model)
 
 - **What it is:** the TinyASR speech recognition C library and the `en-ru-uk` model.
-- **How oats uses it:** the library is built from source and statically linked into
-  oats's `ariso-stt` sidecar. The model files `en-ru-uk.tzf`, `tinylid.bin`, and
-  `LICENSE` are downloaded on opt-in and run locally.
+- **How oats uses it:** a static library built from the library source revision below
+  is linked into the macOS speech sidecar (`ariso-stt`). The downloaded model bundle
+  (`en-ru-uk.tzf`, `silero_vad.onnx`, `tinylid.bin`, and `LICENSE`) is fetched on
+  opt-in and runs locally. `silero_vad.onnx` is licensed separately; see Silero VAD below.
 - **Library source:** `dkaraush/tinyasr` @ `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`
 - **Model weights:** `TelegramMessenger/TinyASR` @ `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`
 - **License:** Apache License 2.0. The full text, as shipped with the model, follows.
@@ -228,7 +229,7 @@ Settings > On-device models.
 
 - **What it is:** the voice activity detection model `silero_vad.onnx`, from
   `snakers4/silero-vad`.
-- **How oats uses it:** downloaded on opt-in together with the TinyASR model and run
+- **How oats uses it:** downloaded on opt-in as part of the TinyASR model bundle and run
   locally to detect speech.
 - **License:** MIT License.
 
