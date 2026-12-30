@@ -675,7 +675,7 @@ struct ModelBundle {
 }
 
 /// The FluidAudio diarizer every macOS speech model shares — Parakeet and
-/// Qwen3-ASR both assign speakers with it, so it lives in its own function
+/// Qwen3-ASR and TinyASR all assign speakers with it, so it lives in its own function
 /// rather than being duplicated across bundle lists.
 fn macos_diarizer_bundle() -> ModelBundle {
     ModelBundle {
@@ -731,13 +731,32 @@ fn macos_qwen3_bundles() -> Vec<ModelBundle> {
     ]
 }
 
+const TINYASR_DIR: &str = "tinyasr-en-ru-uk";
+
+/// TinyASR (en/ru/uk) is one self-contained bundle (model, VAD, language ID);
+/// the shared FluidAudio diarizer assigns speakers.
+fn macos_tinyasr_bundles() -> Vec<ModelBundle> {
+    vec![
+        ModelBundle {
+            folder: TINYASR_DIR.into(),
+            prefix: "0b8ad96c026b".into(),
+            install_path: TINYASR_DIR.into(),
+            manifest_sha256: "052305f93f2a924a813ed9a280f137a45f5149af18cbeab77647923c6a5fa946"
+                .into(),
+            files: None,
+        },
+        macos_diarizer_bundle(),
+    ]
+}
+
 /// This speech model's install bundles on the current platform. Windows ships
-/// only Parakeet; Qwen3-ASR is macOS-only (see `SpeechModelId::is_available`).
+/// only Parakeet; Qwen3-ASR and TinyASR are macOS-only (see `SpeechModelId::is_available`).
 fn speech_bundles(model: SpeechModelId) -> Vec<ModelBundle> {
     match model {
         SpeechModelId::Parakeet if cfg!(target_os = "windows") => windows_stt_bundles(),
         SpeechModelId::Parakeet => macos_stt_bundles(),
         SpeechModelId::Qwen3Asr => macos_qwen3_bundles(),
+        SpeechModelId::TinyAsrEnRuUk => macos_tinyasr_bundles(),
     }
 }
 
@@ -1061,6 +1080,11 @@ fn speech_marker_path(root: &Path, model: SpeechModelId) -> Option<PathBuf> {
                 .join(QWEN3_ASR_DIR)
                 .join(".complete"),
         ),
+        SpeechModelId::TinyAsrEnRuUk => Some(
+            crate::storage::models_dir(root)
+                .join(TINYASR_DIR)
+                .join(".complete"),
+        ),
     }
 }
 
@@ -1314,6 +1338,104 @@ mod tests {
         write_speech_marker(root, SpeechModelId::Qwen3Asr).unwrap();
     }
 
+    #[cfg(target_os = "macos")]
+    fn install_tinyasr(root: &Path, bytes_each: usize) {
+        for bundle in speech_bundles(SpeechModelId::TinyAsrEnRuUk) {
+            write_bytes(
+                &crate::storage::models_dir(root)
+                    .join(&bundle.install_path)
+                    .join("w.bin"),
+                bytes_each,
+            );
+        }
+        write_speech_marker(root, SpeechModelId::TinyAsrEnRuUk).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tinyasr_ready_requires_its_current_marker() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_tinyasr(tmp.path(), 4);
+        assert!(speech_is_ready(tmp.path(), SpeechModelId::TinyAsrEnRuUk));
+        let marker = speech_marker_path(tmp.path(), SpeechModelId::TinyAsrEnRuUk).unwrap();
+        assert!(marker.ends_with("tinyasr-en-ru-uk/.complete"));
+        std::fs::write(marker, "stale").unwrap();
+        assert!(!speech_is_ready(tmp.path(), SpeechModelId::TinyAsrEnRuUk));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn other_installs_leave_tinyasr_not_ready() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_parakeet(tmp.path(), 4);
+        assert!(speech_is_ready(tmp.path(), SpeechModelId::Parakeet));
+        assert!(!speech_is_ready(tmp.path(), SpeechModelId::TinyAsrEnRuUk));
+        let tmp = tempfile::tempdir().unwrap();
+        install_qwen3(tmp.path(), 4);
+        assert!(speech_is_ready(tmp.path(), SpeechModelId::Qwen3Asr));
+        assert!(!speech_is_ready(tmp.path(), SpeechModelId::TinyAsrEnRuUk));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn deleting_tinyasr_keeps_the_diarizer_qwen3_needs() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_tinyasr(tmp.path(), 4);
+        install_qwen3(tmp.path(), 4);
+        delete_speech_model(tmp.path(), SpeechModelId::TinyAsrEnRuUk).unwrap();
+        let models = crate::storage::models_dir(tmp.path());
+        assert!(!models.join("tinyasr-en-ru-uk").exists());
+        assert!(models.join("speaker-diarization").exists());
+        assert!(!speech_is_ready(tmp.path(), SpeechModelId::TinyAsrEnRuUk));
+        assert!(speech_is_ready(tmp.path(), SpeechModelId::Qwen3Asr));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn deleting_the_last_tinyasr_removes_the_diarizer() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_tinyasr(tmp.path(), 4);
+        delete_speech_model(tmp.path(), SpeechModelId::TinyAsrEnRuUk).unwrap();
+        let models = crate::storage::models_dir(tmp.path());
+        assert!(!models.join("tinyasr-en-ru-uk").exists());
+        assert!(!models.join("speaker-diarization").exists());
+    }
+
+    #[test]
+    fn tinyasr_pins_match_the_issue() {
+        let bundles = macos_tinyasr_bundles();
+        assert_eq!(TINYASR_DIR, "tinyasr-en-ru-uk");
+        assert_eq!(bundles.len(), 2);
+        let b = &bundles[0];
+        assert_eq!(b.folder, "tinyasr-en-ru-uk");
+        assert_eq!(b.install_path, "tinyasr-en-ru-uk");
+        assert_eq!(b.prefix, "0b8ad96c026b");
+        assert_eq!(
+            b.manifest_sha256,
+            "052305f93f2a924a813ed9a280f137a45f5149af18cbeab77647923c6a5fa946"
+        );
+        assert!(b.files.is_none());
+        assert_eq!(bundles[1].folder, macos_diarizer_bundle().folder);
+        assert_eq!(bundles[1].manifest_sha256, macos_diarizer_bundle().manifest_sha256);
+        for b in &bundles {
+            assert_eq!(b.prefix.len(), 12);
+            assert_eq!(b.manifest_sha256.len(), 64);
+            assert!(b.manifest_sha256.bytes().all(|c| c.is_ascii_hexdigit()));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tinyasr_size_counts_the_shared_diarizer() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_tinyasr(tmp.path(), 10);
+        let marker_bytes = speech_model_version(SpeechModelId::TinyAsrEnRuUk).len() as u64;
+        assert_eq!(
+            speech_model_size(tmp.path(), SpeechModelId::TinyAsrEnRuUk),
+            Some(20 + marker_bytes)
+        );
+    }
+
     #[test]
     fn parakeet_manifest_install_stays_ready() {
         // An install from before per-model readiness has only manifest.json.
@@ -1410,6 +1532,10 @@ mod tests {
         crate::speech_model::set_selected(SpeechModelId::Qwen3Asr);
         assert!(!local_models_ready(tmp.path()));
         assert_eq!(status(tmp.path()).state, "not_downloaded");
+        crate::speech_model::set_selected(SpeechModelId::TinyAsrEnRuUk);
+        assert!(!local_models_ready(tmp.path()));
+        install_tinyasr(tmp.path(), 4);
+        assert!(local_models_ready(tmp.path()));
         crate::speech_model::set_selected(previous);
     }
 
@@ -1838,6 +1964,21 @@ mod tests {
                 m.install_path
             );
         }
+    }
+
+    // Hits the network (downloads TinyASR from R2). Run with
+    // `cargo test tinyasr_r2_download_smoke -- --ignored`.
+    #[tokio::test]
+    #[ignore = "network: downloads the TinyASR model from the R2 CDN"]
+    async fn tinyasr_r2_download_smoke() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let tmp = tempfile::tempdir().unwrap();
+        let bundles = macos_tinyasr_bundles();
+        download_model_bundles(MODELS_CDN_BASE, tmp.path(), &bundles, &|_| {})
+            .await
+            .unwrap();
+        let tzf = tmp.path().join("tinyasr-en-ru-uk/en-ru-uk.tzf");
+        assert_eq!(std::fs::metadata(tzf).unwrap().len(), 38_257_705);
     }
 
     #[tokio::test]

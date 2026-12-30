@@ -1651,6 +1651,13 @@ mod tests {
     }
 
     #[test]
+    fn tinyasr_argv_names_the_model() {
+        let args = transcribe_args(Path::new("/a.mp3"), Path::new("/m"), crate::speech_model::SpeechModelId::TinyAsrEnRuUk);
+        let args: Vec<_> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args, ["--audio", "/a.mp3", "--models", "/m", "--format", "json", "--asr-model", "tinyasr-en-ru-uk"]);
+    }
+
+    #[test]
     fn qwen3_argv_names_the_model() {
         let args = transcribe_args(Path::new("/a.mp3"), Path::new("/m"), crate::speech_model::SpeechModelId::Qwen3Asr);
         let args: Vec<_> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();

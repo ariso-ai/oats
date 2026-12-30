@@ -628,6 +628,10 @@ mod tests {
             args(SpeechModelId::Qwen3Asr),
             ["live", "--models", "/m", "--asr-model", "qwen3-asr-0.6b-4bit"]
         );
+        assert_eq!(
+            args(SpeechModelId::TinyAsrEnRuUk),
+            ["live", "--models", "/m", "--asr-model", "tinyasr-en-ru-uk"]
+        );
     }
 
     /// Runs a session against a scripted sidecar: `replies[i]` answers frame i.
