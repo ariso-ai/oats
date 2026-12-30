@@ -140,6 +140,19 @@ public enum TinyASRRecovery {
         return detected
     }
 
+    /// Words of a recognition that had `padSeconds` of silence before (and
+    /// after) the audio, moved to the audio's own time: the pad subtracted,
+    /// then clamped to `[0, duration]` with `start <= end`.
+    public static func unpad(_ words: [TinyWord], padSeconds: Double, duration: Double)
+        -> [TinyWord]
+    {
+        clamp(
+            words.map {
+                TinyWord(text: $0.text, start: $0.start - padSeconds, end: $0.end - padSeconds)
+            },
+            duration: duration)
+    }
+
     static func clamp(_ words: [TinyWord], duration: Double) -> [TinyWord] {
         words.map {
             let start = min(max(0, $0.start), duration)

@@ -128,6 +128,33 @@ final class TinyASRRecoveryTests: XCTestCase {
         XCTAssertEqual(words[0].start, 1.9, accuracy: 1e-9)
     }
 
+    func testUnpadShiftsBackByPad() {
+        let words = TinyASRRecovery.unpad(
+            [TinyWord(text: "Hi.", start: 1.0, end: 1.4)], padSeconds: 1, duration: 3)
+        XCTAssertEqual(words.count, 1)
+        XCTAssertEqual(words[0].text, "Hi.")
+        XCTAssertEqual(words[0].start, 0.0, accuracy: 1e-9)
+        XCTAssertEqual(words[0].end, 0.4, accuracy: 1e-9)
+    }
+
+    func testUnpadClampsLeadingPadToZero() {
+        let words = TinyASRRecovery.unpad(
+            [TinyWord(text: "uh", start: 0.5, end: 0.8)], padSeconds: 1, duration: 3)
+        XCTAssertEqual(words[0].start, 0)
+        XCTAssertEqual(words[0].end, 0)
+    }
+
+    func testUnpadClampsTrailingPadToDuration() {
+        let words = TinyASRRecovery.unpad(
+            [TinyWord(text: "end.", start: 3.6, end: 4.2)], padSeconds: 1, duration: 2)
+        XCTAssertEqual(words[0].start, 2.0, accuracy: 1e-9)
+        XCTAssertEqual(words[0].end, 2.0, accuracy: 1e-9)
+        let straddling = TinyASRRecovery.unpad(
+            [TinyWord(text: "so", start: 2.8, end: 3.5)], padSeconds: 1, duration: 2)
+        XCTAssertEqual(straddling[0].start, 1.8, accuracy: 1e-9)
+        XCTAssertEqual(straddling[0].end, 2.0, accuracy: 1e-9)
+    }
+
     func testGapsBetweenWords() {
         let words = [
             TinyWord(text: "a", start: 0.0, end: 0.4),

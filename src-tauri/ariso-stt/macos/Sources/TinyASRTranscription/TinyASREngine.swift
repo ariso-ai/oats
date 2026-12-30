@@ -5,13 +5,16 @@ import Foundation
 public enum TinyASRError: Error, CustomStringConvertible {
     /// A model file the host should have installed is not there.
     case missingFile(String)
-    /// The library rejected a model file or a recognition (its reason).
+    /// The library rejected a model file (its reason).
     case loadFailed(String)
+    /// A recognition could not start or returned unreadable output.
+    case recognitionFailed(String)
 
     public var description: String {
         switch self {
         case .missingFile(let path): return "tinyasr model file missing: \(path)"
         case .loadFailed(let reason): return "tinyasr load failed: \(reason)"
+        case .recognitionFailed(let reason): return "tinyasr recognition failed: \(reason)"
         }
     }
 }
@@ -94,10 +97,13 @@ public final class TinyASREngine: TinyRecognizer, SpeechMeter {
     public func recognize(_ samples: ArraySlice<Float>, language: String, padSeconds: Double) throws
         -> [TinyWord]
     {
+        // Nothing to recognize; also never hands the library a NULL buffer.
+        guard !samples.isEmpty else { return [] }
         var err = [CChar](repeating: 0, count: 512)
         // beam 0: the library default (4); greedy drops far more speech.
         guard let file = tinyasr_file_new(models, language, 0, &err, err.count) else {
-            throw TinyASRError.loadFailed(Self.reason(err, or: "cannot recognize in \(language)"))
+            throw TinyASRError.recognitionFailed(
+                Self.reason(err, or: "cannot recognize in \(language)"))
         }
         defer { tinyasr_file_free(file) }
 
@@ -124,13 +130,12 @@ public final class TinyASREngine: TinyRecognizer, SpeechMeter {
         drain()
         tinyasr_file_finish(file)
         drain()
-        if let decodeError { throw TinyASRError.loadFailed("bad recognizer output: \(decodeError)") }
-
-        return words.map {
-            TinyWord(
-                text: $0.text, start: max(0, $0.start - padSeconds),
-                end: max(0, $0.end - padSeconds))
+        if let decodeError {
+            throw TinyASRError.recognitionFailed("unreadable recognizer output: \(decodeError)")
         }
+
+        return TinyASRRecovery.unpad(
+            words, padSeconds: padSeconds, duration: Double(samples.count) / Self.sampleRate)
     }
 
     public func speechSeconds(_ samples: ArraySlice<Float>) -> Double {

@@ -51,6 +51,7 @@ enum LiveServer {
             // Keep the last detected language while a piece holds no speech.
             var language = "en"
             transcribe = { samples in
+                guard !samples.isEmpty else { return "" }
                 language = engine.detectLanguage(samples[...], fallback: language)
                 return try TinyASRRecovery.transcribe(
                     samples: samples, language: language, recognizer: engine, meter: engine

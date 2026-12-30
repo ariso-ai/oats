@@ -18,6 +18,21 @@ final class TinyASRIntegrationTests: XCTestCase {
         }
     }
 
+    func testRecognitionFailedDescription() {
+        XCTAssertEqual(
+            "\(TinyASRError.recognitionFailed("no such language: xx"))",
+            "tinyasr recognition failed: no such language: xx")
+    }
+
+    func testEmptySliceRecognizesNothing() throws {
+        guard let models = ProcessInfo.processInfo.environment["ARISO_TINYASR_MODELS"] else {
+            throw XCTSkip("set ARISO_TINYASR_MODELS to run against the real model")
+        }
+        let engine = try TinyASREngine(modelDir: URL(fileURLWithPath: models))
+        XCTAssertEqual(try engine.recognize([], language: "en", padSeconds: 1), [])
+        XCTAssertEqual(engine.speechSeconds([]), 0)
+    }
+
     func testLeadingSpeechRecognized() throws {
         guard let models = ProcessInfo.processInfo.environment["ARISO_TINYASR_MODELS"] else {
             throw XCTSkip("set ARISO_TINYASR_MODELS to run against the real model")
@@ -32,7 +47,7 @@ final class TinyASRIntegrationTests: XCTestCase {
             samples: samples, language: language, recognizer: engine, meter: engine)
         let text = words.map(\.text).joined(separator: " ")
         XCTAssertTrue(text.lowercased().hasPrefix("hi"), text)
-        XCTAssertLessThan(words[0].start, 0.5, "\(words)")
+        XCTAssertLessThan(try XCTUnwrap(words.first).start, 0.5, "\(words)")
         XCTAssertTrue(text.lowercased().contains("hear"), text)
     }
 
