@@ -1,7 +1,7 @@
 # Third-party notices
 
 oats's on-device speech model ("TinyASR en-ru-uk") uses the components below. The
-model files are downloaded only after you opt in under Settings > On-device models;
+model files are downloaded only after you opt in under Settings > AI Models;
 the TinyASR library ships inside oats's macOS speech sidecar.
 
 ## TinyASR (library and model)
