@@ -96,6 +96,8 @@ Sensitive conversation? Switch the backend to **Local** and oats does *everythin
 
 No login, no upload — your audio, transcripts, and notes never leave your machine. There's a one-time download for the models: open **Settings → On-device models** and install the **speech model** and **language model** (each shows a green tick when ready). After that, oats works completely offline.
 
+Third-party components used by the on-device speech model are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 Everything is stored locally under `~/.ariso/recordings/`:
 
 | File            | Contents                          |
