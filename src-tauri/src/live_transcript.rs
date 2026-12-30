@@ -34,8 +34,9 @@ const SILENCE_RMS: f32 = 100.0;
 const PAUSE_RATIO: f32 = 0.12;
 /// Silence that ends a stretch of speech (0.6 s).
 const PAUSE_FRAMES: usize = 6;
-/// Loud frames a finished piece needs to count as speech. A lone blip in room
-/// noise is one frame; even a short quiet word ("Yes", "Hi") is three or more.
+/// Frames at or above `SILENCE_RMS` a finished piece needs to count as speech.
+/// Not judged by `PAUSE_RATIO`: a click would hide quiet speech beside it.
+/// A lone blip is one frame; even a short quiet word ("Yes", "Hi") is three or more.
 /// Some models invent text ("The.") for near-silence, so blips aren't sent.
 const MIN_SPEECH_FRAMES: usize = 2;
 /// Speech without a pause is cut here (12 s), at the quietest recent frame.
@@ -125,6 +126,12 @@ impl Segmenter {
         }
     }
 
+    /// Whether the first `frames` frames hold more sound than a lone blip.
+    fn has_speech(&self, frames: usize) -> bool {
+        let audible = self.levels[..frames].iter().filter(|&&l| l >= SILENCE_RMS).count();
+        audible >= MIN_SPEECH_FRAMES
+    }
+
     /// The next piece worth transcribing, or `None` until more audio arrives.
     /// `closed` means no more will: whatever speech is left is final.
     fn next(&mut self, closed: bool) -> Option<Piece> {
@@ -142,18 +149,18 @@ impl Segmenter {
             let window = &self.levels[..self.levels.len().min(MAX_FRAMES)];
             let loudest = window.iter().copied().fold(0.0, f32::max);
             let threshold = SILENCE_RMS.max(loudest * PAUSE_RATIO);
-            let mut loud = 0;
+            let mut spoken = false;
             let mut quiet = 0;
             for (i, &level) in window.iter().enumerate() {
                 if level >= threshold {
-                    loud += 1;
+                    spoken = true;
                     quiet = 0;
                 } else {
                     quiet += 1;
-                    if loud > 0 && quiet == PAUSE_FRAMES {
+                    if spoken && quiet == PAUSE_FRAMES {
                         // Cut mid-pause, leaving silence on both sides.
                         let cut = i + 1 - PAUSE_FRAMES / 2;
-                        if loud < MIN_SPEECH_FRAMES {
+                        if !self.has_speech(cut) {
                             self.drop_frames(cut);
                             continue 'pieces;
                         }
@@ -170,12 +177,13 @@ impl Segmenter {
                 return Some(self.take(quietest + 1));
             }
             if closed {
+                let has_speech = self.has_speech(self.levels.len());
                 let piece = self.peek(self.pending.len(), true);
                 self.start = piece.end;
                 self.last_partial = 0;
                 self.pending.clear();
                 self.levels.clear();
-                return (loud >= MIN_SPEECH_FRAMES).then_some(piece);
+                return has_speech.then_some(piece);
             }
             if self.pending.len() >= self.last_partial + PARTIAL_STEP {
                 self.last_partial = self.pending.len();
@@ -688,6 +696,29 @@ mod tests {
         s.push(&tone(2.0, 0));
         s.push(&tone(0.3, 300));
         assert!(s.next(true).unwrap().is_final);
+    }
+
+    #[test]
+    fn quiet_speech_beside_a_loud_click_is_still_transcribed() {
+        // The click lifts the pause threshold to 600, above the speech.
+        let mut s = Segmenter::default();
+        s.push(&tone(3.0, 300));
+        s.push(&tone(0.1, 5000));
+        s.push(&tone(1.0, 0));
+        let piece = s.next(false).expect("speech before a pause");
+        assert!(piece.is_final);
+        assert_eq!(piece.start, 0);
+        assert!((seconds(piece.end) - 3.4).abs() < 0.01, "end {}", seconds(piece.end));
+    }
+
+    #[test]
+    fn quiet_speech_beside_a_loud_click_survives_the_close() {
+        let mut s = Segmenter::default();
+        s.push(&tone(3.0, 300));
+        s.push(&tone(0.1, 5000));
+        let piece = s.next(true).expect("speech cut short by the close");
+        assert!(piece.is_final);
+        assert_eq!((piece.start, seconds(piece.end)), (0, 3.1));
     }
 
     #[test]
