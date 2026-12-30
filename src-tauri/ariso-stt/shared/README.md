@@ -28,6 +28,23 @@ host never passes the flag there. On first load the macOS sidecar writes a
 `vocab.json`/`merges.txt`, atomic write, no network), so those directories must
 be writable and host integrity/size checks must tolerate the extra file.
 
+The macOS sidecar also accepts `tinyasr-en-ru-uk` (TinyASR, a prebuilt C
+library linked as the `CTinyASR` SwiftPM binary target), for one-shot and
+`live`. It loads `en-ru-uk.tzf` (recognizer), `silero_vad.onnx` (voice
+activity) and `tinylid.bin` (language identification) from
+`<models>/tinyasr-en-ru-uk`, and the diarizer from local files only
+(`<models>/speaker-diarization/{pyannote_segmentation,wespeaker_v2}.mlmodelc`),
+never fetching anything. The language is detected among `en`, `ru` and `uk`
+over the first five minutes (one-shot; `en` when there is no speech) or per
+piece (live; keeps the previous language when a piece has no speech) and
+reported as that code. Each recognition is padded with 1 s of silence and
+stretches between words that still hold speech are re-recognized on their own,
+so short utterances at the start or after a pause are not lost. One-shot output
+is exactly `transcript.schema.json` (string speaker keys, no `participants`). A
+missing file exits non-zero with `tinyasr model file missing: <path>` (or
+`diarizer model missing: <path>`); a file the library rejects exits non-zero
+with `tinyasr load failed: <reason>`.
+
 `windows-models.json` is Windows distribution metadata, shared by the Tauri
 host, native sidecar, publisher, and installer build. It pins model data and the
 llama.cpp runtime separately so downloaded model bundles cannot introduce

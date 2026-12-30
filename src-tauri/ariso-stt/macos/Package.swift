@@ -24,8 +24,18 @@ let package = Package(
                 .product(name: "HuggingFace", package: "swift-huggingface"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
                 .product(name: "MLXAudioSTT", package: "mlx-audio-swift"),
-                .product(name: "MLXAudioCore", package: "mlx-audio-swift")
+                .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
+                "TinyASRTranscription"
             ]
-        )
+        ),
+        // TinyASR (dkaraush/tinyasr @ c2e03f26442a, library API 10): prebuilt
+        // static library, universal arm64 + x86_64, with tinyasr.h / tinylid.h.
+        .binaryTarget(
+            name: "CTinyASR",
+            url: "https://pub-dd2807d512d34e55b8a863f675ea8e6e.r2.dev/libs/tinyasr/c2e03f26442a-universal/TinyASR.xcframework.zip",
+            checksum: "01f726d4da97542d8711cba17b807753114506370350c192a424f42919ad0706"
+        ),
+        .target(name: "TinyASRTranscription", dependencies: ["CTinyASR"]),
+        .testTarget(name: "TinyASRTranscriptionTests", dependencies: ["TinyASRTranscription"])
     ]
 )

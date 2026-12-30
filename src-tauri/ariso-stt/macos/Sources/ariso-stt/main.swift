@@ -6,6 +6,7 @@ import MLXLMCommon
 import MLXHuggingFace
 import HuggingFace
 import Tokenizers
+import TinyASRTranscription
 
 // MARK: - Output contract (must match the Rust `TranscriptResult` deserializer)
 
@@ -26,6 +27,34 @@ struct OutResult: Codable {
     let durationSeconds: Double
     let participants: [OutParticipant]
     let segments: [OutSegment]
+}
+
+/// The TinyASR output: exactly `transcript.schema.json` (string speaker keys,
+/// no participants; the host numbers and labels speakers).
+struct SchemaSegment: Codable {
+    let speaker: String
+    let text: String
+    let start: Double
+    let end: Double
+}
+
+struct SchemaResult: Codable {
+    let language: String
+    let durationSeconds: Double
+    let segments: [SchemaSegment]
+
+    init(_ result: OutResult) {
+        language = result.language
+        durationSeconds = result.durationSeconds
+        segments = result.segments.map {
+            SchemaSegment(speaker: String($0.speaker), text: $0.text, start: $0.start, end: $0.end)
+        }
+    }
+}
+
+/// A clear, user-facing sidecar failure (printed after "transcribe error: ").
+struct SidecarError: Error, CustomStringConvertible {
+    let description: String
 }
 
 // MARK: - IO helpers (ONLY contract JSON on stdout; logs on stderr)
@@ -170,6 +199,47 @@ func mergeTimedWords(
         durationSeconds: duration,
         participants: participants,
         segments: segments)
+}
+
+/// TinyASR words carry their own punctuation and no leading space.
+func renderTinyASR(_ words: [TimedWord]) -> String {
+    words.map { $0.text }.joined(separator: " ")
+}
+
+/// TinyASR one-shot: detect the language among en/ru/uk over the first five
+/// minutes, recognize (silence pad + gap recovery), diarize with models loaded
+/// from local files only, and merge into the schema form. Never fetches.
+func transcribeTinyASR(audio: URL, modelsURL: URL) throws -> SchemaResult {
+    let samples = try AudioConverter().resampleAudioFile(audio)
+    let duration = Double(samples.count) / 16000.0
+
+    let engine = try TinyASREngine(
+        modelDir: modelsURL.appendingPathComponent(TinyASREngine.modelId))
+    let language = engine.detectLanguage(samples.prefix(300 * 16000), fallback: "en")
+    let words = try TinyASRRecovery.transcribe(
+        samples: samples, language: language, recognizer: engine, meter: engine
+    ).map { TimedWord(text: $0.text, start: $0.start, end: $0.end) }
+
+    // Local files only: `downloadIfNeeded` would fetch missing models from
+    // Hugging Face, which offline mode must never do.
+    let diarizerDir = modelsURL.appendingPathComponent("speaker-diarization")
+    let segmentation = diarizerDir.appendingPathComponent("pyannote_segmentation.mlmodelc")
+    let embedding = diarizerDir.appendingPathComponent("wespeaker_v2.mlmodelc")
+    for model in [segmentation, embedding]
+    where !FileManager.default.fileExists(atPath: model.path) {
+        throw SidecarError(description: "diarizer model missing: \(model.path)")
+    }
+    let diarizerModels = try DiarizerModels.load(
+        localSegmentationModel: segmentation, localEmbeddingModel: embedding)
+    let diarizer = DiarizerManager()
+    diarizer.initialize(models: diarizerModels)
+    let diarization = try diarizer.performCompleteDiarization(samples, sampleRate: 16000)
+
+    return SchemaResult(
+        mergeTimedWords(
+            words: words, fullText: renderTinyASR(words), duration: duration,
+            language: language, render: renderTinyASR, diarization: diarization.segments,
+            assignGapWordsToNearestTurn: true))
 }
 
 func mergeSegments(asr: ASRResult, diarization: [TimedSpeakerSegment]) -> OutResult {
@@ -447,7 +517,8 @@ if isNotes {
 }
 
 let asrModel = argValue("--asr-model") ?? "parakeet-tdt-0.6b-v3"
-guard ["parakeet-tdt-0.6b-v3", "qwen3-asr-0.6b-4bit"].contains(asrModel) else {
+guard ["parakeet-tdt-0.6b-v3", "qwen3-asr-0.6b-4bit", TinyASREngine.modelId].contains(asrModel)
+else {
     fail("unknown --asr-model: \(asrModel)")
 }
 
@@ -471,6 +542,12 @@ runToCompletion {
             if audioForTranscription != audioURL {
                 try? FileManager.default.removeItem(at: audioForTranscription)
             }
+        }
+
+        if asrModel == TinyASREngine.modelId {
+            let result = try transcribeTinyASR(audio: audioForTranscription, modelsURL: modelsURL)
+            FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+            return
         }
 
         let result: OutResult
