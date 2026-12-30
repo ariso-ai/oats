@@ -2409,6 +2409,90 @@ describe('SettingsView Qwen3-ASR speech row', () => {
   });
 });
 
+describe('SettingsView TinyASR speech row', () => {
+  const ROW = '[data-test="model-row"]';
+  const MB = 1024 * 1024;
+  const PARAKEET = 'Parakeet TDT 0.6B v3';
+  const TINY = 'TinyASR (English, Russian, Ukrainian)';
+  const ID = 'tinyasr-en-ru-uk';
+
+  const rows = (wrapper: ReturnType<typeof mount>) => wrapper.findAll(ROW);
+  function rowNamed(wrapper: ReturnType<typeof mount>, name: string) {
+    const row = rows(wrapper).find((r) => r.text().includes(name));
+    if (!row) throw new Error(`no model row named ${name}`);
+    return row;
+  }
+  async function mountLocal() {
+    getBackendSetting.mockResolvedValue('local');
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    return wrapper;
+  }
+  const status = (tinyReady: boolean) => ({
+    state: 'ready',
+    llmReady: true,
+    speech: [
+      { id: 'parakeet-tdt-0.6b-v3', ready: true },
+      { id: ID, ready: tinyReady },
+    ],
+  });
+
+  it('installs TinyASR by its own id', async () => {
+    modelStatus.mockResolvedValue(status(false));
+    const wrapper = await mountLocal();
+
+    await rowNamed(wrapper, TINY).get('[data-test="install-model"]').trigger('click');
+    await flushPromises();
+
+    expect(downloadStt).toHaveBeenCalledWith(ID);
+  });
+
+  it('shows its size on its own row', async () => {
+    modelStatus.mockResolvedValue(status(true));
+    modelSizes.mockResolvedValue({
+      notes: null,
+      speech: { 'parakeet-tdt-0.6b-v3': 900 * MB, [ID]: 50 * MB },
+    });
+    const wrapper = await mountLocal();
+
+    expect(rowNamed(wrapper, TINY).get('[data-test="model-size"]').text()).toBe('50 MB');
+    expect(rowNamed(wrapper, PARAKEET).get('[data-test="model-size"]').text()).toBe('900 MB');
+  });
+
+  it('selects TinyASR when its installed row is clicked', async () => {
+    modelStatus.mockResolvedValue(status(true));
+    const wrapper = await mountLocal();
+
+    await rowNamed(wrapper, TINY).trigger('click');
+    await flushPromises();
+
+    expect(setSpeechModelSetting).toHaveBeenCalledWith('speech:tinyasr-en-ru-uk');
+  });
+
+  it('removes TinyASR by its own id once installed', async () => {
+    modelStatus.mockResolvedValue(status(true));
+    const wrapper = await mountLocal();
+
+    await rowNamed(wrapper, TINY).get('[data-test="remove-model"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-test="remove-confirm-ok"]').trigger('click');
+    await flushPromises();
+
+    expect(deleteModel).toHaveBeenCalledWith('speech', ID);
+  });
+
+  it('hides TinyASR when the backend does not offer it', async () => {
+    modelStatus.mockResolvedValue({
+      state: 'ready',
+      llmReady: true,
+      speech: [{ id: 'parakeet-tdt-0.6b-v3', ready: true }],
+    });
+    const wrapper = await mountLocal();
+
+    expect(rows(wrapper).some((r) => r.text().includes('TinyASR'))).toBe(false);
+  });
+});
+
 describe('SettingsView appearance', () => {
   const optionFor = (wrapper: ReturnType<typeof mount>, value: string) =>
     wrapper.find(`[data-test="theme-select"] [data-value="${value}"]`);
