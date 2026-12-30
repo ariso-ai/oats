@@ -6,7 +6,7 @@
 //! `auto-record://stop`.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -181,6 +181,20 @@ mod tests {
             ),
             "/#/waveform?forceNew=1&auto=1"
         );
+    }
+
+    #[test]
+    fn newer_start_or_stop_invalidates_an_in_flight_start() {
+        let mgr = MicMonitorManager::new();
+        let call1 = mgr.bump_generation();
+        assert!(mgr.is_current(call1));
+        // Call 1 ends while its meetings lookup is still pending.
+        mgr.bump_generation();
+        assert!(!mgr.is_current(call1), "a Stop makes the pending start stale");
+        // Call 2 is detected; only its start is current.
+        let call2 = mgr.bump_generation();
+        assert!(!mgr.is_current(call1));
+        assert!(mgr.is_current(call2));
     }
 
     #[test]
@@ -383,11 +397,25 @@ const MIC_KEY: &str = "recordMicEnabled";
 pub struct MicMonitorManager {
     handle: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     rearm: AtomicBool,
+    /// Bumped on every `Start`/`Stop`. A spawned start task captures the value
+    /// and bails after its awaits if it changed, so a slow meetings lookup for
+    /// an ended call can't prompt (or auto-record) on top of a later call.
+    start_generation: AtomicU64,
 }
 
 impl MicMonitorManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Invalidate any in-flight start task and return the new generation.
+    fn bump_generation(&self) -> u64 {
+        self.start_generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Whether `generation` is still the latest Start (no newer Start/Stop).
+    fn is_current(&self, generation: u64) -> bool {
+        self.start_generation.load(Ordering::SeqCst) == generation
     }
 }
 
@@ -470,13 +498,22 @@ async fn run_loop(app: AppHandle) {
                     // Recording phase so no second prompt fires for this meeting.
                     let app2 = app.clone();
                     let default_record = enabled(&app2);
+                    let generation = app.state::<MicMonitorManager>().bump_generation();
                     tauri::async_runtime::spawn(async move {
                         use crate::meeting_notifications::{StartDecision, start_decision};
                         // An Ariso notetaker records this meeting — don't
                         // double-record. If Ari is joining or already in the
                         // call, say so instead of counting down; if it's only
                         // scheduled to auto-join, skip silently.
-                        let subtitle = match start_decision(&app2).await {
+                        let decision = start_decision(&app2).await;
+                        // The lookup can take up to its HTTP timeout; if this call
+                        // ended (or a newer one was detected) meanwhile, this
+                        // decision is stale — drop it rather than prompt for the
+                        // wrong call.
+                        if !app2.state::<MicMonitorManager>().is_current(generation) {
+                            return;
+                        }
+                        let subtitle = match decision {
                             StartDecision::AriPresent { joining, title } => {
                                 crate::meeting_notifications::show_ari_notice(
                                     &app2, joining, title,
@@ -508,7 +545,10 @@ async fn run_loop(app: AppHandle) {
                         // Settings → Microphone was disabled while the prompt was
                         // showing — this detached task outlives run_loop, which is
                         // what `sync` aborts on toggle-off.
+                        // Same staleness check after the (up to 10s) prompt: the
+                        // call may have ended or been superseded while it showed.
                         if record
+                            && app2.state::<MicMonitorManager>().is_current(generation)
                             && monitor_desired(is_supported(), mic_setting(&app2).as_ref())
                             && !app2
                                 .state::<crate::recording_state::RecordingState>()
@@ -531,6 +571,7 @@ async fn run_loop(app: AppHandle) {
                     });
                 }
                 Action::Stop => {
+                    app.state::<MicMonitorManager>().bump_generation();
                     let _ = app.emit("auto-record://stop", ());
                 }
             }
