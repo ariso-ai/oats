@@ -52,8 +52,11 @@ start of the audio, where there is no left context, and after a pause. It is a
 decoding effect, not VAD: greedy decoding loses far more, the dropped stretches
 still hold ≥ 0.2 s of speech by Silero VAD (`tinylid_speech`), and the same
 audio is recognized when it is presented alone with silence around it. Push chunk
-size (1 600 … 160 000 samples), gain (−6 … −35 dB) and draining order made no
-difference.
+size (1 600 … 160 000 samples) and gain (−6 … −35 dB) made no difference on
+the first four clips tried. Draining order does matter once padding is used:
+draining `tinyasr_file_next` between the pad push and the audio push lost the
+leading "Hi." again on one clip, so the engine pushes pad + audio + pad, then
+drains, finishes, and drains again (found during implementation).
 
 So the sidecar:
 
