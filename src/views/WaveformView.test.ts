@@ -536,6 +536,66 @@ describe('WaveformView recorder host', () => {
     wrapper.unmount();
   });
 
+  it('runs an auto-record stop that arrives while capture is still starting (#549)', async () => {
+    routeQuery = { auto: '1' };
+    recorderDuration.value = 30; // past the discard window: a real meeting
+    stopRecording.mockResolvedValue(new Blob(['x'], { type: 'audio/mpeg' }));
+    finalizeRecording.mockResolvedValue({ backend: 'local' });
+    let finishStart!: () => void;
+    startRecording.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { finishStart = resolve; }),
+    );
+
+    const wrapper = mount(WaveformView);
+    await flushPromises();
+    expect(startRecording).toHaveBeenCalled();
+
+    // The mic monitor's one-shot "meeting ended" stop lands mid-startup.
+    await eventHandlers['auto-record://stop']?.({});
+    await flushPromises();
+    expect(stopRecording).not.toHaveBeenCalled();
+
+    finishStart();
+    await flushPromises();
+    expect(stopRecording).toHaveBeenCalledTimes(1);
+    expect(finalizeRecording).toHaveBeenCalledTimes(1);
+    routeQuery = {};
+    wrapper.unmount();
+  });
+
+  // The mic monitor tracks a detected call even when its prompt was dismissed,
+  // so its stop can reach a manual recording the user started afterwards.
+  it('ignores an auto-record stop that arrives while a manual recording is starting', async () => {
+    let finishStart!: () => void;
+    startRecording.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { finishStart = resolve; }),
+    );
+
+    const wrapper = mount(WaveformView);
+    await flushPromises();
+    expect(startRecording).toHaveBeenCalled();
+
+    await eventHandlers['auto-record://stop']?.({});
+    finishStart();
+    await flushPromises();
+
+    expect(stopRecording).not.toHaveBeenCalled();
+    expect(closeWin).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('ignores an auto-record stop that arrives during a manual recording', async () => {
+    const wrapper = mount(WaveformView);
+    await flushPromises();
+
+    await eventHandlers['auto-record://stop']?.({});
+    await flushPromises();
+
+    expect(stopRecording).not.toHaveBeenCalled();
+    expect(closeWin).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it('Resume clears the failed state, restarts recording, and keeps the blob', async () => {
     stopRecording.mockResolvedValue(new Blob(['x'], { type: 'audio/mpeg' }));
     finalizeRecording.mockRejectedValue(new Error('boom'));

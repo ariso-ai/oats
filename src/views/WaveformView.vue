@@ -271,6 +271,11 @@ let unlistenPause: UnlistenFn | null = null;
 let unlistenResume: UnlistenFn | null = null;
 let unlistenStop: UnlistenFn | null = null;
 let unlistenAutoStop: UnlistenFn | null = null;
+// The auto-record stop is emitted once by the mic monitor and never re-sent, so
+// it is subscribed before capture starts. One that arrives while the initial
+// startRecording() is still in flight is held here and run once it resolves.
+let captureStarting = true;
+let pendingAutoStop = false;
 let unlistenSilenceKeep: UnlistenFn | null = null;
 let unlistenSilenceStop: UnlistenFn | null = null;
 // Wall-clock ms when the silence prompt was shown, or null when idle.
@@ -834,6 +839,17 @@ async function closeWindow() {
   }
 }
 
+async function handleAutoStop() {
+  // The monitor stops for the call it detected, even if that prompt was
+  // dismissed. A manual recording isn't tied to that call, so it keeps running.
+  if (!isAuto) return;
+  if (captureStarting) {
+    pendingAutoStop = true;
+    return;
+  }
+  await handleStop();
+}
+
 async function handlePause() {
   recorder.pauseRecording();
   await invoke('set_tray_recording', { isRecording: true, isPaused: true });
@@ -847,6 +863,10 @@ async function handleResume() {
 onMounted(async () => {
   document.documentElement.style.background = 'transparent';
   document.body.style.background = 'transparent';
+
+  // Subscribe first: a "meeting ended" stop emitted during startup would
+  // otherwise have no listener and be dropped, leaving capture running.
+  unlistenAutoStop = await listen('auto-record://stop', handleAutoStop);
 
   backend.value = await getActiveBackend();
 
@@ -867,6 +887,16 @@ onMounted(async () => {
   unlistenStop = await listen('tray://stop-recording', handleStop);
 
   await startRecording();
+  captureStarting = false;
+
+  // The meeting already ended while capture was starting: stop now. Skip the
+  // rest of setup (prompts, meeting lookups) — this recording is over. If
+  // startup itself failed, the window is already closing and nothing to stop.
+  if (pendingAutoStop) {
+    pendingAutoStop = false;
+    if (recorder.isRecording.value) await handleStop();
+    return;
+  }
 
   // Silence prompt: after 10 min of no captured sound, prompt the user (native
   // notification) to keep or stop; auto-stop after a 60s grace if ignored. Gated
@@ -915,7 +945,6 @@ onMounted(async () => {
 
   unlistenSilenceKeep = await listen('silence-prompt://keep', handleSilenceKeep);
   unlistenSilenceStop = await listen('silence-prompt://stop', handleSilenceStop);
-  unlistenAutoStop = await listen('auto-record://stop', handleStop);
 
   // Read the meeting-stop-reminder setting once, before any lookup, so the
   // disabled path skips both the timer and the scheduled-meetings lookup it
