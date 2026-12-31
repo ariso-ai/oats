@@ -69,12 +69,15 @@ block2 = "0.6"
 [target.'cfg(target_os = "windows")'.dependencies]
 # Safe wrappers for shared-mode WASAPI loopback and audio-session inspection.
 # Pin the API used by both capture and auto-record detection for reproducible installers.
-wasapi = "=0.28.0"
+wasapi = "=0.29.0"
 # Use the native capture interface directly so silent loopback packets can be
 # released without dereferencing the null data pointer permitted by WASAPI.
 windows = { version = "=0.101.0", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
+    # WAVE_FORMAT_EXTENSIBLE and the Float32 subformat for the loopback format.
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
     "Win32_System_Console",
     # Walk our own process tree (WebView2 children) to exclude its playback.
     "Win32_System_Diagnostics_ToolHelp",
