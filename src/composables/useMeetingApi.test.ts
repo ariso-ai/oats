@@ -29,7 +29,7 @@ describe('useMeetingApi.searchMeetings', () => {
 
     const results = await useMeetingApi().searchMeetings(' note ', 7);
 
-    expect(apiRequest).toHaveBeenCalledWith('GET', '/meetings?q=note&limit=7');
+    expect(apiRequest).toHaveBeenCalledWith('GET', '/meetings?q=note&limit=7&current_org_only=true');
     expect(results.map((m) => m.id)).toEqual([2, 1]);
     expect(results[0].snippet).toBe('note hit');
   });
@@ -37,6 +37,21 @@ describe('useMeetingApi.searchMeetings', () => {
   it('does not call the backend for a blank query', async () => {
     await expect(useMeetingApi().searchMeetings('   ')).resolves.toEqual([]);
     expect(apiRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('meeting lists', () => {
+  // The server otherwise merges in the user's other workspaces, whose meetings
+  // must be neither listed nor recorded into.
+  it.each([
+    ['listScheduledMeetings', () =>
+      useMeetingApi().listScheduledMeetings(new Date(0), new Date(1))],
+    ['listMeetingsInWindow', () =>
+      useMeetingApi().listMeetingsInWindow('2026-06-01', '2026-06-02')],
+  ])('%s asks for the current workspace only', async (_name, list) => {
+    apiRequest.mockResolvedValue({ status: 200, data: { meetings: [] } });
+    await list();
+    expect(apiRequest.mock.calls[0][1]).toContain('current_org_only=true');
   });
 });
 

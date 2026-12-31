@@ -2,13 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const request = vi.fn();
 const switchTo = vi.fn();
+const currentId = vi.fn();
 vi.mock('../tauri', () => ({
   WORKSPACE_SWITCH_BUSY: 'workspace-switch-busy',
   api: { request: (...a: unknown[]) => request(...a) },
-  workspace: { switchTo: (...a: unknown[]) => switchTo(...a) },
+  workspace: { switchTo: (...a: unknown[]) => switchTo(...a), currentId: () => currentId() },
 }));
 
-import { useWorkspaces } from './useWorkspaces';
+import { currentWorkspaceId, useWorkspaces } from './useWorkspaces';
 
 const acme = { id: 'org-a', name: 'Acme', orgUserMappingId: '11', isActive: true };
 const beta = { id: 'org-b', name: 'Beta', orgUserMappingId: 12, isActive: false };
@@ -17,6 +18,27 @@ const reply = (organizations: unknown, status = 200) => ({ status, data: { organ
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+describe('currentWorkspaceId', () => {
+  it('uses the stored id without a request', async () => {
+    currentId.mockResolvedValue('org-a');
+    await expect(currentWorkspaceId()).resolves.toBe('org-a');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('asks the server when none is stored yet', async () => {
+    currentId.mockResolvedValue(null);
+    request.mockResolvedValue({ status: 200, data: { org_id: 'org-b' } });
+    await expect(currentWorkspaceId()).resolves.toBe('org-b');
+    expect(request).toHaveBeenCalledWith('GET', '/auth/me');
+  });
+
+  it('rejects when it cannot be known', async () => {
+    currentId.mockResolvedValue(null);
+    request.mockResolvedValue({ status: 500, data: null });
+    await expect(currentWorkspaceId()).rejects.toThrow();
+  });
 });
 
 describe('useWorkspaces refresh', () => {

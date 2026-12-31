@@ -917,7 +917,9 @@ fn start_decision_from(resp: &Value, now_ms: i64) -> StartDecision {
     StartDecision::Prompt { subtitle: title }
 }
 
-/// GET `/meetings` for now ±2h (Ariso backend only). None on any error.
+/// GET `/meetings` for now ±2h (Ariso backend only). None on any error. Covers
+/// all the user's workspaces on purpose: Ari joining a call from another one
+/// still means oats shouldn't record it too.
 async fn fetch_meetings_around_now(app: &AppHandle) -> Option<Value> {
     use crate::commands::{active_backend, api_base_url, get_session_token, http_client};
     if active_backend(app) != "ariso" {

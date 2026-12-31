@@ -68,6 +68,9 @@ interface ScheduledMeeting {
   prep_id?: number | string;
 }
 
+// `GET /meetings` otherwise merges in the user's other workspaces.
+const CURRENT_WORKSPACE_ONLY = { current_org_only: 'true' };
+
 /** One meeting's worth of action items assigned to the requester, as served by
  *  `/meeting-notes/action-items?day=…`. */
 export interface DayActionItems {
@@ -75,6 +78,8 @@ export interface DayActionItems {
   meetingTitle: string | null;
   startAt: string;
   actionItems: Array<{ name?: string; item: string }>;
+  /** The workspace the meeting belongs to; the endpoint covers all the user's. */
+  org_id?: string;
 }
 
 /** The requester's follow-up for one of a meeting's action items. The server
@@ -388,6 +393,7 @@ export function useMeetingApi() {
     const params = new URLSearchParams({
       startDate: startDate.toISOString(),
       endDate: endDate.toISOString(),
+      ...CURRENT_WORKSPACE_ONLY,
     });
     const res = await api.request('GET', `/meetings?${params.toString()}`);
     assertOk(res, 200, 'list scheduled meetings');
@@ -405,6 +411,7 @@ export function useMeetingApi() {
     const params = new URLSearchParams({
       start_date: startDate,
       end_date: endDate,
+      ...CURRENT_WORKSPACE_ONLY,
     });
     const res = await api.request('GET', `/meetings?${params.toString()}`);
     assertOk(res, 200, 'list meetings in window');
@@ -427,6 +434,7 @@ export function useMeetingApi() {
     const params = new URLSearchParams({
       q: trimmed,
       limit: String(limit),
+      ...CURRENT_WORKSPACE_ONLY,
     });
     const res = await api.request('GET', `/meetings?${params.toString()}`);
     assertOk(res, 200, 'search meetings');

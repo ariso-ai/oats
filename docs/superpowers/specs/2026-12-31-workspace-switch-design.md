@@ -21,6 +21,10 @@ unnoticed.
 After a switch the Library closes the open meeting and reloads meetings, todos,
 and branding. The tray and notifications reconnect.
 
+Meetings, search, the tray's events, todos, and the meetings a recording can
+attach to are limited to the current workspace. Two things still cover all of
+them: prep reminders, and the check that stops oats recording a call Ari joins.
+
 Signing in starts in the account's default workspace, which the server picks.
 The switched workspace lasts until sign-out.
 
@@ -53,6 +57,9 @@ empty, because an upload that keeps failing would leave the user stuck.
 - A retry spans several requests. `begin_pending_upload` takes a lease that blocks
   a switch and returns the session's organization; `end_pending_upload` releases
   it. A lease held by a closed window is ignored.
+- `GET /meetings` merges all the user's workspaces unless `current_org_only=true`
+  is sent. `/meeting-notes/action-items` always merges them, so oats filters its
+  groups by `org_id`.
 - `workspace://changed` tells the Library to drop the old workspace's data.
 
 ## Not included

@@ -41,6 +41,19 @@ export async function fetchWorkspaces(): Promise<Workspace[]> {
   return (list as RawWorkspace[]).map(parseWorkspace).filter((w): w is Workspace => w !== null);
 }
 
+/** The session's workspace id. Asks the server only when it isn't stored yet
+ *  (just after a sign-in); rejects when it can't be known. */
+export async function currentWorkspaceId(): Promise<string> {
+  const stored = await workspace.currentId();
+  if (stored) return stored;
+  const res = await api.request('GET', '/auth/me');
+  const id = (res.data as { org_id?: unknown } | null)?.org_id;
+  if (res.status !== 200 || (typeof id !== 'string' && typeof id !== 'number') || id === '') {
+    throw new Error(`Could not read the current workspace (${res.status})`);
+  }
+  return String(id);
+}
+
 /** The workspaces the user can record into, and switching between them. */
 export function useWorkspaces() {
   const workspaces = ref<Workspace[]>([]);

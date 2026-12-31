@@ -24,6 +24,7 @@ const getMeetingNotes = vi.fn();
 const deleteMeetingRecordingClip = vi.fn();
 const getMeetingPrepApi = vi.fn();
 const listActionItemsByDay = vi.fn();
+const currentWorkspaceId = vi.fn();
 const listFollowUpsBySource = vi.fn();
 const createActionItemFollowUp = vi.fn();
 const setFollowUpCompleted = vi.fn();
@@ -60,6 +61,7 @@ vi.mock('../tauri', () => ({
   getBackendSetting: () => getBackendSetting(),
 }));
 
+vi.mock('./useWorkspaces', () => ({ currentWorkspaceId: () => currentWorkspaceId() }));
 // Only the API client is faked; pure helpers (e.g. parseRowId) stay real.
 vi.mock('./useMeetingApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useMeetingApi')>()),
@@ -93,6 +95,8 @@ beforeEach(() => {
   listVaultTasks.mockReset();
   listFollowUpsBySource.mockReset();
   listFollowUpsBySource.mockResolvedValue([]);
+  currentWorkspaceId.mockReset();
+  currentWorkspaceId.mockResolvedValue('org-a');
 });
 
 describe('LocalBackend', () => {
@@ -1076,6 +1080,27 @@ describe('action items', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("Ariso leaves out action items from the user's other workspaces", async () => {
+    const group = (meetingId: number, org_id?: string) => ({
+      meetingId,
+      meetingTitle: `M${meetingId}`,
+      startAt: '2026-08-31T09:00:00Z',
+      actionItems: [{ item: 'Do it' }],
+      ...(org_id ? { org_id } : {}),
+    });
+    listActionItemsByDay.mockResolvedValueOnce([group(1, 'org-a'), group(2, 'org-b'), group(3)]);
+    listActionItemsByDay.mockResolvedValue([]);
+    const entries = await new ArisoBackend().listActionItems();
+    // A group with no workspace comes from a server that doesn't merge them.
+    expect(entries.map((e) => e.meeting.id)).toEqual(['1', '3']);
+  });
+
+  it('Ariso fails rather than mix workspaces when the current one is unknown', async () => {
+    currentWorkspaceId.mockRejectedValue(new Error('offline'));
+    listActionItemsByDay.mockResolvedValue([]);
+    await expect(new ArisoBackend().listActionItems()).rejects.toThrow();
   });
 
   it('Ariso throws when every day fails', async () => {
