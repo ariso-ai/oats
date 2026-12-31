@@ -1,6 +1,6 @@
 ---
 name: oats-architecture
-description: Use to orient in the oats codebase or plan cross-cutting features — the cloud-vs-offline backend split, the speech-to-text pipeline, window topology, and where specs live.
+description: Use to orient in the oats codebase or plan cross-cutting features — the cloud-vs-offline backend split, the speech-to-text pipeline, window topology, and where feature briefs live.
 ---
 
 # oats Architecture Map
@@ -49,8 +49,8 @@ nothing. The floating recorder pill is drawn natively: Swift/SwiftUI on macOS
 
 - Frontend: `src/` (`views/`, `composables/`, `tauri.ts`) — see `oats-vue`.
 - Backend: `src-tauri/src/` — see `oats-tauri`.
-- **Design specs: `docs/superpowers/specs/`** (`YYYY-MM-DD-<topic>-design.md`). Read
-  recent specs before a related feature; write a new one (via the brainstorming workflow)
-  before non-trivial work.
+- **Feature briefs: `docs/features/`**, written by `/shape`. Older design specs are in
+  `docs/superpowers/specs/`; read them for background on a related feature, but don't add
+  new ones.
 
 For runtime inspection of any window, use `oats-debugging`.

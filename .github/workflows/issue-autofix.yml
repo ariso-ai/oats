@@ -1,8 +1,7 @@
 name: Autofix approved bug
 
 # Triggered when shawnzhu applies the `autofix:approved` label to a bug issue —
-# any type except Task, which issue-autopilot.yml owns on the same label (the
-# `route` job below makes sure only one of the two acts).
+# any type except Task, which the `route` job below declines.
 # Branches from main, runs Claude with edit tools to produce a fix, verifies the
 # frontend tests + both builds, then commits, pushes, and opens a non-draft PR
 # as github-actions[bot]. The PR then flows into the existing review loop:
@@ -44,8 +43,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Tasks carry the same label to issue-autopilot.yml. Resolve the type before
-  # touching the issue, on a hosted runner so a Task never queues on the Mac.
+  # Tasks are not automated. Resolve the type before starting a fix, on a
+  # hosted runner so a Task never queues on the Mac.
   # REST, not the event payload or `gh issue view --json issueType` — the same
   # lookup feature-shaping.yml uses.
   route:
@@ -72,20 +71,23 @@ jobs:
           type=$(gh api "repos/$REPO/issues/$ISSUE" --jq '.type.name // ""')
           echo "Issue #$ISSUE type: ${type:-<none>}"
           echo "type=$type" >> "$GITHUB_OUTPUT"
-          if [ "$type" = "Task" ]; then
-            echo "Task — issue-autopilot.yml owns this label on Tasks."
-          fi
+
+      - name: Explain skip on a Task
+        if: steps.type.outputs.type == 'Task'
+        run: |
+          gh issue edit "$ISSUE" --repo "$REPO" --remove-label "autofix:approved"
+          gh issue comment "$ISSUE" --repo "$REPO" \
+            --body "🤖 \`autofix:approved\` does not apply to issues typed **Task**. If this is really a bug, change the issue type and re-apply the label."
 
       # The autofix job never starts when this fails, so this is the only
-      # record. issue-autopilot.yml's route job fails the same way on the same
-      # outage, so it can double-post; better than a silent, lingering label.
+      # record.
       - name: Flag failure on the issue
         if: failure()
         run: |
           gh issue edit "$ISSUE" --repo "$REPO" \
             --add-label "ai-failed" --remove-label "autofix:approved" 2>/dev/null || true
           gh issue comment "$ISSUE" --repo "$REPO" \
-            --body "🤖 Could not read this issue's type, so no autofix run started. [Run log]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID) — re-apply \`autofix:approved\` to retry." \
+            --body "🤖 Could not route this issue, so no autofix run started. [Run log]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID) — re-apply \`autofix:approved\` to retry." \
             2>/dev/null || true
 
   autofix:

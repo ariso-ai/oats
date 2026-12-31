@@ -4,9 +4,8 @@ oats is a macOS menu-bar meeting recorder/notetaker: hit record, get a transcrip
 notes. **Tauri v2 (Rust) + Vue 3 (TypeScript)**, Apple Silicon only. It runs either in
 the cloud (Ariso) or fully offline on-device.
 
-This repo is set up so Codex and Claude Code are productive on clone. When you trust
-the folder you get the **superpowers** plugin (brainstorming, plans, TDD, systematic
-debugging) plus this repo's own skills.
+This repo is set up so Codex and Claude Code are productive on clone: it ships its own
+skills and needs no plugins.
 
 ## Use the skills
 
@@ -14,7 +13,7 @@ Invoke these before working in the matching area (they encode this codebase's re
 conventions, not generic framework docs):
 
 - **`oats-architecture`** — orient first: cloud-vs-offline backend split, the `ariso-stt`
-  speech pipeline, window topology, where specs live.
+  speech pipeline, window topology, where feature briefs live.
 - **`oats-vue`** — any frontend change (views, composables, routing, Tailwind, TipTap).
 - **`oats-tauri`** — any Rust/Tauri change, the invoke contract, capabilities, and the
   macOS build/test workarounds.
@@ -24,13 +23,13 @@ conventions, not generic framework docs):
 
 ## Recommended workflow
 
-For features: `brainstorming → writing-plans → subagent-driven-development →
-verification-before-completion`. For bugs: `systematic-debugging → test-driven-development
-→ verification-before-completion`. Design specs live in `docs/superpowers/specs/`.
+For features, shape first: agree on the problem, scope, non-goals, and what "done" looks
+like, then plan and build it. Shaping happens in the conversation or on the issue; don't
+write a design spec or plan file. `/shape` on a Feature issue is the one thing that commits
+a brief, to `docs/features/` (see `docs/autonomous-mode.md`).
 
-`/autopilot <request>` runs the feature pipeline without approval pauses — one round of
-questions, then spec, plan, and subagent-driven implementation. User-invoked only; it is
-also what `issue-autopilot.yml` runs on Task issues (see `docs/autonomous-mode.md`).
+For bugs, reproduce with a failing test, then fix. Run the relevant tests before calling
+anything done.
 
 ## Commands
 
@@ -55,16 +54,15 @@ A fresh git worktree needs bootstrapping first (sidecar binaries, `npm ci`,
   `tauri.ts` (typed `invoke` wrappers).
 - `src-tauri/src/` — Rust backend. `commands.rs` (the frontend API), `main.rs` (setup +
   `invoke_handler`), domain modules, `capabilities/` (permission allowlist).
-- `docs/superpowers/specs/` — design specs.
+- `docs/features/` — shaped feature briefs.
+- `docs/superpowers/specs/` — older design specs, kept for reference. Don't add new ones.
 
 ## Agent skills
 
-- `.agents/skills/` — the five oats skills above plus `autopilot`, shared by Codex and
-  Claude Code.
+- `.agents/skills/` — the five oats skills above, shared by Codex and Claude Code.
 
 ## `.claude/` directory
 
-- `settings.json` — shared: registers the official marketplace, auto-enables superpowers.
 - `settings.local.json` — personal overrides (not your concern when shared); it disables
   the `oats-desktop` MCP server by default — `oats-debugging` explains enabling it.
 - `commands/` — repo slash commands (e.g. `apply-coderabbit`).

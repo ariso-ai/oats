@@ -1,9 +1,9 @@
 name: Shape feature request
 
 # Triggered when shawnzhu comments `/shape` on a Feature issue. Reads the issue
-# and its whole discussion, generates a superpowers design spec into
-# docs/superpowers/specs/, and opens a PR with it. Review and merge are human;
-# implementing a merged spec is not automated.
+# and its whole discussion, writes a short feature brief into
+# docs/features/, and opens a PR with it. Review and merge are human;
+# implementing a merged brief is not automated.
 #
 # SECURITY: the discussion is public. Only shawnzhu can trigger this (the
 # comment author check below), and within the run only shawnzhu's comments are
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   shape:
-    name: Generate design spec
+    name: Shape feature brief
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 30
     # `issue_comment` also fires for PR comments; `issue.pull_request` is only
@@ -43,7 +43,7 @@ jobs:
       PUSH_TOKEN: ${{ secrets.AUTOFIX_TOKEN || github.token }}
       ISSUE: ${{ github.event.issue.number }}
       REPO: ${{ github.repository }}
-      BRANCH: spec/issue-${{ github.event.issue.number }}
+      BRANCH: shape/issue-${{ github.event.issue.number }}
     steps:
       # Immediate feedback that the command was picked up, before the slow work.
       - name: Acknowledge the command
@@ -67,7 +67,7 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # Shaping a Bug or a Task into a design spec is almost always a
+      # Shaping a Bug or a Task into a feature brief is almost always a
       # misfire — verify the type rather than trusting the trigger.
       - name: Verify issue is a Feature
         id: check
@@ -95,7 +95,7 @@ jobs:
       # — which reads CLAUDE.md, .claude/, and .agents/skills/ from the working
       # tree. Checking out branch content would let those files steer the agent.
       # CodeQL flags the pattern as actions/untrusted-checkout/high.
-      - name: Prepare spec branch
+      - name: Prepare brief branch
         if: steps.check.outputs.proceed == 'true'
         run: |
           set -euo pipefail
@@ -129,34 +129,27 @@ jobs:
           echo "Trusted comments:   $(jq '.trusted   | length' "$RUNNER_TEMP/comments.json")"
           echo "Untrusted comments: $(jq '.untrusted | length' "$RUNNER_TEMP/comments.json")"
 
-      # The workflow supplies the date so the spec filename can never drift
-      # from the run that produced it.
-      - name: Resolve spec date
-        if: steps.check.outputs.proceed == 'true'
-        id: spec
-        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-
-      - name: Run Claude to write the spec
+      - name: Run Claude to write the brief
         if: steps.check.outputs.proceed == 'true'
         run: |
           set -euo pipefail
-          rm -f "$RUNNER_TEMP"/{spec-path.txt,pr-title.txt,pr-body.md,no-spec-report.md}
+          rm -f "$RUNNER_TEMP"/{brief-path.txt,pr-title.txt,pr-body.md,no-brief-report.md}
           prompt="$(cat .github/feature-shaping-prompt.md)
 
           Issue file (absolute path):    $RUNNER_TEMP/issue.json
           Comments file (absolute path): $RUNNER_TEMP/comments.json
-          Today's date (use in the spec filename): ${{ steps.spec.outputs.date }}
 
           Write your output files to:
-            $RUNNER_TEMP/spec-path.txt
+            $RUNNER_TEMP/brief-path.txt
             $RUNNER_TEMP/pr-title.txt
             $RUNNER_TEMP/pr-body.md
-            $RUNNER_TEMP/no-spec-report.md"
-          # Read-heavy plus Write: the spec is the only artifact. No build
+            $RUNNER_TEMP/no-brief-report.md"
+          # Read-heavy plus Write: the brief is the only artifact. No build
           # tools — shaping produces a document, not code. Bash(grep:*) is
           # deliberately absent: it would read any file on the runner,
           # bypassing the read denials in the settings file.
           claude -p "$prompt" \
+            --model opus \
             --output-format json \
             --settings .github/claude-agent-settings.json \
             --allowed-tools "Read Write Edit Grep Glob Bash(git log:*) Bash(git status:*)" \
@@ -174,56 +167,56 @@ jobs:
         run: |
           if [ -z "$(git status --porcelain -uall)" ]; then
             echo "no_changes=true" >> "$GITHUB_OUTPUT"
-            echo "Claude wrote no spec."
+            echo "Claude wrote no brief."
           else
             echo "no_changes=false" >> "$GITHUB_OUTPUT"
             git status --short -uall
           fi
 
-      # Guard the blast radius: shaping may only add specs. Anything else on
+      # Guard the blast radius: shaping may only add briefs. Anything else on
       # the branch means the run went off the rails.
-      - name: Validate spec artifacts
+      - name: Validate brief artifacts
         if: steps.check.outputs.proceed == 'true' && steps.changes.outputs.no_changes == 'false'
         run: |
           set -euo pipefail
-          for f in spec-path.txt pr-title.txt pr-body.md; do
+          for f in brief-path.txt pr-title.txt pr-body.md; do
             if [ ! -s "$RUNNER_TEMP/$f" ]; then
               echo "::error::Claude wrote files but no $f"
               exit 1
             fi
           done
 
-          spec_path=$(head -1 "$RUNNER_TEMP/spec-path.txt")
-          if [ ! -s "$spec_path" ]; then
-            echo "::error::Spec file does not exist or is empty: $spec_path"
+          brief_path=$(head -1 "$RUNNER_TEMP/brief-path.txt")
+          if [ ! -s "$brief_path" ]; then
+            echo "::error::Brief does not exist or is empty: $brief_path"
             exit 1
           fi
 
           # -uall lists untracked files individually; plain --porcelain
           # collapses a wholly-untracked directory to `?? docs/`, which would
-          # never match the specs-path filter below.
+          # never match the docs/features/ filter below.
           stray=$(git status --porcelain -uall \
-            | grep -v '^?? docs/superpowers/specs/' \
-            | grep -v '^ M docs/superpowers/specs/' || true)
+            | grep -v '^?? docs/features/' \
+            | grep -v '^ M docs/features/' || true)
           if [ -n "$stray" ]; then
-            echo "::error::Shaping may only touch docs/superpowers/specs/. Unexpected changes:"
+            echo "::error::Shaping may only touch docs/features/. Unexpected changes:"
             echo "$stray"
             exit 1
           fi
 
           title=$(head -1 "$RUNNER_TEMP/pr-title.txt")
           if ! printf '%s' "$title" | grep -Eq '^docs(\([a-z0-9._-]+\))?: .+'; then
-            echo "::error::Spec PR title must start with 'docs:' so release-please skips it. Got: $title"
+            echo "::error::Brief PR title must start with 'docs:' so release-please skips it. Got: $title"
             exit 1
           fi
-          echo "Spec: $spec_path"
+          echo "Brief: $brief_path"
           echo "PR title: $title"
 
-      - name: Commit and push spec
+      - name: Commit and push brief
         if: steps.check.outputs.proceed == 'true' && steps.changes.outputs.no_changes == 'false'
         run: |
           set -euo pipefail
-          git add docs/superpowers/specs/
+          git add docs/features/
           git commit -m "$(head -1 "$RUNNER_TEMP/pr-title.txt")
 
           Shaped from #$ISSUE.
@@ -234,14 +227,14 @@ jobs:
           # while the agent has read access to the tree.
           #
           # --force because we always branch fresh from main: a leftover branch
-          # from an earlier /shape has diverged. Re-shaping regenerates the spec
+          # from an earlier /shape has diverged. Re-shaping regenerates the brief
           # from the current discussion, so discarding the old attempt is the
           # intended semantic.
           git push --force \
             "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" \
             "HEAD:$BRANCH"
 
-      # Refs, not Fixes — merging a spec does not deliver the feature, so the
+      # Refs, not Fixes — merging a brief does not deliver the feature, so the
       # issue stays open to track the implementation.
       - name: Open or update pull request
         if: steps.check.outputs.proceed == 'true' && steps.changes.outputs.no_changes == 'false'
@@ -253,7 +246,7 @@ jobs:
           {
             echo
             echo "---"
-            echo "🤖 Shaped from #$ISSUE by \`feature-shaping.yml\`. Merging this lands the design only — the issue stays open to track implementation."
+            echo "🤖 Shaped from #$ISSUE by \`feature-shaping.yml\`. Merging this lands the brief only — the issue stays open to track implementation."
           } >> "$RUNNER_TEMP/pr-body.md"
 
           existing=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
@@ -273,27 +266,27 @@ jobs:
 
       # Default token, not the PAT — a comment authored as shawnzhu could
       # satisfy this workflow's own `/shape` gate.
-      - name: Link the spec PR on the issue
+      - name: Link the brief PR on the issue
         if: steps.check.outputs.proceed == 'true' && steps.changes.outputs.no_changes == 'false'
         run: |
           gh issue comment "$ISSUE" --repo "$REPO" \
-            --body "🤖 Design spec ready for review: ${{ steps.pr.outputs.url || 'see the branch' }}" \
+            --body "🤖 Feature brief ready for review: ${{ steps.pr.outputs.url || 'see the branch' }}" \
             2>/dev/null || true
 
-      - name: Report when no spec was produced
+      - name: Report when no brief was produced
         if: steps.check.outputs.proceed == 'true' && steps.changes.outputs.no_changes == 'true'
         run: |
           set -euo pipefail
-          if [ ! -s "$RUNNER_TEMP/no-spec-report.md" ]; then
-            echo "::error::Claude wrote no spec and no no-spec-report.md. Per the prompt it must explain what it needs — treating this as a failed run."
+          if [ ! -s "$RUNNER_TEMP/no-brief-report.md" ]; then
+            echo "::error::Claude wrote no brief and no no-brief-report.md. Per the prompt it must explain what it needs — treating this as a failed run."
             exit 1
           fi
           {
             echo
             echo "---"
-            echo "🤖 \`feature-shaping.yml\` needs more detail before it can write a spec. Answer the questions above and comment \`/shape\` again."
-          } >> "$RUNNER_TEMP/no-spec-report.md"
-          gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/no-spec-report.md"
+            echo "🤖 \`feature-shaping.yml\` needs more detail before it can shape this. Answer the questions above and comment \`/shape\` again."
+          } >> "$RUNNER_TEMP/no-brief-report.md"
+          gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/no-brief-report.md"
 
       # Without this, a crash — including a failed `gh issue view` in the
       # type check, which skips BOTH the proceed and the skip branch — leaves
@@ -307,4 +300,4 @@ jobs:
 
       - name: Cleanup
         if: always()
-        run: rm -f "$RUNNER_TEMP"/{spec-path.txt,pr-title.txt,pr-body.md,no-spec-report.md,claude-output.json}
+        run: rm -f "$RUNNER_TEMP"/{brief-path.txt,pr-title.txt,pr-body.md,no-brief-report.md,claude-output.json}

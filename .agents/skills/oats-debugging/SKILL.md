@@ -1,14 +1,13 @@
 ---
 name: oats-debugging
-description: Use when reproducing or diagnosing runtime behavior in the running oats desktop app — driving and inspecting its windows via the oats-desktop MCP server (execute JS, read DOM, invoke backend commands). Pairs with systematic-debugging.
+description: Use when reproducing or diagnosing runtime behavior in the running oats desktop app — driving and inspecting its windows via the oats-desktop MCP server (execute JS, read DOM, invoke backend commands).
 ---
 
 # Debugging the running oats app via MCP
 
 oats ships a Tauri MCP server (`tauri-plugin-mcp`) that lets you drive the live app —
 list windows, screenshot, execute JS in a webview, and call backend commands. Use it to
-verify a fix in the real app, not just in unit tests. Pair this with superpowers'
-`systematic-debugging` for the methodology.
+verify a fix in the real app, not just in unit tests.
 
 ## Enable the server
 
