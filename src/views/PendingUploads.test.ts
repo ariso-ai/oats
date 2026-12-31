@@ -12,6 +12,10 @@ const combineAndUpload = vi.fn();
 const discardAll = vi.fn();
 const uploadItem = vi.fn();
 const markUploaded = vi.fn();
+const currentId = vi.fn();
+const beginUpload = vi.fn();
+const endUpload = vi.fn();
+const fetchWorkspaces = vi.fn();
 
 vi.mock('../tauri', () => ({
   auth: { checkSession: (...a: unknown[]) => checkSession(...a) },
@@ -21,7 +25,10 @@ vi.mock('../tauri', () => ({
     reveal: (...a: unknown[]) => reveal(...a),
     discardAudio: (...a: unknown[]) => discardAudio(...a),
     bufferPath: (...a: unknown[]) => bufferPath(...a),
+    beginUpload: () => beginUpload(),
+    endUpload: () => endUpload(),
   },
+  workspace: { currentId: () => currentId() },
 }));
 vi.mock('../composables/usePendingUploads', () => ({
   combineAndUpload: (...a: unknown[]) => combineAndUpload(...a),
@@ -33,6 +40,7 @@ vi.mock('../composables/usePendingUploads', () => ({
     }
   },
 }));
+vi.mock('../composables/useWorkspaces', () => ({ fetchWorkspaces: () => fetchWorkspaces() }));
 vi.mock('../composables/useMeetingProcessing', () => ({
   useMeetingProcessing: () => ({ markUploaded: (...a: unknown[]) => markUploaded(...a) }),
 }));
@@ -50,6 +58,65 @@ beforeEach(() => {
   vi.clearAllMocks();
   checkSession.mockResolvedValue({ user: { email: 'tester@example.com' } });
   bufferPath.mockResolvedValue('/Users/tester/.ariso/pending-uploads');
+  currentId.mockResolvedValue('org-a');
+  beginUpload.mockResolvedValue('org-a');
+  endUpload.mockResolvedValue(undefined);
+  fetchWorkspaces.mockResolvedValue([{ id: 'org-b', name: 'Beta', mappingId: '2', isCurrent: false }]);
+});
+
+describe('PendingUploads across workspaces', () => {
+  const here = { ...items[0], organizationId: 'org-a' };
+  const elsewhere = { ...items[1], organizationId: 'org-b' };
+
+  it('holds back a recording from another workspace and says where it belongs', async () => {
+    list.mockResolvedValue([here, elsewhere]);
+    combineAndUpload.mockResolvedValue([1]);
+    const wrapper = mount(PendingUploads);
+    await flushPromises();
+    const rows = wrapper.findAll('.pending-item');
+    expect(rows[0].get('.pi-upload').attributes('disabled')).toBeUndefined();
+    expect(rows[1].get('.pi-upload').attributes('disabled')).toBeDefined();
+    expect(rows[1].text()).toContain('Recorded in Beta. Switch to it in Settings to upload.');
+    expect(rows[1].get('.pi-discard').attributes('disabled')).toBeUndefined();
+
+    expect(wrapper.get('.upload').text()).toContain('Upload (1)');
+    await wrapper.get('.upload').trigger('click');
+    await flushPromises();
+    expect(combineAndUpload).toHaveBeenCalledWith([here]);
+  });
+
+  it('goes by the workspace the upload would really land in', async () => {
+    list.mockResolvedValue([here]);
+    const wrapper = mount(PendingUploads);
+    await flushPromises();
+    beginUpload.mockResolvedValue('org-b');
+    await wrapper.get('.pi-upload').trigger('click');
+    await flushPromises();
+    expect(uploadItem).not.toHaveBeenCalled();
+    expect(endUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads recordings that carry no workspace', async () => {
+    list.mockResolvedValue(items);
+    combineAndUpload.mockResolvedValue([1]);
+    const wrapper = mount(PendingUploads);
+    await flushPromises();
+    await wrapper.get('.upload').trigger('click');
+    await flushPromises();
+    expect(combineAndUpload).toHaveBeenCalledWith(items);
+    expect(fetchWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('releases the hold on switching when an upload fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    list.mockResolvedValue([here]);
+    combineAndUpload.mockRejectedValue(new Error('S3'));
+    const wrapper = mount(PendingUploads);
+    await flushPromises();
+    await wrapper.get('.upload').trigger('click');
+    await flushPromises();
+    expect(endUpload).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('PendingUploads', () => {

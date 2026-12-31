@@ -395,10 +395,10 @@
       />
     </section>
 
-    <!-- Key by backend id so switching backends remounts the palette, discarding
-         any query/results typed against the previous backend's corpus. -->
+    <!-- Keyed so switching backends or workspaces remounts the palette, discarding
+         any query/results typed against the previous corpus. -->
     <LibrarySearchPalette
-      :key="activeBackend?.id"
+      :key="`${activeBackend?.id}-${workspaceEpoch}`"
       :open="searchPaletteOpen"
       :search-meetings="searchMeetings"
       @close="searchPaletteOpen = false"
@@ -466,7 +466,7 @@ import {
 } from '../composables/recordingStartError';
 import { useAccountState } from '../composables/useAccountState';
 import { useOrganizationInfo } from '../composables/useOrganizationInfo';
-import { AUTH_CHANGED_EVENT, local, setBackendSetting } from '../tauri';
+import { AUTH_CHANGED_EVENT, WORKSPACE_CHANGED_EVENT, local, setBackendSetting } from '../tauri';
 import { Cog6ToothIcon } from '@heroicons/vue/24/outline';
 import SignInButtons from './SignInButtons.vue';
 import oatsLogo from '../assets/oats-dark.svg';
@@ -717,15 +717,18 @@ function onTasksChanged(): void {
 // where the tab is disabled and would otherwise stay highlighted over an
 // empty pane. A load still in flight belongs to the old backend: invalidate it
 // so it can't land its items here, and so the reload below isn't skipped.
+function dropActionItems(): void {
+  loadActionItemsRequest++;
+  todoLoading.value = false;
+  todoLoaded.value = false;
+  todoEntries.value = [];
+  todoError.value = null;
+  todoFilterId.value = null;
+}
 watch(
   () => activeBackend.value?.id,
   () => {
-    loadActionItemsRequest++;
-    todoLoading.value = false;
-    todoLoaded.value = false;
-    todoEntries.value = [];
-    todoError.value = null;
-    todoFilterId.value = null;
+    dropActionItems();
     if (activeView.value === 'todo' && !activeBackend.value?.supportsActionItems) {
       activeView.value = 'meetings';
     } else if (activeView.value === 'todo') {
@@ -946,8 +949,27 @@ async function onBackendChanged(): Promise<void> {
 // The organization follows the account watcher above, which resets it on any
 // change of account. Resetting here too would blank it for good whenever the
 // session changes without the account changing.
-function onAuthChanged(): void {
-  if (activeBackend.value?.id === 'ariso') void account.refresh(true);
+async function onAuthChanged(): Promise<void> {
+  if (activeBackend.value?.id !== 'ariso') return;
+  await account.refresh(true);
+  // The refresh is what tells Rust which workspace a new session is in, and
+  // that decides which pending uploads can go.
+  await pendingUploads.value?.refresh();
+}
+
+// The session moved to another workspace: same account, different corpus, so
+// neither the backend nor the account watchers above notice.
+const workspaceEpoch = ref(0);
+async function onWorkspaceChanged(): Promise<void> {
+  if (activeBackend.value?.id !== 'ariso') return;
+  workspaceEpoch.value += 1;
+  dropActionItems();
+  meetings.value = [];
+  organization.reset();
+  void organization.refresh();
+  void pendingUploads.value?.refresh();
+  if (activeView.value === 'todo') void loadActionItems();
+  await onBackendChanged();
 }
 
 // Only the next upcoming meeting (soonest, or the one in progress) carries a
@@ -1647,6 +1669,7 @@ let unlistenBackendChanged: UnlistenFn | null = null;
 let unlistenPrepOpen: UnlistenFn | null = null;
 let unlistenWindowResized: UnlistenFn | null = null;
 let unlistenAuthChanged: UnlistenFn | null = null;
+let unlistenWorkspaceChanged: UnlistenFn | null = null;
 
 // Recover the attached meeting for a recording that started before this
 // library window existed. The `recording://started` event is one-shot, so a
@@ -1728,6 +1751,9 @@ onMounted(() => {
   void listen(AUTH_CHANGED_EVENT, onAuthChanged).then((un) => {
     unlistenAuthChanged = un;
   });
+  void listen(WORKSPACE_CHANGED_EVENT, () => void onWorkspaceChanged()).then((un) => {
+    unlistenWorkspaceChanged = un;
+  });
   clockTimer = window.setInterval(() => {
     now.value = new Date();
   }, 30_000);
@@ -1750,6 +1776,7 @@ onUnmounted(() => {
   unlistenPrepOpen?.();
   unlistenWindowResized?.();
   unlistenAuthChanged?.();
+  unlistenWorkspaceChanged?.();
 });
 </script>
 

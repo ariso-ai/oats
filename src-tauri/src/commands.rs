@@ -122,6 +122,8 @@ pub(crate) fn web_app_base_url() -> String {
 
 const STORE_PATH: &str = "session.json";
 const SESSION_KEY: &str = "session_token";
+/// The organization the stored token belongs to. Absent until learned.
+const SESSION_ORG_KEY: &str = "organization_id";
 const SETTINGS_PATH: &str = "settings.json";
 
 /// Read the active runtime backend ("ariso" | "local"); defaults to "ariso".
@@ -232,13 +234,76 @@ fn on_session_changed(app: &tauri::AppHandle) {
 fn set_session_token(app: &tauri::AppHandle, token: &str) -> Result<(), String> {
     let store = app.store(STORE_PATH).map_err(|e| e.to_string())?;
     store.set(SESSION_KEY, serde_json::json!(token));
+    // It described the previous session.
+    store.delete(SESSION_ORG_KEY);
     on_session_changed(app);
     store.save().map_err(|e| e.to_string())
+}
+
+/// Store the session a workspace switch returned, with its organization.
+pub(crate) fn replace_session(
+    app: &tauri::AppHandle,
+    token: &str,
+    org_id: &str,
+) -> Result<(), String> {
+    let store = app.store(STORE_PATH).map_err(|e| e.to_string())?;
+    store.set(SESSION_KEY, serde_json::json!(token));
+    store.set(SESSION_ORG_KEY, serde_json::json!(org_id));
+    on_session_changed(app);
+    store.save().map_err(|e| e.to_string())
+}
+
+pub(crate) fn get_session_org(app: &tauri::AppHandle) -> Option<String> {
+    let store = app.store(STORE_PATH).ok()?;
+    store
+        .get(SESSION_ORG_KEY)
+        .and_then(|v| v.as_str().map(String::from))
+}
+
+/// Learn the session's organization from an `/auth/me` response. `token` is the
+/// one that request used: a response that outlived its session is ignored.
+pub(crate) fn remember_session_org(app: &tauri::AppHandle, token: &str, me: &serde_json::Value) {
+    let Some(org_id) = org_id_from_me(me) else {
+        return;
+    };
+    if get_session_token(app).as_deref() != Some(token)
+        || get_session_org(app).as_deref() == Some(org_id.as_str())
+    {
+        return;
+    }
+    if let Ok(store) = app.store(STORE_PATH) {
+        store.set(SESSION_ORG_KEY, serde_json::json!(org_id));
+        if let Err(e) = store.save() {
+            eprintln!("Failed to save the session's organization: {e}");
+        }
+    }
+}
+
+fn org_id_from_me(me: &serde_json::Value) -> Option<String> {
+    match me.get("org_id")? {
+        serde_json::Value::String(s) if !s.is_empty() => Some(s.clone()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// The `session_token` cookie from a response, if it set a non-empty one.
+pub(crate) fn session_token_from_cookies(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .filter_map(|cookie| cookie.strip_prefix("session_token="))
+        .filter_map(|rest| rest.split(';').next())
+        .filter(|token| !token.is_empty())
+        .last()
+        .map(String::from)
 }
 
 pub(crate) fn clear_session_token(app: &tauri::AppHandle) -> Result<(), String> {
     let store = app.store(STORE_PATH).map_err(|e| e.to_string())?;
     store.delete(SESSION_KEY);
+    store.delete(SESSION_ORG_KEY);
     on_session_changed(app);
     store.save().map_err(|e| e.to_string())
 }
@@ -1070,20 +1135,7 @@ async fn exchange_token_for_session(
         };
     }
 
-    // Extract session_token from Set-Cookie headers
-    let mut session_token = String::new();
-    for value in response.headers().get_all("set-cookie") {
-        if let Ok(cookie_str) = value.to_str() {
-            if cookie_str.starts_with("session_token=") {
-                if let Some(val) = cookie_str
-                    .strip_prefix("session_token=")
-                    .and_then(|s| s.split(';').next())
-                {
-                    session_token = val.to_string();
-                }
-            }
-        }
-    }
+    let session_token = session_token_from_cookies(response.headers()).unwrap_or_default();
 
     if !session_token.is_empty() {
         if let Err(e) = set_session_token(app, &session_token) {
@@ -1171,6 +1223,12 @@ pub async fn api_request(
         .json()
         .await
         .unwrap_or(serde_json::Value::Null);
+
+    // Both windows that show the account ask this, so it keeps the stored
+    // organization current without another request.
+    if status == 200 && path == "/auth/me" {
+        remember_session_org(&app, &token, &data);
+    }
 
     Ok(ApiResponse { status, data })
 }
@@ -1867,9 +1925,14 @@ pub struct BufferPendingAudioArgs {
 /// Takes the mp3 as a raw IPC body for the same reason as
 /// `local_finalize_recording` — see `raw_ipc` for the measurements.
 #[tauri::command]
-pub fn buffer_pending_audio(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+pub fn buffer_pending_audio(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
     let audio = crate::raw_ipc::body_bytes(&request)?;
-    let BufferPendingAudioArgs { meta } = crate::raw_ipc::meta(&request)?;
+    let BufferPendingAudioArgs { mut meta } = crate::raw_ipc::meta(&request)?;
+    // So a retry after a workspace switch can't upload it to the wrong one.
+    meta.organization_id = get_session_org(&app);
     let root = crate::storage::ariso_root()?;
     // Borrowed straight through to the write — no copy of the mp3.
     crate::storage::write_pending_audio(&root, &meta, audio)
@@ -2908,6 +2971,26 @@ pub fn share_text_native(_text: String, _anchor: ShareAnchor) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_token_comes_from_its_own_cookie() {
+        use reqwest::header::{HeaderMap, HeaderValue};
+        let mut headers = HeaderMap::new();
+        assert_eq!(session_token_from_cookies(&headers), None);
+        headers.append("set-cookie", HeaderValue::from_static("session_expires=9; Path=/"));
+        headers.append("set-cookie", HeaderValue::from_static("session_token=; Path=/"));
+        assert_eq!(session_token_from_cookies(&headers), None);
+        headers.append("set-cookie", HeaderValue::from_static("session_token=abc; HttpOnly"));
+        assert_eq!(session_token_from_cookies(&headers).as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn org_id_is_read_as_a_string_or_a_number() {
+        assert_eq!(org_id_from_me(&serde_json::json!({ "org_id": "o1" })).as_deref(), Some("o1"));
+        assert_eq!(org_id_from_me(&serde_json::json!({ "org_id": 7 })).as_deref(), Some("7"));
+        assert_eq!(org_id_from_me(&serde_json::json!({ "org_id": "" })), None);
+        assert_eq!(org_id_from_me(&serde_json::Value::Null), None);
+    }
 
     /// Empty the process-wide sign-in slot, whoever owns the attempt in it.
     fn clear_sign_in_slot() {

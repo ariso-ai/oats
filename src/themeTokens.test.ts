@@ -361,6 +361,7 @@ export const MACOS_STYLED_VIEWS: string[] = [
   'TodosView.vue',
   'UpNextCard.vue',
   'UpdateView.vue',
+  'WorkspaceSetting.vue',
 ]
 /** Views intentionally left without macOS rules. */
 export const MACOS_EXEMPT_VIEWS = [

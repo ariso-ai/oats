@@ -98,6 +98,8 @@ vi.mock('../composables/useTranscriptSettings', () => ({
 }));
 vi.mock('../tauri', () => ({
   AUTH_CHANGED_EVENT: 'auth://changed',
+  WORKSPACE_SWITCH_BUSY: 'workspace-switch-busy',
+  workspace: { switchTo: () => Promise.resolve() },
   SIGN_IN_CANCELED_ERROR: 'Sign-in canceled',
   auth: {
     checkSession: () => checkSession(),
@@ -293,6 +295,64 @@ function fireRecordingState(active: boolean) {
   expect(cb).toBeDefined();
   cb!({ payload: active });
 }
+
+describe('SettingsView workspace', () => {
+  const orgRequests = () =>
+    apiRequest.mock.calls.filter(([, path]) => path === '/users/organizations');
+
+  beforeEach(() => {
+    checkSession.mockResolvedValue({ sessionToken: 't' });
+    apiRequest.mockImplementation((_method, path) =>
+      Promise.resolve({
+        status: 200,
+        data:
+          path === '/users/organizations'
+            ? {
+                organizations: [
+                  { id: 'a', name: 'Acme', orgUserMappingId: '1', isActive: true },
+                  { id: 'b', name: 'Beta', orgUserMappingId: '2', isActive: false },
+                ],
+              }
+            : {},
+      })
+    );
+  });
+
+  it('shows the current workspace, locked while recording', async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    const select = wrapper.get<HTMLSelectElement>('.workspace-select');
+    expect(select.element.value).toBe('a');
+    expect(select.element.disabled).toBe(false);
+    fireRecordingState(true);
+    await flushPromises();
+    expect(select.element.disabled).toBe(true);
+  });
+
+  it('re-reads the workspace when the session changes', async () => {
+    mount(SettingsView);
+    await flushPromises();
+    const before = orgRequests().length;
+    fireAuthChanged();
+    await flushPromises();
+    expect(orgRequests().length).toBeGreaterThan(before);
+  });
+
+  it('asks for no workspaces on Local, even with a session stored', async () => {
+    getBackendSetting.mockResolvedValue('local');
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(orgRequests()).toHaveLength(0);
+    expect(wrapper.find('.workspace').exists()).toBe(false);
+  });
+
+  it('asks for no workspaces while signed out', async () => {
+    checkSession.mockResolvedValue(null);
+    mount(SettingsView);
+    await flushPromises();
+    expect(orgRequests()).toHaveLength(0);
+  });
+});
 
 describe('SettingsView backend switching during recording', () => {
   it('enables the backend trigger when no recording is active', async () => {

@@ -11,6 +11,7 @@
           <span class="pi-title">{{ titleFor(it) }}</span>
           <span class="pi-dur">{{ durationFor(it) }}</span>
         </div>
+        <p v-if="isElsewhere(it)" class="pi-elsewhere">{{ elsewhereNote(it) }}</p>
         <!-- Leaving the row disarms this recording's discard confirmation, like
              the "Discard all" row below. -->
         <div class="pi-controls" @mouseleave="disarmItem(it)">
@@ -30,7 +31,7 @@
           <button
             class="pi-upload"
             type="button"
-            :disabled="actionsDisabled"
+            :disabled="actionsDisabled || isElsewhere(it)"
             :aria-label="uploadingItem === it.createdAt ? 'Uploading this recording…' : 'Upload this recording now'"
             :title="uploadingItem === it.createdAt ? 'Uploading this recording…' : 'Upload this recording now'"
             @click="onUploadItem(it)"
@@ -60,9 +61,13 @@
       <!-- Leaving the actions row cancels a pending discard confirmation so the
            destructive second click can't linger armed after the user moves away. -->
       <div class="pending-actions" @mouseleave="confirmingDiscard = false">
-        <button class="pending-btn upload" :disabled="actionsDisabled" @click="onUpload">
+        <button
+          class="pending-btn upload"
+          :disabled="actionsDisabled || uploadable.length === 0"
+          @click="onUpload"
+        >
           <span v-if="busy" class="spinner" />
-          <span v-else>Upload ({{ items.length }})</span>
+          <span v-else>Upload ({{ uploadable.length }})</span>
         </button>
         <button class="pending-btn discard" :disabled="actionsDisabled" @click="onDiscard">
           {{ confirmingDiscard ? 'Confirm discard' : 'Discard all' }}
@@ -81,8 +86,9 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import { auth, pending, type PendingUploadMeta } from '../tauri';
+import { auth, pending, workspace, type PendingUploadMeta } from '../tauri';
 import { combineAndUpload, discardAll, uploadItem, PartialUploadError } from '../composables/usePendingUploads';
+import { fetchWorkspaces } from '../composables/useWorkspaces';
 import { useMeetingProcessing } from '../composables/useMeetingProcessing';
 import RecordingAudioPlayer from './RecordingAudioPlayer.vue';
 
@@ -91,6 +97,9 @@ const processing = useMeetingProcessing();
 const emit = defineEmits<{ uploaded: [] }>();
 
 const items = ref<PendingUploadMeta[]>([]);
+// The session's workspace, and names for the ones other recordings belong to.
+const currentWorkspace = ref<string | null>(null);
+const workspaceNames = ref<Map<string, string>>(new Map());
 const busy = ref(false);
 const error = ref<string | null>(null);
 const confirmingDiscard = ref(false);
@@ -122,12 +131,50 @@ function uploadErrorMessage(err: unknown): string {
   return 'Upload failed — try again.';
 }
 
+// Recorded in a workspace other than the session's: uploading it now would put
+// the meeting in the wrong place. Untagged (older) buffers upload anywhere.
+function isElsewhere(it: PendingUploadMeta): boolean {
+  return (
+    it.organizationId != null &&
+    currentWorkspace.value !== null &&
+    it.organizationId !== currentWorkspace.value
+  );
+}
+const uploadable = computed(() => items.value.filter((it) => !isElsewhere(it)));
+
+function elsewhereNote(it: PendingUploadMeta): string {
+  const name = workspaceNames.value.get(it.organizationId ?? '');
+  return name
+    ? `Recorded in ${name}. Switch to it in Settings to upload.`
+    : 'Recorded in another workspace.';
+}
+
 async function refresh(): Promise<void> {
+  try {
+    currentWorkspace.value = await workspace.currentId();
+  } catch (e) {
+    console.error('Failed to read the current workspace', e);
+    currentWorkspace.value = null;
+  }
   try {
     items.value = await pending.list();
   } catch (e) {
     console.error('Failed to list pending uploads', e);
     items.value = [];
+  }
+  await loadWorkspaceNames();
+}
+
+// Only asked for when a note needs a name it doesn't have.
+async function loadWorkspaceNames(): Promise<void> {
+  const unnamed = items.value.some(
+    (it) => isElsewhere(it) && !workspaceNames.value.has(it.organizationId ?? '')
+  );
+  if (!unnamed) return;
+  try {
+    workspaceNames.value = new Map((await fetchWorkspaces()).map((w) => [w.id, w.name]));
+  } catch (e) {
+    console.warn('Failed to name the workspaces of pending uploads', e);
   }
 }
 defineExpose({ refresh });
@@ -170,12 +217,15 @@ async function onUpload(): Promise<void> {
   error.value = null;
   confirmingDiscard.value = false;
   confirmingItem.value = null;
+  let leased = false;
   try {
     if (!(await auth.checkSession())) {
       error.value = 'Upload failed — sign in to Ari again, then retry.';
       return;
     }
-    const meetingIds = await combineAndUpload(items.value);
+    currentWorkspace.value = await pending.beginUpload();
+    leased = true;
+    const meetingIds = await combineAndUpload(uploadable.value);
     // The audio is in, but the server still has to transcribe it. Track each
     // meeting so its Library row and detail panel say "processing" instead of
     // showing the same empty state as a meeting that will never have notes.
@@ -193,6 +243,7 @@ async function onUpload(): Promise<void> {
     }
     error.value = uploadErrorMessage(e);
   } finally {
+    if (leased) await endUpload();
     busy.value = false;
   }
 }
@@ -205,11 +256,15 @@ async function onUploadItem(it: PendingUploadMeta): Promise<void> {
   confirmingItem.value = null;
   error.value = null;
   uploadingItem.value = it.createdAt;
+  let leased = false;
   try {
     if (!(await auth.checkSession())) {
       error.value = 'Upload failed — sign in to Ari again, then retry.';
       return;
     }
+    currentWorkspace.value = await pending.beginUpload();
+    leased = true;
+    if (isElsewhere(it)) return; // the row now says where it belongs
     const meetingId = await uploadItem(it);
     processing.markUploaded(meetingId);
     await refresh();
@@ -218,7 +273,16 @@ async function onUploadItem(it: PendingUploadMeta): Promise<void> {
     console.error('Pending upload failed', e);
     error.value = uploadErrorMessage(e);
   } finally {
+    if (leased) await endUpload();
     uploadingItem.value = null;
+  }
+}
+
+async function endUpload(): Promise<void> {
+  try {
+    await pending.endUpload();
+  } catch (e) {
+    console.error('Failed to end the pending upload', e);
   }
 }
 
@@ -313,6 +377,12 @@ onMounted(async () => {
   align-items: center;
   gap: 7px;
   min-width: 0;
+}
+.pi-elsewhere {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
 }
 .pi-controls {
   display: flex;

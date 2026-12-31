@@ -335,6 +335,7 @@ async fn fetch_me(app: &AppHandle) -> Result<(String, String), SessionError> {
     })
     .await
     .map_err(|_| SessionError::Other("/auth/me timed out".into()))??;
+    crate::commands::remember_session_org(app, &token, &v);
     let org_id =
         value_to_string(v.get("org_id")).ok_or_else(|| SessionError::Other("missing org_id".into()))?;
     let user_id =

@@ -289,6 +289,10 @@ pub struct PendingUploadMeta {
     pub duration_seconds: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_id: Option<u64>,
+    /// The Ariso workspace the recording was made in. Absent on buffers written
+    /// before workspaces could be switched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization_id: Option<String>,
 }
 
 /// Resolve the `~/.ariso` root. `ARISO_ROOT` overrides (used by tests/dev);
@@ -942,7 +946,23 @@ mod tests {
             end_at: created_at.into(),
             duration_seconds: 1,
             meeting_id: None,
+            organization_id: None,
         }
+    }
+
+    #[test]
+    fn pending_upload_keeps_its_workspace_and_reads_untagged_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let meta = PendingUploadMeta {
+            organization_id: Some("org-a".into()),
+            ..pmeta("2026-06-02T14:30:05.123Z")
+        };
+        write_pending_audio(tmp.path(), &meta, b"mp3").unwrap();
+        assert_eq!(list_pending_uploads(tmp.path()).unwrap(), vec![meta]);
+
+        let old = r#"{"createdAt":"x","endAt":"x","durationSeconds":1}"#;
+        let old: PendingUploadMeta = serde_json::from_str(old).unwrap();
+        assert_eq!(old.organization_id, None);
     }
 
     #[test]

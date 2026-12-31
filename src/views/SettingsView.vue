@@ -705,6 +705,13 @@
           </div>
           <button class="sign-out-btn" @click="signOut">Sign Out</button>
         </div>
+        <!-- `backendLoaded`: `backend` reads 'ariso' until the setting is in, and
+             Local mode must not ask for workspaces. -->
+        <WorkspaceSetting
+          v-if="backendLoaded"
+          ref="workspaceSetting"
+          :disabled="recordingActive"
+        />
         <div v-if="calendarConnected === false" class="calendar-connect">
           <p class="calendar-connect-text">
             Calendar isn’t connected, so oats can’t see your meetings.
@@ -997,6 +1004,7 @@ import {
 } from '../composables/useMeetingEndReminder';
 import { useAccountState, type SignInProvider } from '../composables/useAccountState';
 import SignInButtons from './SignInButtons.vue';
+import WorkspaceSetting from './WorkspaceSetting.vue';
 
 const {
   isSignedIn,
@@ -1055,6 +1063,8 @@ const appVersion = __APP_VERSION__;
 const platformCapabilities = ref(defaultPlatformCapabilities());
 
 const backend = ref<'ariso' | 'local'>('ariso');
+const backendLoaded = ref(false);
+const workspaceSetting = ref<{ refresh: () => Promise<void> } | null>(null);
 const modelStatus = ref<ModelStatus>({ state: 'not_downloaded' });
 const modelPrompt = ref(false);
 const showDownloadConfirm = ref(false);
@@ -2251,6 +2261,8 @@ onMounted(async () => {
   const unAuthChanged = await listen(AUTH_CHANGED_EVENT, async () => {
     await refreshSignedInAccount(true);
     if (isSignedIn.value) signInPrompt.value = false;
+    // The new session may be in another workspace.
+    void workspaceSetting.value?.refresh();
   });
 
   await loadUpdateState();
@@ -2277,6 +2289,7 @@ onMounted(async () => {
   } catch (e) {
     console.error('Failed to read backend setting; defaulting to Ariso', e);
   }
+  backendLoaded.value = true;
   if (backend.value === 'local') await refreshModelStatus();
   await loadNotesModel();
   await loadSpeechModel();

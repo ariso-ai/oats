@@ -28,6 +28,7 @@ mod tray_meeting;
 mod update_manager;
 mod vault;
 mod window_style;
+mod workspace;
 
 /// Build the native application menu. It preserves the existing macOS menu and
 /// adds Windows entry points for workflows that would otherwise exist only in
@@ -183,6 +184,15 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            // A window closed mid-upload can't release its own lease.
+            use tauri::Manager;
+            if let tauri::WindowEvent::Destroyed = event {
+                if let Some(leases) = window.app_handle().try_state::<workspace::UploadLeases>() {
+                    leases.release_window(window.label());
+                }
+            }
+        })
         .menu(build_menu)
         .on_menu_event(|app, event| {
             // The app menu's "Settings…" (⌘,) opens the same window the tray does.
@@ -240,6 +250,10 @@ fn main() {
             commands::combine_pending_audio,
             commands::reveal_pending_upload,
             commands::pending_uploads_path,
+            workspace::switch_workspace,
+            workspace::session_workspace_id,
+            workspace::begin_pending_upload,
+            workspace::end_pending_upload,
             commands::fetch_meeting_audio,
             commands::fetch_speaker_audio,
             commands::share_text_native,
@@ -382,6 +396,7 @@ fn main() {
             // rebuilds and the title refresher read RecordingState and
             // FeaturedMeetingState.
             app.manage(recording_state::RecordingState::new());
+            app.manage(workspace::UploadLeases::default());
             app.manage(live_transcript::LiveTranscripts::default());
             app.manage(tray_meeting::TrayMeetingManager::new());
             app.manage(tray_meeting::FeaturedMeetingState::new());

@@ -147,6 +147,9 @@ function resolveProcessing(id: string): void {
 // pending.list() is also mocked so the PendingUploads child never calls Tauri IPC.
 vi.mock('../tauri', () => ({
   AUTH_CHANGED_EVENT: 'auth://changed',
+  WORKSPACE_CHANGED_EVENT: 'workspace://changed',
+  WORKSPACE_SWITCH_BUSY: 'workspace-switch-busy',
+  workspace: { currentId: () => Promise.resolve(null) },
   SIGN_IN_CANCELED_ERROR: 'Sign-in canceled',
   auth: {
     checkSession: () => checkSession(),
@@ -2642,6 +2645,38 @@ describe('LibraryView organization branding', () => {
     emitEvent('auth://changed', null);
     await flushPromises();
     expect(wrapper.findComponent(UpNextCard).props('orgName')).toBe('');
+  });
+
+  it('drops the old workspace and reloads when the session moves to another', async () => {
+    checkSession.mockResolvedValue({ sessionToken: 't' });
+    mockOrg();
+    const wrapper = await mountOn('ariso');
+    const lists = listMeetings.mock.calls.length;
+    const uploads = listPendingUploads.mock.calls.length;
+    apiRequest.mockImplementation((_method: string, path: string) =>
+      Promise.resolve(
+        path === '/organizations/info'
+          ? { status: 200, data: { organization: { id: 2, name: 'Beta' } } }
+          : { status: 200, data: {} }
+      )
+    );
+
+    emitEvent('workspace://changed', null);
+    await flushPromises();
+
+    expect(wrapper.findComponent(UpNextCard).props('orgName')).toBe('Beta');
+    expect(listMeetings.mock.calls.length).toBeGreaterThan(lists);
+    expect(listPendingUploads.mock.calls.length).toBeGreaterThan(uploads);
+  });
+
+  it('ignores a workspace change on Local', async () => {
+    const wrapper = await mountOn('local');
+    listMeetings.mockClear();
+    emitEvent('workspace://changed', null);
+    await flushPromises();
+    expect(orgRequests()).toHaveLength(0);
+    expect(listMeetings).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
   it('keeps the org when an auth change leaves the same account signed in', async () => {

@@ -109,6 +109,11 @@ impl RecordingState {
         self.capture.store(false, Ordering::Relaxed);
     }
 
+    /// Whether a recorder window exists or is being created.
+    pub fn window_claimed(&self) -> bool {
+        self.window_claimed.load(Ordering::Acquire)
+    }
+
     pub fn is_active(&self) -> bool {
         self.lifecycle().source.is_some()
     }
