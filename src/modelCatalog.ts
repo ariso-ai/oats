@@ -9,7 +9,10 @@ export type ModelRuntime = 'local' | 'remote';
 
 /** Every speech model this build can select. Mirrors the Rust speech-model
  *  registry — a closed set, never a path. */
-export type SpeechModelId = 'parakeet-tdt-0.6b-v3' | 'qwen3-asr-0.6b-4bit';
+export type SpeechModelId =
+  | 'parakeet-tdt-0.6b-v3'
+  | 'qwen3-asr-0.6b-4bit'
+  | 'tinyasr-en-ru-uk';
 
 export interface CatalogModel {
   /** Stable row identity, and what a Speech selection persists. */
@@ -50,6 +53,15 @@ export const SPEECH_MODELS: CatalogModel[] = [
     details:
       'Transcribes meeting audio to text, including Mandarin and mixed Chinese-English. qwen3-asr-0.6b-4bit with a word-timing aligner, running on this device.',
     speechModel: 'qwen3-asr-0.6b-4bit',
+  },
+  {
+    key: 'speech:tinyasr-en-ru-uk',
+    name: 'TinyASR (EN, RU, UK)',
+    type: 'Speech',
+    runtime: 'local',
+    details:
+      'Transcribes meeting audio to text in English, Russian and Ukrainian. A much smaller download than Parakeet, but less accurate. tinyasr-en-ru-uk, running on this device.',
+    speechModel: 'tinyasr-en-ru-uk',
   },
 ];
 

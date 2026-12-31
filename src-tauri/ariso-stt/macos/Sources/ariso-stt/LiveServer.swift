@@ -2,6 +2,7 @@ import FluidAudio
 import Foundation
 import MLX
 import MLXAudioSTT
+import TinyASRTranscription
 
 /// `ariso-stt live`: transcribe many short pieces of one recording without
 /// reloading the model for each. The host decides where to cut the audio.
@@ -43,6 +44,18 @@ enum LiveServer {
                 let out = asr.generate(
                     audio: MLXArray(samples), maxTokens: budget, language: nil, chunkDuration: 600)
                 return Qwen3Transcriber.collapseLoops(stripControlTags(out.text))
+            }
+        } else if asrModel == TinyASREngine.modelId {
+            let engine = try TinyASREngine(
+                modelDir: modelsURL.appendingPathComponent(TinyASREngine.modelId))
+            // Keep the last detected language while a piece holds no speech.
+            var language = "en"
+            transcribe = { samples in
+                guard !samples.isEmpty else { return "" }
+                language = engine.detectLanguage(samples[...], fallback: language)
+                return try TinyASRRecovery.transcribe(
+                    samples: samples, language: language, recognizer: engine, meter: engine
+                ).map(\.text).joined(separator: " ")
             }
         } else {
             let models = try await AsrModels.load(from: parakeetDir, version: .v3)

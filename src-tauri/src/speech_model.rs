@@ -18,15 +18,22 @@ pub enum SpeechModelId {
     Parakeet,
     #[serde(rename = "qwen3-asr-0.6b-4bit")]
     Qwen3Asr,
+    #[serde(rename = "tinyasr-en-ru-uk")]
+    TinyAsrEnRuUk,
 }
 
 impl SpeechModelId {
-    pub const ALL: [SpeechModelId; 2] = [SpeechModelId::Parakeet, SpeechModelId::Qwen3Asr];
+    pub const ALL: [SpeechModelId; 3] = [
+        SpeechModelId::Parakeet,
+        SpeechModelId::Qwen3Asr,
+        SpeechModelId::TinyAsrEnRuUk,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             SpeechModelId::Parakeet => "parakeet-tdt-0.6b-v3",
             SpeechModelId::Qwen3Asr => "qwen3-asr-0.6b-4bit",
+            SpeechModelId::TinyAsrEnRuUk => "tinyasr-en-ru-uk",
         }
     }
 
@@ -34,11 +41,12 @@ impl SpeechModelId {
         Self::ALL.into_iter().find(|m| m.id() == id)
     }
 
-    /// Qwen3 runs on MLX inside the macOS sidecar; Windows has no artifact.
+    /// Qwen3 (MLX) and TinyASR (en-ru-uk) run inside the macOS sidecar;
+    /// Windows has no artifact for either.
     pub fn is_available(self) -> bool {
         match self {
             SpeechModelId::Parakeet => true,
-            SpeechModelId::Qwen3Asr => cfg!(target_os = "macos"),
+            SpeechModelId::Qwen3Asr | SpeechModelId::TinyAsrEnRuUk => cfg!(target_os = "macos"),
         }
     }
 }
@@ -151,6 +159,27 @@ mod tests {
     #[test]
     fn qwen3_is_selectable_on_macos() {
         assert_eq!(parse(&json!("speech:qwen3-asr-0.6b-4bit")), SpeechModelId::Qwen3Asr);
+    }
+
+    #[test]
+    fn tinyasr_serde_id_round_trips() {
+        let v = serde_json::to_value(SpeechModelId::TinyAsrEnRuUk).unwrap();
+        assert_eq!(v, json!("tinyasr-en-ru-uk"));
+        assert_eq!(serde_json::from_value::<SpeechModelId>(v).unwrap(), SpeechModelId::TinyAsrEnRuUk);
+        assert_eq!(SpeechModelId::from_id("tinyasr-en-ru-uk"), Some(SpeechModelId::TinyAsrEnRuUk));
+        assert_eq!(SpeechModelId::ALL.len(), 3);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tinyasr_is_selectable_on_macos() {
+        assert_eq!(parse(&json!("speech:tinyasr-en-ru-uk")), SpeechModelId::TinyAsrEnRuUk);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn tinyasr_falls_back_off_macos() {
+        assert_eq!(parse(&json!("speech:tinyasr-en-ru-uk")), SpeechModelId::Parakeet);
     }
 
     #[cfg(not(target_os = "macos"))]

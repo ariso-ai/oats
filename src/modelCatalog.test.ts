@@ -80,7 +80,11 @@ describe('parseSpeechModelKey', () => {
 describe('Qwen3-ASR speech model', () => {
   it('lists Qwen3-ASR as a second local speech model', () => {
     const speech = modelCatalog(null, false).filter((m) => m.type === 'Speech');
-    expect(speech.map((m) => m.name)).toEqual(['Parakeet TDT 0.6B v3', 'Qwen3-ASR 0.6B']);
+    expect(speech.map((m) => m.name)).toEqual([
+      'Parakeet TDT 0.6B v3',
+      'Qwen3-ASR 0.6B',
+      'TinyASR (EN, RU, UK)',
+    ]);
     const qwen = speech[1];
     expect(qwen.key).toBe('speech:qwen3-asr-0.6b-4bit');
     expect(qwen.speechModel).toBe('qwen3-asr-0.6b-4bit');
@@ -93,6 +97,26 @@ describe('Qwen3-ASR speech model', () => {
     expect(parseSpeechModelKey('speech:whisper-large-v3')).toBe(DEFAULT_SPEECH_MODEL_KEY);
     expect(speechModelIdFromKey('speech:qwen3-asr-0.6b-4bit')).toBe('qwen3-asr-0.6b-4bit');
     expect(speechModelIdFromKey('garbage')).toBe('parakeet-tdt-0.6b-v3');
+  });
+});
+
+describe('TinyASR speech model', () => {
+  it('lists TinyASR as the third local speech model', () => {
+    const speech = modelCatalog(null, false).filter((m) => m.type === 'Speech');
+    const tiny = speech[2];
+    expect(tiny.name).toBe('TinyASR (EN, RU, UK)');
+    expect(tiny.key).toBe('speech:tinyasr-en-ru-uk');
+    expect(tiny.speechModel).toBe('tinyasr-en-ru-uk');
+    expect(tiny.runtime).toBe('local');
+    for (const word of ['English', 'Russian', 'Ukrainian', 'smaller', 'less accurate', 'Parakeet']) {
+      expect(tiny.details).toContain(word);
+    }
+  });
+
+  it('round-trips the TinyASR key and keeps Parakeet the default', () => {
+    expect(parseSpeechModelKey('speech:tinyasr-en-ru-uk')).toBe('speech:tinyasr-en-ru-uk');
+    expect(speechModelIdFromKey('speech:tinyasr-en-ru-uk')).toBe('tinyasr-en-ru-uk');
+    expect(DEFAULT_SPEECH_MODEL_KEY).toBe('speech:parakeet-tdt-0.6b-v3');
   });
 });
 
