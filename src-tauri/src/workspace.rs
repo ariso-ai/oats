@@ -151,7 +151,7 @@ pub async fn session_workspace_id(app: AppHandle) -> Option<String> {
     get_session_org(&app)
 }
 
-async fn fetch_session_org(app: &AppHandle) -> Result<String, String> {
+pub(crate) async fn fetch_session_org(app: &AppHandle) -> Result<String, String> {
     let token = get_session_token(app).ok_or("Not signed in")?;
     let response = http_client()
         .get(format!("{}/auth/me", api_base_url()))

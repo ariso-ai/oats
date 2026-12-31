@@ -1925,14 +1925,23 @@ pub struct BufferPendingAudioArgs {
 /// Takes the mp3 as a raw IPC body for the same reason as
 /// `local_finalize_recording` — see `raw_ipc` for the measurements.
 #[tauri::command]
-pub fn buffer_pending_audio(
+pub async fn buffer_pending_audio(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
 ) -> Result<String, String> {
     let audio = crate::raw_ipc::body_bytes(&request)?;
     let BufferPendingAudioArgs { mut meta } = crate::raw_ipc::meta(&request)?;
     // So a retry after a workspace switch can't upload it to the wrong one.
-    meta.organization_id = get_session_org(&app);
+    // Just after a sign-in the organization isn't stored yet: learn it now
+    // rather than leave the buffer untagged. Only if that fails (e.g. offline)
+    // is it written untagged, since keeping the audio comes first.
+    meta.organization_id = match get_session_org(&app) {
+        Some(org) => Some(org),
+        None if active_backend(&app) != "local" => {
+            crate::workspace::fetch_session_org(&app).await.ok()
+        }
+        None => None,
+    };
     let root = crate::storage::ariso_root()?;
     // Borrowed straight through to the write — no copy of the mp3.
     crate::storage::write_pending_audio(&root, &meta, audio)

@@ -937,6 +937,8 @@ watch(
 // open from the previous backend — returning the detail to the neutral Up Next
 // state — and reload against the new backend.
 async function onBackendChanged(): Promise<void> {
+  // Drop any selection still waiting on a save from the previous corpus.
+  selectionReqId++;
   selectedItem.value = null;
   userSelectedMeetingId.value = null;
   pinnedMeetings.value = new Map();

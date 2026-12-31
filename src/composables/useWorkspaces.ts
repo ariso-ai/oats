@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
 import { api, workspace, WORKSPACE_SWITCH_BUSY } from '../tauri';
 
 export interface Workspace {
@@ -64,6 +64,9 @@ export function useWorkspaces() {
 
   // Bumped by every refresh and switch, so an overtaken response is discarded.
   let requestId = 0;
+  // Its owner unmounted (e.g. the user picked Local): ask the network no more.
+  let disposed = false;
+  if (getCurrentScope()) onScopeDispose(() => (disposed = true));
 
   /** Re-read the list. Never throws: a failure sets `status` and shows no list
    *  rather than one that may be stale. */
@@ -101,7 +104,7 @@ export function useWorkspaces() {
       switching.value = false;
     }
     // The server has the last word, whichever way the switch went.
-    await refresh();
+    if (!disposed) await refresh();
   }
 
   return { workspaces, status, current, switching, switchError, refresh, switchTo };
