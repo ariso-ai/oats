@@ -44,7 +44,7 @@ mod imp {
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
     use tauri::Emitter;
-    use wasapi::{SampleType, WaveFormat, deinitialize, initialize_mta};
+    use wasapi::{deinitialize, initialize_mta};
     use windows::Win32::Foundation::{
         CloseHandle, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
@@ -53,8 +53,10 @@ mod imp {
         AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
         AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
         IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-        eConsole, eRender,
+        WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eConsole, eRender,
     };
+    use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
+    use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
     use windows::Win32::System::Threading::{CreateEventA, WaitForSingleObject};
     use windows::core::PCSTR;
@@ -85,6 +87,29 @@ mod imp {
             if let Some(finished) = state.take() {
                 let _ = finished.thread.join();
             }
+        }
+    }
+
+    /// Interleaved Float32 PCM, with one speaker position per channel in order
+    /// (front left, front right, ...).
+    fn float32_format(sample_rate: u32, channels: u16) -> WAVEFORMATEXTENSIBLE {
+        const BITS: u16 = 32;
+        let block_align = channels * BITS / 8;
+        WAVEFORMATEXTENSIBLE {
+            Format: WAVEFORMATEX {
+                wFormatTag: WAVE_FORMAT_EXTENSIBLE as u16,
+                nChannels: channels,
+                nSamplesPerSec: sample_rate,
+                nAvgBytesPerSec: sample_rate * u32::from(block_align),
+                nBlockAlign: block_align,
+                wBitsPerSample: BITS,
+                cbSize: (size_of::<WAVEFORMATEXTENSIBLE>() - size_of::<WAVEFORMATEX>()) as u16,
+            },
+            Samples: WAVEFORMATEXTENSIBLE_0 {
+                wValidBitsPerSample: BITS,
+            },
+            dwChannelMask: (1 << channels) - 1,
+            SubFormat: KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
         }
     }
 
@@ -174,14 +199,7 @@ mod imp {
         // layout. Shared-mode autoconversion handles the endpoint's native
         // rate/format, keeping the conversion contract hardware-independent —
         // which is also why a new endpoint needs no new resampler rate.
-        let format = WaveFormat::new(
-            32,
-            32,
-            SampleType::Float,
-            source_rate as usize,
-            channels,
-            None,
-        );
+        let format = float32_format(source_rate, channels as u16);
         let mut min_period = 0_i64;
         unsafe { client.GetDevicePeriod(None, Some(&mut min_period)) }
             .map_err(|e| e.to_string())?;
@@ -197,11 +215,9 @@ mod imp {
                 stream_flags,
                 min_period,
                 0,
-                // `wasapi` builds on an older `windows` release, so its
-                // WAVEFORMATEX is a distinct Rust type with the identical
-                // `repr(C, packed(1))` Win32 layout; Initialize only reads
-                // the extensible struct through this pointer.
-                ptr::addr_of!(format.wave_fmt.Format).cast(),
+                // `cbSize` tells Initialize to read the whole extensible
+                // struct, so the pointer must cover more than `Format`.
+                ptr::addr_of!(format).cast(),
                 None,
             )
         }
@@ -213,7 +229,7 @@ mod imp {
         unsafe { client.SetEventHandle(event.0) }.map_err(|e| e.to_string())?;
         let capture: IAudioCaptureClient = unsafe { client.GetService() }
             .map_err(|e| e.to_string())?;
-        let bytes_per_frame = format.get_blockalign() as usize;
+        let bytes_per_frame = usize::from(format.Format.nBlockAlign);
 
         unsafe { client.Start() }.map_err(|e| format!("start WASAPI loopback: {e}"))?;
         Ok(Loopback {
@@ -458,6 +474,23 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn float32_format_describes_48_khz_stereo() {
+            // Copy the fields out: the struct is packed.
+            let format = float32_format(48_000, 2);
+            let base = format.Format;
+            assert_eq!({ base.wFormatTag }, 0xFFFE);
+            assert_eq!({ base.nChannels }, 2);
+            assert_eq!({ base.nSamplesPerSec }, 48_000);
+            assert_eq!({ base.nAvgBytesPerSec }, 384_000);
+            assert_eq!({ base.nBlockAlign }, 8);
+            assert_eq!({ base.wBitsPerSample }, 32);
+            assert_eq!({ base.cbSize }, 22);
+            assert_eq!(unsafe { format.Samples.wValidBitsPerSample }, 32);
+            assert_eq!({ format.dwChannelMask }, 0b11);
+            assert_eq!({ format.SubFormat }, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
+        }
 
         #[test]
         fn reaps_finished_capture_but_preserves_active_worker() {
