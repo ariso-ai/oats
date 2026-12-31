@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::commands::{
     active_backend, api_base_url, get_session_org, get_session_token, http_client,
-    remember_session_org, replace_session, session_token_from_cookies,
+    org_id_from_me, remember_session_org, replace_session, session_token_from_cookies,
 };
 
 /// Tells every window that the session now belongs to another workspace, so
@@ -166,7 +166,12 @@ pub(crate) async fn fetch_session_org(app: &AppHandle) -> Result<String, String>
     }
     let me: Value = response.json().await.map_err(|e| e.to_string())?;
     remember_session_org(app, &token, &me);
-    get_session_org(app).ok_or_else(|| "The session has no workspace".into())
+    // Only this token's own answer: the stored org may belong to a session
+    // that replaced it while the request was in flight.
+    if get_session_token(app).as_deref() != Some(token.as_str()) {
+        return Err("The session changed during the lookup".into());
+    }
+    org_id_from_me(&me).ok_or_else(|| "The session has no workspace".into())
 }
 
 /// Hold off workspace switches while this window retries pending uploads, and

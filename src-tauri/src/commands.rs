@@ -279,7 +279,7 @@ pub(crate) fn remember_session_org(app: &tauri::AppHandle, token: &str, me: &ser
     }
 }
 
-fn org_id_from_me(me: &serde_json::Value) -> Option<String> {
+pub(crate) fn org_id_from_me(me: &serde_json::Value) -> Option<String> {
     match me.get("org_id")? {
         serde_json::Value::String(s) if !s.is_empty() => Some(s.clone()),
         serde_json::Value::Number(n) => Some(n.to_string()),
