@@ -253,6 +253,8 @@ async fn fetch_today_meetings(app: &AppHandle) -> Result<Vec<ScheduledMeeting>, 
                     start.to_rfc3339_opts(SecondsFormat::Millis, true),
                 ),
                 ("endDate", end.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                // Otherwise the user's other workspaces are merged in.
+                ("current_org_only", "true".to_string()),
             ])
             .header(AUTHORIZATION, format!("Bearer {token}"))
             .header(CONTENT_TYPE, "application/json")

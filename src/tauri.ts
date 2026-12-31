@@ -15,6 +15,13 @@ export type { NotesModelId, RemoteProvider, CustomEndpoint };
 // server rejected. It carries no payload; listeners re-read via checkSession().
 export const AUTH_CHANGED_EVENT = 'auth://changed';
 
+// Broadcast after the session moved to another Ariso workspace: everything
+// loaded from the previous one is stale. Follows AUTH_CHANGED_EVENT.
+export const WORKSPACE_CHANGED_EVENT = 'workspace://changed';
+
+/** `workspace.switchTo` rejects with this while a recording or upload is running. */
+export const WORKSPACE_SWITCH_BUSY = 'workspace-switch-busy';
+
 /** Header carrying the non-binary arguments of a raw-body command. */
 const RAW_META_HEADER = 'x-oats-meta';
 
@@ -190,6 +197,17 @@ export const auth = {
 
   async signOut(): Promise<void> {
     await invoke('sign_out');
+  },
+};
+
+export const workspace = {
+  /** Move the session to another workspace. The new token stays in Rust. */
+  switchTo(orgId: string, mappingId: string): Promise<void> {
+    return invoke('switch_workspace', { orgId, mappingId });
+  },
+  /** The session's workspace id if known. Reads local state only. */
+  currentId(): Promise<string | null> {
+    return invoke<string | null>('session_workspace_id');
   },
 };
 
@@ -759,6 +777,8 @@ export interface PendingUploadMeta {
   endAt: string;
   durationSeconds: number;
   meetingId?: number;
+  /** The workspace it was recorded in, stamped by Rust. Absent on older buffers. */
+  organizationId?: string;
 }
 
 /** Disk buffer for Ariso uploads: audio + metadata are persisted before the
@@ -779,6 +799,14 @@ export const pending = {
   /** Concatenate the given buffers (chronological keys) into one mp3's bytes. */
   combine(createdAtKeys: string[]): Promise<ArrayBuffer> {
     return invoke<ArrayBuffer>('combine_pending_audio', { createdAtKeys });
+  },
+  /** Block workspace switches during a retry; resolves to the workspace it will
+   *  upload to. Always pair with `endUpload`. */
+  beginUpload(): Promise<string> {
+    return invoke<string>('begin_pending_upload');
+  },
+  endUpload(): Promise<void> {
+    return invoke('end_pending_upload');
   },
   /** Open `~/.ariso/pending-uploads` in Finder/Explorer, selecting this buffer. */
   reveal(createdAt: string): Promise<void> {

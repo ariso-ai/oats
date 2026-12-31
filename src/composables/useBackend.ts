@@ -21,6 +21,7 @@ import {
 } from './useMeetingApi';
 import { indexFollowUps } from './arisoActionItems';
 import { arisoTruthy } from './autoJoin';
+import { currentWorkspaceId } from './useWorkspaces';
 import { reportUploadFailure } from './useDiagnostics';
 import { isCanceledMeetingStatus } from './meetingStatus';
 import { localDateKey, shortDayLabel } from './groupMeetingsByDate';
@@ -544,6 +545,7 @@ export class ArisoBackend implements Backend {
 
   async listActionItems(opts: ListActionItemsOptions = {}): Promise<ActionItemEntry[]> {
     const { listActionItemsByDay } = useMeetingApi();
+    const workspaceId = await currentWorkspaceId();
     const results = await Promise.allSettled(
       recentDayKeys(new Date(), ARISO_TODO_DAY_COUNT).map((day) => listActionItemsByDay(day))
     );
@@ -558,6 +560,8 @@ export class ArisoBackend implements Backend {
         continue;
       }
       for (const g of result.value) {
+        // The endpoint covers all the user's workspaces and can't be narrowed.
+        if (g.org_id != null && String(g.org_id) !== workspaceId) continue;
         const items = normalizeActionItems(g.actionItems);
         if (items.length === 0) continue;
         entries.push({
