@@ -247,10 +247,28 @@ pub(crate) fn replace_session(
     org_id: &str,
 ) -> Result<(), String> {
     let store = app.store(STORE_PATH).map_err(|e| e.to_string())?;
+    let previous_token = store.get(SESSION_KEY);
+    let previous_org = store.get(SESSION_ORG_KEY);
     store.set(SESSION_KEY, serde_json::json!(token));
     store.set(SESSION_ORG_KEY, serde_json::json!(org_id));
+    if let Err(e) = store.save() {
+        // A failed switch keeps the old session.
+        match previous_token {
+            Some(v) => store.set(SESSION_KEY, v),
+            None => {
+                store.delete(SESSION_KEY);
+            }
+        }
+        match previous_org {
+            Some(v) => store.set(SESSION_ORG_KEY, v),
+            None => {
+                store.delete(SESSION_ORG_KEY);
+            }
+        }
+        return Err(e.to_string());
+    }
     on_session_changed(app);
-    store.save().map_err(|e| e.to_string())
+    Ok(())
 }
 
 pub(crate) fn get_session_org(app: &tauri::AppHandle) -> Option<String> {
