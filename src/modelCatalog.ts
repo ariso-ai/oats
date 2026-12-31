@@ -56,7 +56,7 @@ export const SPEECH_MODELS: CatalogModel[] = [
   },
   {
     key: 'speech:tinyasr-en-ru-uk',
-    name: 'TinyASR (English, Russian, Ukrainian)',
+    name: 'TinyASR (EN, RU, UK)',
     type: 'Speech',
     runtime: 'local',
     details:

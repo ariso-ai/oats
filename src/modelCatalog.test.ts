@@ -83,7 +83,7 @@ describe('Qwen3-ASR speech model', () => {
     expect(speech.map((m) => m.name)).toEqual([
       'Parakeet TDT 0.6B v3',
       'Qwen3-ASR 0.6B',
-      'TinyASR (English, Russian, Ukrainian)',
+      'TinyASR (EN, RU, UK)',
     ]);
     const qwen = speech[1];
     expect(qwen.key).toBe('speech:qwen3-asr-0.6b-4bit');
@@ -104,7 +104,7 @@ describe('TinyASR speech model', () => {
   it('lists TinyASR as the third local speech model', () => {
     const speech = modelCatalog(null, false).filter((m) => m.type === 'Speech');
     const tiny = speech[2];
-    expect(tiny.name).toBe('TinyASR (English, Russian, Ukrainian)');
+    expect(tiny.name).toBe('TinyASR (EN, RU, UK)');
     expect(tiny.key).toBe('speech:tinyasr-en-ru-uk');
     expect(tiny.speechModel).toBe('tinyasr-en-ru-uk');
     expect(tiny.runtime).toBe('local');

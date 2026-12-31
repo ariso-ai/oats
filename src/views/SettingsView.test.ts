@@ -2413,7 +2413,7 @@ describe('SettingsView TinyASR speech row', () => {
   const ROW = '[data-test="model-row"]';
   const MB = 1024 * 1024;
   const PARAKEET = 'Parakeet TDT 0.6B v3';
-  const TINY = 'TinyASR (English, Russian, Ukrainian)';
+  const TINY = 'TinyASR (EN, RU, UK)';
   const ID = 'tinyasr-en-ru-uk';
 
   const rows = (wrapper: ReturnType<typeof mount>) => wrapper.findAll(ROW);

@@ -102,7 +102,7 @@ So the sidecar:
 ## 2. Frontend (`src/`)
 
 - `SpeechModelId` gains `'tinyasr-en-ru-uk'`; `SPEECH_MODELS` gains
-  `{ key: 'speech:tinyasr-en-ru-uk', name: 'TinyASR (English, Russian, Ukrainian)',
+  `{ key: 'speech:tinyasr-en-ru-uk', name: 'TinyASR (EN, RU, UK)',
   runtime: 'local' }` whose details say it covers English, Russian and Ukrainian,
   is a much smaller download than Parakeet but less accurate, and runs on this
   device. Install / size / select / remove come from the existing per-row logic;
