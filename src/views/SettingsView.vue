@@ -235,7 +235,7 @@
                   :aria-pressed="isActiveModel(row)"
                   @click.stop="onRowClick(row)"
                 >
-                  {{ row.name }}
+                  <span class="model-name-text" :title="row.name">{{ row.name }}</span>
                   <span
                     v-if="isActiveModel(row)"
                     class="model-tick model-tick--on"
@@ -2706,6 +2706,14 @@ button.cell-flex {
    row's name happens to end. */
 .model-name button.cell-flex {
   width: 100%;
+}
+
+/* The column is fixed-width, so a name too long for it is cut with an ellipsis
+   instead of running under the Type icon. The tick stays outside the clip. */
+.model-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .model-name .model-tick {

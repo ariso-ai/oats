@@ -2447,6 +2447,21 @@ describe('SettingsView TinyASR speech row', () => {
     expect(downloadStt).toHaveBeenCalledWith(ID);
   });
 
+  // The name is ellipsized in CSS when it outgrows its column, so the full text
+  // has to stay reachable, and the in-use tick has to sit outside the clipping.
+  it('keeps its full name on hover and its tick outside the clipped text', async () => {
+    modelStatus.mockResolvedValue(status(true));
+    const wrapper = await mountLocal();
+    await rowNamed(wrapper, TINY).trigger('click');
+    await flushPromises();
+
+    const label = rowNamed(wrapper, TINY).find('.model-name-text');
+    expect(label.exists()).toBe(true);
+    expect(label.attributes('title')).toBe(TINY);
+    expect(label.find('.model-tick').exists()).toBe(false);
+    expect(rowNamed(wrapper, TINY).find('.model-tick').exists()).toBe(true);
+  });
+
   it('shows its size on its own row', async () => {
     modelStatus.mockResolvedValue(status(true));
     modelSizes.mockResolvedValue({
