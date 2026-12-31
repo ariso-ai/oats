@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.31.0](https://github.com/ariso-ai/oats/compare/v0.30.0...v0.31.0) (2026-12-31)
+
+
+### Features
+
+* **settings:** list TinyASR as a local speech model ([ad5bce6](https://github.com/ariso-ai/oats/commit/ad5bce6c4444fa1ad8502195e52c8f90d6be44ef))
+* **stt:** add TinyASR (en-ru-uk) as an optional local speech model on macOS ([eb10531](https://github.com/ariso-ai/oats/commit/eb1053166c7a305d099144f7b7f5b20854e17cd7))
+* **stt:** register TinyASR en-ru-uk speech model on the host ([6456e5c](https://github.com/ariso-ai/oats/commit/6456e5c791f7ae3c007665f1907045dbd996ae13))
+* **stt:** TinyASR engine in the macOS sidecar ([b68fd4d](https://github.com/ariso-ai/oats/commit/b68fd4dfe04a4079dd80e0db7a82fe515940fcd6))
+
+
+### Bug Fixes
+
+* discard stale mic-monitor start decisions after the call changes ([b11a525](https://github.com/ariso-ai/oats/commit/b11a5253a02ef758aeaeb98835b53a2399a9a20a))
+* discard stale mic-monitor start decisions after the call changes ([f5249d5](https://github.com/ariso-ai/oats/commit/f5249d57c8a43524733c307338edde825897cfcf)), refs [#526](https://github.com/ariso-ai/oats/issues/526)
+* don't send lone noise blips to the live transcript model ([2361903](https://github.com/ariso-ai/oats/commit/2361903f465367e32801ef212583c4dc8c7b9673))
+* don't send lone noise blips to the live transcript model ([563c841](https://github.com/ariso-ai/oats/commit/563c8411357bbd9e71e5f77b06572a63196ae83f)), refs [#562](https://github.com/ariso-ai/oats/issues/562)
+* honour a Record click after the call goes stale ([73a62a7](https://github.com/ariso-ai/oats/commit/73a62a713488fb2fb44c9cd30529d816488ee0be))
+* honour a Record click after the call goes stale ([65c06ca](https://github.com/ariso-ai/oats/commit/65c06cacbb37633952211c19c9fc1cf2bd5b2845))
+* ignore auto-record stop during a manual recording ([efd8d1a](https://github.com/ariso-ai/oats/commit/efd8d1a5075b5ad78635fd246442829f003802f2))
+* keep auto-record stop that arrives during recorder startup ([9c36bfb](https://github.com/ariso-ai/oats/commit/9c36bfb2fc13d0edd867443bb5cc2a4bb680a93b))
+* keep auto-record stop that arrives during recorder startup ([fd25b10](https://github.com/ariso-ai/oats/commit/fd25b10315593211fc12daa5a67390691d225a6a)), refs [#549](https://github.com/ariso-ai/oats/issues/549)
+* keep quiet speech beside a loud click in the live transcript ([50b03c5](https://github.com/ariso-ai/oats/commit/50b03c5ab5d31565873aeec4162bb5e9b9e4e338))
+* **settings:** shorten the TinyASR row name to fit its column ([8bf2434](https://github.com/ariso-ai/oats/commit/8bf2434bdd9c46ddde7459604ce5834f9f0434ba))
+* **settings:** stop long model names running under the type icon ([7b3dbf5](https://github.com/ariso-ai/oats/commit/7b3dbf5c1becb46e74e42b3b39652315bdd62d47))
+* **stt:** TinyASR review follow-ups ([ab17a99](https://github.com/ariso-ai/oats/commit/ab17a9995e11c6964c583c66578fa4172c280f44))
+* **windows:** re-pin NSIS template patch to Tauri CLI 2.13.1 ([a5b3382](https://github.com/ariso-ai/oats/commit/a5b338246b05d77234210665014063f7af736fe3))
+* **windows:** re-pin NSIS template patch to Tauri CLI 2.13.1 ([4288b22](https://github.com/ariso-ai/oats/commit/4288b22cd7496db07f0e5204cfd663fb6857fb0b)), refs [#518](https://github.com/ariso-ai/oats/issues/518)
+
 ## [0.30.0](https://github.com/ariso-ai/oats/compare/v0.29.0...v0.30.0) (2026-12-25)
 
 
