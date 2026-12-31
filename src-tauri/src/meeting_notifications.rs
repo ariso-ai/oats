@@ -868,6 +868,17 @@ fn cancel_pending_auto_record() {
     deliver_auto_record_decision(false);
 }
 
+/// How the auto-record prompt ended. The caller needs to tell a click from the
+/// timeout default: only the default may be discarded when the call it was for
+/// has since ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PromptOutcome {
+    /// Explicitly resolved: the user clicked, or the Ari notice cancelled it.
+    Chosen(bool),
+    /// Nobody answered (timed out or replaced), so the mode default applies.
+    Default(bool),
+}
+
 /// What to do when the mic monitor detects a call starting.
 #[derive(Debug, PartialEq)]
 pub enum StartDecision {
@@ -997,31 +1008,31 @@ fn truthy(v: Option<&Value>) -> bool {
 }
 
 /// Show the auto-record confirm/deny notification and await the user's choice.
-/// Resolves `true` to start recording. Returns `default_record` if the user
-/// doesn't respond within the 10s window.
+/// Resolves to the user's choice, or to `default_record` if they don't respond
+/// within the 10s window.
 /// `subtitle` is the live meeting's title, if known (see `start_decision`).
 pub async fn prompt_auto_record(
     app: &AppHandle,
     subtitle: Option<String>,
     default_record: bool,
-) -> bool {
+) -> PromptOutcome {
     let (tx, rx) = oneshot::channel();
     *prompt_slot().lock().unwrap() = Some(tx);
     let token = show_auto_record_prompt(app, subtitle, default_record);
-    let record = match tokio::time::timeout(AUTO_RECORD_PROMPT_TIMEOUT, rx).await {
-        Ok(Ok(record)) => record,
+    let outcome = match tokio::time::timeout(AUTO_RECORD_PROMPT_TIMEOUT, rx).await {
+        Ok(Ok(record)) => PromptOutcome::Chosen(record),
         // Timed out, or the sender was dropped/replaced — apply the mode
         // default and drop any stale sender we still own.
         _ => {
             let _ = prompt_slot().lock().unwrap().take();
-            default_record
+            PromptOutcome::Default(default_record)
         }
     };
     // Tear the window down on the main thread (decision made or timed out),
     // unless a newer prompt/notice has since taken it over.
     let app_main = app.clone();
     let _ = app.run_on_main_thread(move || close_meeting_prompt_window(&app_main, token));
-    record
+    outcome
 }
 
 /// How long the "Ari is in this meeting" notice stays up before closing itself.

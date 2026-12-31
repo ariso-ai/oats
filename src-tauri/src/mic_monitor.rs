@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::meeting_notifications::PromptOutcome;
+
 /// Time (ms) an external app must hold the mic before we start recording.
 const START_DEBOUNCE_MS: u64 = 3_000;
 /// Time (ms) the triggering apps must all stay released before we stop.
@@ -195,6 +197,27 @@ mod tests {
         let call2 = mgr.bump_generation();
         assert!(!mgr.is_current(call1));
         assert!(mgr.is_current(call2));
+    }
+
+    #[test]
+    fn a_record_click_is_honoured_after_the_call_goes_stale() {
+        // Muting can release the mic and fire Stop while the prompt is still up;
+        // the user's click must still open the recorder.
+        assert!(should_record(PromptOutcome::Chosen(true), false));
+    }
+
+    #[test]
+    fn an_unanswered_prompt_only_records_while_its_call_is_current() {
+        assert!(should_record(PromptOutcome::Default(true), true));
+        assert!(!should_record(PromptOutcome::Default(true), false));
+    }
+
+    #[test]
+    fn a_dismissed_or_default_off_prompt_never_records() {
+        for current in [true, false] {
+            assert!(!should_record(PromptOutcome::Chosen(false), current));
+            assert!(!should_record(PromptOutcome::Default(false), current));
+        }
     }
 
     #[test]
@@ -419,6 +442,17 @@ impl MicMonitorManager {
     }
 }
 
+/// Whether a finished prompt should open the recorder. `current` is whether the
+/// call that raised it is still the latest one.
+fn should_record(outcome: PromptOutcome, current: bool) -> bool {
+    match outcome {
+        // The mic can be released mid-call (e.g. on mute), so a stale call isn't
+        // proof the user is done: an explicit click always wins.
+        PromptOutcome::Chosen(record) => record,
+        PromptOutcome::Default(record) => record && current,
+    }
+}
+
 /// Whether auto-record is enabled (defaults to true). It doesn't gate the
 /// monitor — on detection it always prompts — so this only decides the
 /// no-response default (and the prompt's primary button): enabled → start
@@ -534,7 +568,7 @@ async fn run_loop(app: AppHandle) {
                         {
                             crate::commands::request_local_model_downloads(&app2);
                         }
-                        let record = crate::meeting_notifications::prompt_auto_record(
+                        let outcome = crate::meeting_notifications::prompt_auto_record(
                             &app2,
                             subtitle,
                             default_record,
@@ -545,10 +579,11 @@ async fn run_loop(app: AppHandle) {
                         // Settings → Microphone was disabled while the prompt was
                         // showing — this detached task outlives run_loop, which is
                         // what `sync` aborts on toggle-off.
-                        // Same staleness check after the (up to 10s) prompt: the
-                        // call may have ended or been superseded while it showed.
-                        if record
-                            && app2.state::<MicMonitorManager>().is_current(generation)
+                        // The call may also have ended or been superseded during
+                        // the (up to 10s) prompt: `should_record` then drops the
+                        // timeout default but still honours a click.
+                        let current = app2.state::<MicMonitorManager>().is_current(generation);
+                        if should_record(outcome, current)
                             && monitor_desired(is_supported(), mic_setting(&app2).as_ref())
                             && !app2
                                 .state::<crate::recording_state::RecordingState>()
