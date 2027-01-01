@@ -100,7 +100,7 @@ feasible and to spot what could sink it. In particular:
 
 - Whether offline mode can support it. Anything requiring a network call is
   cloud-only by definition; say so rather than papering over it.
-- Whether it needs new entries in `src-tauri/src/capabilities/`, which is a
+- Whether it needs new entries in `src-tauri/capabilities/`, which is a
   security-relevant decision that must be called out explicitly.
 - Which windows it crosses — oats is multi-window.
 

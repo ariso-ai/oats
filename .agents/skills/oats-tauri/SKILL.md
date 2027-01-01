@@ -52,19 +52,16 @@ configured under `plugins.updater` in `tauri.conf.json`), `plugin-notification`,
   (`TAURI_SIGNING_PRIVATE_KEY` missing) but the `.app` is already built** at
   `src-tauri/target/release/bundle/macos/oats.app` and is fully usable.
 
-## Testing the Rust suite (macOS workarounds — important)
-
-Default `cargo test` fails on this platform two ways. Full green command:
+## Testing the Rust suite
 
 ```
-DYLD_LIBRARY_PATH="/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.5/macosx" \
-  cargo test --manifest-path src-tauri/Cargo.toml -- --test-threads=1
+cargo test --manifest-path src-tauri/Cargo.toml -- --test-threads=1
 ```
 
-- `DYLD_LIBRARY_PATH` fixes a missing `libswift_Concurrency.dylib` SIGABRT. A benign
-  `objc[...] Class ... implemented in both` warning still prints.
-- `--test-threads=1` avoids a pre-existing isolation flake (some `rename_local_recording*`
-  / `finalize*` tests mutate process-wide state and collide in parallel).
+- `--test-threads=1` is required: many tests mutate process-wide state and collide in
+  parallel.
+- If the binary aborts at load over `libswift_Concurrency.dylib`, see Troubleshooting in
+  `CONTRIBUTING.md`.
 
 ### Fresh git worktree bootstrap
 
