@@ -5,6 +5,7 @@
 //! readiness UX, transcript persistence, and retry scheduling remain in the
 //! Tauri host.
 
+use crate::NotesMode;
 use crate::models::discover_gemma;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -49,44 +50,48 @@ const MAX_STARTUP_DIAGNOSTIC_CHARS: usize = 2_048;
 /// Implements the notes subcommand as a narrow file-to-stdout adapter. It does
 /// not update recording metadata itself; the host interprets success or failure
 /// and owns the durable notes lifecycle shared with macOS.
-pub(crate) fn run_notes(
-    transcript: &Path,
-    models: &Path,
-    previous_notes: Option<&Path>,
-) -> Result<()> {
-    let transcript_text = fs::read_to_string(transcript)
-        .with_context(|| format!("read transcript {}", transcript.display()))?;
-
-    // Merge mode (issue #123): `transcript` is the delta since `previous_notes`
-    // was written. Preview-only, so no title pass — the host generates the title
-    // once, from the full notes, at Stop.
-    if let Some(previous_path) = previous_notes {
-        let previous = fs::read_to_string(previous_path)
-            .with_context(|| format!("read previous notes {}", previous_path.display()))?;
-        let plan = plan_merge(&previous, &transcript_text)?;
-        let gemma = discover_gemma(models)?;
-        let llama_server = discover_notes_runtime()?;
-        let mut runtime = LlamaServer::start(&llama_server, &gemma)?;
-        let notes = clean_notes(&run_llama_merge_with_plan(
-            &mut runtime,
-            &previous,
-            &transcript_text,
-            plan,
-        )?);
-        print!("{}", serialize_notes_result("", &notes)?);
-        return Ok(());
+pub(crate) fn run_notes(models: &Path, mode: &NotesMode) -> Result<()> {
+    match mode {
+        NotesMode::Full { transcript } => run_full_notes(&read_input(transcript, "transcript")?, models),
+        // The preview modes (issue #123) emit no title: the host titles a
+        // recording once, from its full notes, after it stops.
+        NotesMode::Summarize { transcript } => {
+            let part = read_input(transcript, "transcript")?;
+            let mut runtime = start_runtime(models)?;
+            let summary = run_llama_summary(&mut runtime, &part)?;
+            print!("{}", serialize_notes_result("", summary.trim())?);
+            Ok(())
+        }
+        NotesMode::Combine { summaries } => {
+            // Parse before paying the model-load cost.
+            let summaries = parse_summaries(&read_input(summaries, "summaries")?)?;
+            let mut runtime = start_runtime(models)?;
+            let notes = clean_notes(&run_llama_combine(&mut runtime, &summaries)?);
+            print!("{}", serialize_notes_result("", &notes)?);
+            Ok(())
+        }
     }
+}
 
+fn read_input(path: &Path, what: &str) -> Result<String> {
+    fs::read_to_string(path).with_context(|| format!("read {what} {}", path.display()))
+}
+
+fn start_runtime(models: &Path) -> Result<LlamaServer> {
+    let gemma = discover_gemma(models)?;
+    let llama_server = discover_notes_runtime()?;
+    LlamaServer::start(&llama_server, &gemma)
+}
+
+fn run_full_notes(transcript_text: &str, models: &Path) -> Result<()> {
     // Reject unsupported input before paying the model-load cost. This ordering
     // also keeps a malformed or unexpectedly large transcript from starting
     // any subprocess at all.
-    let plan = plan_notes(&transcript_text)?;
-    let gemma = discover_gemma(models)?;
-    let llama_server = discover_notes_runtime()?;
-    let mut runtime = LlamaServer::start(&llama_server, &gemma)?;
+    let plan = plan_notes(transcript_text)?;
+    let mut runtime = start_runtime(models)?;
     let notes = clean_notes(&run_llama_notes_with_plan(
         &mut runtime,
-        &transcript_text,
+        transcript_text,
         plan,
     )?);
     // Title generation is enrichment, not the durable notes operation. Match
@@ -95,6 +100,54 @@ pub(crate) fn run_notes(
     let title = run_llama_title(&mut runtime, &notes).unwrap_or_default();
     print!("{}", serialize_notes_result(&title, &notes)?);
     Ok(())
+}
+
+/// The host's summaries file: a JSON array of part summaries in meeting order.
+fn parse_summaries(raw: &str) -> Result<Vec<String>> {
+    let summaries: Vec<String> =
+        serde_json::from_str(raw).context("summaries must be a JSON array of strings")?;
+    if summaries.is_empty() {
+        bail!("no summaries to combine");
+    }
+    if summaries.iter().any(|summary| summary.trim().is_empty()) {
+        bail!("summaries must not be blank");
+    }
+    Ok(summaries)
+}
+
+/// Summarize one part of a meeting still in progress. A part that overflows one
+/// prompt (several checkpoints' worth, when the previous run was still busy) is
+/// summarized chunk by chunk, and the chunk summaries are kept as one.
+fn run_llama_summary(runtime: &mut impl PromptRunner, part: &str) -> Result<String> {
+    let summary_budget = input_char_budget(DEFAULT_CONTEXT_SIZE, CHUNK_MAX_TOKENS)?;
+    let chunks = chunk_text(part, summary_budget);
+    if chunks.is_empty() {
+        bail!("transcript part is empty");
+    }
+    if chunks.len() > MAX_SOURCE_CHUNKS {
+        bail!(
+            "transcript part requires {} note chunks; local notes support at most {MAX_SOURCE_CHUNKS}",
+            chunks.len()
+        );
+    }
+    let total = chunks.len();
+    let mut summaries = Vec::with_capacity(total);
+    for (index, chunk) in chunks.iter().enumerate() {
+        let summary = runtime.complete(
+            &chunk_summary_prompt(chunk, index + 1, total),
+            CHUNK_MAX_TOKENS,
+        )?;
+        summaries.push(summary.trim().to_string());
+    }
+    Ok(summaries.join("\n"))
+}
+
+/// Notes from part summaries, through the same reduction the long-transcript
+/// path uses, so a live note reads like the ones written after a recording.
+fn run_llama_combine(runtime: &mut impl PromptRunner, summaries: &[String]) -> Result<String> {
+    let final_budget = input_char_budget(DEFAULT_CONTEXT_SIZE, DEFAULT_MAX_TOKENS)?;
+    let summary_budget = input_char_budget(DEFAULT_CONTEXT_SIZE, CHUNK_MAX_TOKENS)?;
+    notes_from_summaries(runtime, summaries.to_vec(), final_budget, summary_budget)
 }
 
 /// Mirrors the macOS sidecar's stdout payload so the Tauri host can apply a
@@ -143,85 +196,6 @@ fn plan_notes(transcript: &str) -> Result<NotesPlan> {
     })
 }
 
-/// Bounded shape of one merge, decided before any model process exists.
-#[derive(Debug)]
-enum MergePlan {
-    Direct,
-    /// The delta does not fit beside the previous notes (several checkpoints
-    /// backpressured into one delta). Condense it first with the existing
-    /// chunk-summary pass, then merge the summaries.
-    CondenseDelta { delta_chunks: Vec<String> },
-}
-
-fn plan_merge(previous: &str, delta: &str) -> Result<MergePlan> {
-    let budget = input_char_budget(DEFAULT_CONTEXT_SIZE, DEFAULT_MAX_TOKENS)?;
-    if previous.chars().count() + delta.chars().count() <= budget {
-        return Ok(MergePlan::Direct);
-    }
-    let summary_budget = input_char_budget(DEFAULT_CONTEXT_SIZE, CHUNK_MAX_TOKENS)?;
-    let delta_chunks = chunk_text(delta, summary_budget);
-    if delta_chunks.len() > MAX_SOURCE_CHUNKS {
-        bail!(
-            "checkpoint delta requires {} note chunks; local notes support at most {MAX_SOURCE_CHUNKS}",
-            delta_chunks.len()
-        );
-    }
-    Ok(MergePlan::CondenseDelta { delta_chunks })
-}
-
-#[cfg(test)]
-fn run_llama_merge(
-    runtime: &mut impl PromptRunner,
-    previous: &str,
-    delta: &str,
-) -> Result<String> {
-    let plan = plan_merge(previous, delta)?;
-    run_llama_merge_with_plan(runtime, previous, delta, plan)
-}
-
-fn run_llama_merge_with_plan(
-    runtime: &mut impl PromptRunner,
-    previous: &str,
-    delta: &str,
-    plan: MergePlan,
-) -> Result<String> {
-    let delta_text = match plan {
-        MergePlan::Direct => delta.to_string(),
-        MergePlan::CondenseDelta { delta_chunks } => {
-            let total = delta_chunks.len();
-            let summary_tokens = DEFAULT_MAX_TOKENS.min(CHUNK_MAX_TOKENS);
-            let mut summaries = Vec::with_capacity(total);
-            for (index, chunk) in delta_chunks.iter().enumerate() {
-                summaries.push(runtime.complete(
-                    &chunk_summary_prompt(chunk, index + 1, total),
-                    summary_tokens,
-                )?);
-            }
-            join_summaries(&summaries)
-        }
-    };
-    runtime.complete(&gemma_merge_prompt(previous, &delta_text), DEFAULT_MAX_TOKENS)
-}
-
-fn gemma_merge_prompt(previous_notes: &str, delta: &str) -> String {
-    let instructions = "\
-You are a meeting-notes assistant. You are given the current notes for a meeting that is still in progress, plus the part of the transcript that continues directly after the part those notes cover. You return the complete updated notes.\n\n\
-Rules:\n\
-- Use only facts stated in the current notes or in the new transcript. Never invent details, names, or speakers.\n\
-- The transcript labels speakers generically (e.g. \"Speaker 1\", \"Speaker 2\"). Do not invent any speaker or person who does not appear in it.\n\
-- Return the COMPLETE updated notes, not only the new part.\n\
-- Add new key points, decisions, and action items from the new transcript. Keep existing content unless the new transcript corrects it; never duplicate an item that is already in the notes.\n\
-- Output the notes only, with no preamble, no closing remarks, and never repeat or restate these instructions.\n\
-- Output raw Markdown directly. Never wrap the notes in a code fence.\n\
-- Use these level-2 (##) sections, in this order: Summary, Key Points, Decisions, Action Items.\n\
-- \"Summary\" is 2-3 sentences describing what the meeting was about. The other sections are bullet lists.\n\
-- Omit any section that has no real content. Never write placeholder text under a heading.";
-
-    format!(
-        "<bos><start_of_turn>user\n{instructions}\n\nCurrent notes:\n{previous_notes}\n\nNew transcript, continuing directly after the part those notes cover:\n{delta}<end_of_turn>\n<start_of_turn>model\n"
-    )
-}
-
 /// Isolates llama.cpp process details from the sidecar contract. Prompt-policy
 /// evolution belongs here, while model selection and installation remain fixed
 /// by the versioned bundle discovered below.
@@ -258,6 +232,16 @@ fn run_llama_notes_with_plan(
         )?);
     }
 
+    notes_from_summaries(runtime, summaries, final_budget, summary_budget)
+}
+
+fn notes_from_summaries(
+    runtime: &mut impl PromptRunner,
+    mut summaries: Vec<String>,
+    final_budget: usize,
+    summary_budget: usize,
+) -> Result<String> {
+    let summary_tokens = DEFAULT_MAX_TOKENS.min(CHUNK_MAX_TOKENS);
     // Very long recordings can produce enough partial summaries to overflow the
     // final prompt too. Repeatedly condense bounded groups until one final Gemma
     // request can see all retained facts at once.
@@ -965,6 +949,7 @@ mod tests {
     struct StubPromptRunner {
         responses: VecDeque<String>,
         calls: usize,
+        prompts: Vec<String>,
     }
 
     impl StubPromptRunner {
@@ -972,13 +957,15 @@ mod tests {
             Self {
                 responses: responses.into_iter().collect(),
                 calls: 0,
+                prompts: Vec::new(),
             }
         }
     }
 
     impl PromptRunner for StubPromptRunner {
-        fn complete(&mut self, _prompt: &str, _max_tokens: u32) -> Result<String> {
+        fn complete(&mut self, prompt: &str, _max_tokens: u32) -> Result<String> {
             self.calls += 1;
+            self.prompts.push(prompt.to_string());
             self.responses
                 .pop_front()
                 .ok_or_else(|| anyhow!("stub prompt response exhausted"))
@@ -1167,41 +1154,70 @@ mod tests {
     }
 
     #[test]
-    fn merge_prompt_carries_both_sides_with_gemma_turn_markers() {
-        let prompt = gemma_merge_prompt("## Summary\n- Kickoff", "Speaker 3: Ship it.");
-        assert!(prompt.starts_with("<bos><start_of_turn>user\n"));
-        assert!(prompt.contains("Current notes:\n## Summary\n- Kickoff"));
-        assert!(prompt.contains("Speaker 3: Ship it."));
-        assert!(prompt.contains("never duplicate"));
-        assert!(prompt.ends_with("<start_of_turn>model\n"));
-    }
+    fn a_fitting_part_is_summarized_in_one_call() {
+        let mut runtime = StubPromptRunner::new(["- Speaker 3 approved the launch.".to_string()]);
 
-    #[test]
-    fn a_fitting_merge_is_one_model_call() {
-        let mut runtime =
-            StubPromptRunner::new(["## Summary\n- Kickoff, then shipped".to_string()]);
-        let notes = run_llama_merge(&mut runtime, "## Summary\n- Kickoff", "Speaker 3: Ship it.")
-            .unwrap();
-        assert_eq!(notes, "## Summary\n- Kickoff, then shipped");
+        let summary = run_llama_summary(&mut runtime, "Speaker 3: Ship it.").unwrap();
+
+        assert_eq!(summary, "- Speaker 3 approved the launch.");
         assert_eq!(runtime.calls, 1);
+        assert!(runtime.prompts[0].contains("Speaker 3: Ship it."));
     }
 
     #[test]
-    fn an_over_budget_delta_is_condensed_before_the_merge() {
-        // Backpressure can stack several checkpoints into one delta. Condense it
-        // with the existing chunk-summary pass rather than overflowing context.
-        let previous = "## Summary\n- Kickoff".to_string();
-        // 8 999 chars: over the 8 448-char merge budget, but inside one
-        // 9 216-char summary chunk — so exactly one condense pass, then the merge.
-        let delta = "word ".repeat(1_800);
+    fn an_oversized_part_is_summarized_chunk_by_chunk() {
+        // Two checkpoints' worth of speech can land in one part when the
+        // previous run was still busy. Each chunk stays inside the context.
+        let summary_budget = input_char_budget(DEFAULT_CONTEXT_SIZE, CHUNK_MAX_TOKENS).unwrap();
+        let part = "word ".repeat(summary_budget / 5 + 100);
+        let mut runtime =
+            StubPromptRunner::new(["- first half".to_string(), "- second half".to_string()]);
+
+        let summary = run_llama_summary(&mut runtime, &part).unwrap();
+
+        assert_eq!(runtime.calls, 2);
+        assert_eq!(summary, "- first half\n- second half");
+    }
+
+    #[test]
+    fn fitting_summaries_are_combined_in_one_notes_call() {
+        let summaries = vec!["- Kickoff".to_string(), "- Launch approved".to_string()];
+        let mut runtime = StubPromptRunner::new(["## Summary\n- Launch approved".to_string()]);
+
+        let notes = run_llama_combine(&mut runtime, &summaries).unwrap();
+
+        assert_eq!(notes, "## Summary\n- Launch approved");
+        assert_eq!(runtime.calls, 1);
+        let prompt = &runtime.prompts[0];
+        assert!(prompt.contains("Partial summary 1:\n- Kickoff"));
+        assert!(prompt.contains("Partial summary 2:\n- Launch approved"));
+        assert!(prompt.contains("Summary, Key Points, Decisions, Action Items"));
+    }
+
+    #[test]
+    fn overflowing_summaries_are_reduced_before_the_notes_call() {
+        // ~8 800 chars: over the 8 448-char notes budget, inside one 9 216-char
+        // reduction group.
+        let summaries = vec!["a ".repeat(2_200), "b ".repeat(2_200)];
         let mut runtime = StubPromptRunner::new([
-            "Speaker 3 approved the launch.".to_string(),
-            "## Summary\n- Kickoff, then launch approved".to_string(),
+            "- reduced".to_string(),
+            "## Summary\n- All of it".to_string(),
         ]);
 
-        let notes = run_llama_merge(&mut runtime, &previous, &delta).unwrap();
+        let notes = run_llama_combine(&mut runtime, &summaries).unwrap();
 
-        assert_eq!(notes, "## Summary\n- Kickoff, then launch approved");
-        assert_eq!(runtime.calls, 2, "one condense pass, then the merge");
+        assert_eq!(notes, "## Summary\n- All of it");
+        assert_eq!(runtime.calls, 2, "one reduction, then the notes call");
+    }
+
+    #[test]
+    fn the_summaries_file_is_a_json_array_of_strings() {
+        assert_eq!(
+            parse_summaries(r#"["- one", "- two"]"#).unwrap(),
+            vec!["- one".to_string(), "- two".to_string()]
+        );
+        assert!(parse_summaries("[]").is_err(), "nothing to combine");
+        assert!(parse_summaries(r#"["- one", "  "]"#).is_err(), "blank part");
+        assert!(parse_summaries("- one").is_err(), "not JSON");
     }
 }

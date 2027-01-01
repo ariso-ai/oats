@@ -35,9 +35,7 @@ pub(crate) fn configure_background_process(_command: &mut Command) {}
 /// the `process_notes` commit, and `rename_local_recording`. Without it a
 /// checkpoint's STT could land on top of a finalize, or a rename could be
 /// reverted by a notes commit.
-// Paused: preview notes (Task 10) — see issue #123. When that lands, the
-// preview-notes commit will also take this lock; there is no
-// `process_preview_notes` function yet.
+// The live-notes commits (`preview_notes`) take it too.
 static RECORDING_LOCKS: OnceLock<StdMutex<HashMap<String, Arc<TokioMutex<()>>>>> =
     OnceLock::new();
 
@@ -157,17 +155,46 @@ fn normalize_title(raw: &str) -> Option<String> {
     if t.is_empty() { None } else { Some(t.to_string()) }
 }
 
+/// One notes-model step. `Full` is the whole-meeting note written after a
+/// recording stops. The other two make live notes while it is still going
+/// (issue #123): each new part of the transcript is summarized once, and the
+/// kept summaries are combined into a note after every checkpoint. The notes
+/// model can't update an existing note in place, so this is how live notes stay
+/// incremental.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotesTask {
+    Full,
+    Summarize,
+    Combine,
+}
+
+/// Sidecar argv for one notes step. `input` is the transcript for `Full`, the
+/// transcript part for `Summarize`, and the JSON summaries file for `Combine`.
+fn notes_args(task: NotesTask, input: &Path, models: &Path) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = vec!["notes".into()];
+    match task {
+        NotesTask::Full => args.extend(["--transcript".into(), input.into()]),
+        NotesTask::Summarize => {
+            args.extend(["--summarize".into(), "--transcript".into(), input.into()])
+        }
+        NotesTask::Combine => args.extend(["--summaries".into(), input.into()]),
+    }
+    args.extend(["--models".into(), models.into()]);
+    args
+}
+
 /// Run the sidecar in notes mode and return the generated markdown (stdout).
 /// Bounded by [`NOTES_TIMEOUT`]; on timeout the child process is killed
 /// (via `kill_on_drop`) so a hung sidecar can't keep a caller pending.
+#[cfg(test)]
 pub async fn run_notes(transcript: &Path, models: &Path) -> Result<NotesOutput, String> {
+    run_notes_task(NotesTask::Full, transcript, models).await
+}
+
+async fn run_notes_task(task: NotesTask, input: &Path, models: &Path) -> Result<NotesOutput, String> {
     let bin = sidecar_path()?;
     let mut cmd = Command::new(&bin);
-    cmd.arg("notes")
-        .arg("--transcript")
-        .arg(transcript)
-        .arg("--models")
-        .arg(models)
+    cmd.args(notes_args(task, input, models))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -234,10 +261,45 @@ async fn generate_notes(
     models: &Path,
     model: &crate::notes_model::NotesModelId,
 ) -> Result<NotesOutput, String> {
+    generate_notes_task(NotesTask::Full, transcript_path, models, model).await
+}
+
+/// What a remote model reads for one step. The sidecar takes the summaries as
+/// the JSON file itself; a chat model gets them as labelled text, the same
+/// labels the sidecars use.
+fn remote_input(task: NotesTask, file_text: &str) -> Result<String, String> {
+    if task != NotesTask::Combine {
+        return Ok(file_text.to_string());
+    }
+    let summaries: Vec<String> =
+        serde_json::from_str(file_text).map_err(|e| format!("read summaries: {e}"))?;
+    Ok(summaries
+        .iter()
+        .enumerate()
+        .map(|(i, summary)| format!("Partial summary {}:\n{summary}", i + 1))
+        .collect::<Vec<_>>()
+        .join("\n\n"))
+}
+
+/// [`generate_notes`] for any notes step. `input_path` is what
+/// [`notes_args`] names for that step.
+pub(crate) async fn generate_notes_task(
+    task: NotesTask,
+    input_path: &Path,
+    models: &Path,
+    model: &crate::notes_model::NotesModelId,
+) -> Result<NotesOutput, String> {
+    let read_input = || {
+        std::fs::read_to_string(input_path)
+            .map_err(|e| format!("read notes input: {e}"))
+            .and_then(|text| remote_input(task, &text))
+    };
     match model {
         // One on-device model ships, and the sidecar locates it from `models`;
         // a second one would pass its id through here.
-        crate::notes_model::NotesModelId::Local { .. } => run_notes(transcript_path, models).await,
+        crate::notes_model::NotesModelId::Local { .. } => {
+            run_notes_task(task, input_path, models).await
+        }
         crate::notes_model::NotesModelId::Remote { provider, id } => {
             let key = crate::credentials::get_api_key(*provider)?.ok_or_else(|| {
                 format!(
@@ -245,9 +307,8 @@ async fn generate_notes(
                     provider.as_str()
                 )
             })?;
-            let transcript = std::fs::read_to_string(transcript_path)
-                .map_err(|e| format!("read transcript: {e}"))?;
-            crate::remote_notes::run_remote_notes(&transcript, *provider, id, &key).await
+            crate::remote_notes::run_remote_notes_task(task, &read_input()?, *provider, id, &key)
+                .await
         }
         crate::notes_model::NotesModelId::Custom => {
             let endpoint = crate::notes_model::get_custom_endpoint()
@@ -256,10 +317,9 @@ async fn generate_notes(
             // endpoints run with no auth), so this is not a failure the way a
             // missing key is for the fixed providers above.
             let key = crate::credentials::get_custom_api_key()?;
-            let transcript = std::fs::read_to_string(transcript_path)
-                .map_err(|e| format!("read transcript: {e}"))?;
-            crate::remote_notes::run_custom_notes(
-                &transcript,
+            crate::remote_notes::run_custom_notes_task(
+                task,
+                &read_input()?,
                 &endpoint.base_url,
                 &endpoint.model_id,
                 key.as_deref(),
@@ -304,7 +364,7 @@ fn is_speaker_header(line: &str) -> bool {
 /// body — and the notes model answers that by inventing a meeting that never
 /// happened. Everything that is neither frontmatter nor a speaker header counts
 /// as speech.
-fn transcript_has_speech(md: &str) -> bool {
+pub(crate) fn transcript_has_speech(md: &str) -> bool {
     transcript_body(md)
         .lines()
         .any(|line| !line.trim().is_empty() && !is_speaker_header(line))
@@ -476,12 +536,10 @@ use crate::storage::{self, RecordingMeta, RecordingStatus};
 /// vault and every later chunk correctly offset. A failed chunk costs the
 /// preview transcript one 5-minute gap; the final full pass covers it.
 ///
-/// Paused: preview notes (Task 10) — see issue #123. The return type's
-/// `Option<JoinHandle<()>>` is the seam Task 10 plugs into (a spawned,
-/// detached preview-notes task, mirroring `process_notes`'s handle); today it
-/// is unconditionally `None` because no such task is ever spawned. The shape
-/// is kept so callers (and this signature) don't need to change when Task 10
-/// lands.
+/// After the checkpoint, a live-notes run ([`crate::preview_notes`]) brings the
+/// recording's note up to date. Its handle is returned for tests to await;
+/// `None` when the recording was no longer capturing, or a run was already
+/// going (the next one covers this part too).
 pub async fn checkpoint_core(
     root: &Path,
     id: &str,
@@ -496,9 +554,13 @@ pub async fn checkpoint_core(
         let _guard = get_recording_lock(id).lock_owned().await;
         checkpoint_locked(&dir, id, created_at, title, start_byte, chunk).await?
     };
-    // Task 10 spawns the detached preview-notes task here, once the lock is
-    // released — the notes task takes the same lock to commit its result.
-    Ok((result, None))
+    // Spawned once the lock is released: the run takes the same lock to commit.
+    let notes = if result.stale {
+        None
+    } else {
+        crate::preview_notes::spawn(dir, id.to_string())
+    };
+    Ok((result, notes))
 }
 
 /// The body of one checkpoint, run with the recording lock held. Split out so
@@ -759,6 +821,12 @@ async fn fresh_recording_core(
     // Wait out any in-flight checkpoint on this recording (a few seconds of STT
     // at most) so the rewrite below can't interleave with one.
     let _recording_guard = get_recording_lock(&id).lock_owned().await;
+
+    // The final pass owns the note from here on. Stop any live-notes run, so
+    // its sidecar doesn't compete with the final transcription, and drop the
+    // part summaries it kept.
+    crate::preview_notes::cancel(&id);
+    crate::preview_notes::discard(&dir);
 
     // Read the existing meta once: an in-place rewrite (a retry, or the resume
     // path re-finalizing the same created_at) and a stub written at capture
@@ -1628,10 +1696,7 @@ pub async fn local_checkpoint_recording(
     let chunk = crate::raw_ipc::body_bytes(&request)?;
     let CheckpointArgs { id, created_at, title, start_byte } = crate::raw_ipc::meta(&request)?;
     let root = crate::vault::meta_root()?;
-    // Paused: preview notes (Task 10) — see issue #123. `checkpoint_core`
-    // never spawns a preview-notes task today, so this is always `None`; the
-    // `_notes` binding is the seam Task 10 will fill in, at which point this
-    // comment should go back to describing a real dropped JoinHandle.
+    // The live-notes run is detached; its handle is only for tests.
     checkpoint_core(&root, &id, &created_at, &title, start_byte, chunk)
         .await
         .map(|(result, _notes)| result)
@@ -1642,6 +1707,36 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+
+    fn argv(args: Vec<std::ffi::OsString>) -> Vec<String> {
+        args.iter().map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn notes_argv_for_each_step() {
+        let (input, models) = (Path::new("/in"), Path::new("/m"));
+        assert_eq!(
+            argv(notes_args(NotesTask::Full, input, models)),
+            ["notes", "--transcript", "/in", "--models", "/m"],
+            "whole-meeting notes keep the argv the sidecar has always had"
+        );
+        assert_eq!(
+            argv(notes_args(NotesTask::Summarize, input, models)),
+            ["notes", "--summarize", "--transcript", "/in", "--models", "/m"]
+        );
+        assert_eq!(
+            argv(notes_args(NotesTask::Combine, input, models)),
+            ["notes", "--summaries", "/in", "--models", "/m"]
+        );
+    }
+
+    #[test]
+    fn combine_input_for_a_remote_model_labels_each_part() {
+        let text = remote_input(NotesTask::Combine, r#"["- one", "- two"]"#).unwrap();
+        assert_eq!(text, "Partial summary 1:\n- one\n\nPartial summary 2:\n- two");
+        assert_eq!(remote_input(NotesTask::Summarize, "Speaker 1: hi").unwrap(), "Speaker 1: hi");
+        assert!(remote_input(NotesTask::Combine, "not json").is_err());
+    }
 
     #[test]
     fn parakeet_argv_is_unchanged() {
@@ -4655,6 +4750,78 @@ mod tests {
         assert_eq!(transcript_a, transcript_b, "transcript.md must be byte-identical");
         assert!(meta_a.preview.is_none(), "preview state is dropped at Stop");
         assert_eq!(meta_a.status, RecordingStatus::Done);
+    }
+
+    #[tokio::test]
+    async fn a_checkpoint_refreshes_the_live_notes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let json = r#"{"language":"en","durationSeconds":1.3,"segments":[{"speaker":"model-speaker-0","text":"ship it friday","start":0.0,"end":1.0}]}"#;
+        let stub = write_stub(
+            tmp.path(),
+            StubBehavior::transcribe_success(json).with_notes(StubOutcome::success("## Summary\nShip Friday.")),
+        );
+        unsafe { std::env::set_var("ARISO_STT_BIN", &stub); }
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        crate::model_manager::mark_llm_ready_for_test(tmp.path());
+        let id = "2026-06-02T14-30-05Z";
+        let dir = write_stub_meta(tmp.path(), id, "2026-06-02T14:30:05.000Z", "T");
+
+        let (_, notes) = checkpoint_core(tmp.path(), id, "2026-06-02T14:30:05.000Z", "T", 0, &mp3_chunk(50))
+            .await
+            .unwrap();
+        notes.expect("a live-notes run starts after the checkpoint").await.unwrap();
+        let note = crate::vault::read_note(id).unwrap();
+        unsafe { std::env::remove_var("ARISO_STT_BIN"); }
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+
+        let meta = read_meta(&dir).unwrap();
+        assert_eq!(meta.status, RecordingStatus::Recording);
+        assert!(meta.notes_written.is_some());
+        assert_eq!(note.unwrap().trim(), "## Summary\nShip Friday.");
+        assert_eq!(meta.preview.unwrap().notes_cursor, 1);
+    }
+
+    #[tokio::test]
+    async fn a_stale_checkpoint_starts_no_live_notes() {
+        let tmp = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+        let dir = write_stub_meta(tmp.path(), id, "2026-06-02T14:30:05.000Z", "T");
+        let mut meta = read_meta(&dir).unwrap();
+        meta.status = RecordingStatus::Done;
+        storage::write_meta(&dir, &meta).unwrap();
+
+        let (res, notes) = checkpoint_core(tmp.path(), id, "2026-06-02T14:30:05.000Z", "T", 0, &mp3_chunk(10))
+            .await
+            .unwrap();
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+
+        assert!(res.stale);
+        assert!(notes.is_none());
+    }
+
+    #[tokio::test]
+    async fn stop_cancels_live_notes_and_drops_their_summaries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let json = r#"{"language":"en","durationSeconds":1.0,"segments":[{"speaker":"model-speaker-0","text":"hello","start":0.0,"end":1.0}]}"#;
+        let stub = write_stub(tmp.path(), StubBehavior::transcribe_success(json));
+        unsafe { std::env::set_var("ARISO_STT_BIN", &stub); }
+        unsafe { std::env::set_var("ARISO_ROOT", tmp.path()); }
+        let id = "2026-06-02T14-30-05Z";
+        let dir = write_stub_meta(tmp.path(), id, "2026-06-02T14:30:05.000Z", "T");
+        std::fs::write(dir.join(crate::preview_notes::SUMMARIES_FILE), r#"["- hi"]"#).unwrap();
+        // A live-notes run that hasn't finished when the user stops.
+        let live = crate::preview_notes::spawn(dir.clone(), id.into()).unwrap();
+
+        let (_, done) = finalize_core(tmp.path(), mp3_chunk(50), "T".into(), "2026-06-02T14:30:05.000Z".into(), 1)
+            .await
+            .unwrap();
+        done.await.unwrap();
+        unsafe { std::env::remove_var("ARISO_STT_BIN"); }
+        unsafe { std::env::remove_var("ARISO_ROOT"); }
+
+        assert!(live.await.unwrap_err().is_cancelled(), "Stop cancels the live-notes run");
+        assert!(!dir.join(crate::preview_notes::SUMMARIES_FILE).exists());
     }
 
     /// The branch's highest-risk emergent behavior — the recording-lock

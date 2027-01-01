@@ -26,7 +26,9 @@ fn usage() -> &'static str {
      Contract:\n\
        ariso-stt --audio <path> --models <dir> --format json\n\
        ariso-stt live --models <dir>   (see live.rs)\n\
-       ariso-stt notes --transcript <path> --models <dir> [--previous-notes <path>]\n"
+       ariso-stt notes --transcript <path> --models <dir>\n\
+       ariso-stt notes --summarize --transcript <path> --models <dir>\n\
+       ariso-stt notes --summaries <json> --models <dir>\n"
 }
 
 /// Converts rich internal errors into the process contract expected by the
@@ -53,11 +55,7 @@ fn run() -> Result<()> {
     }
 
     match parse_args(&args)? {
-        SidecarCommand::Notes {
-            transcript,
-            models,
-            previous_notes,
-        } => run_notes(&transcript, &models, previous_notes.as_deref()),
+        SidecarCommand::Notes { models, mode } => run_notes(&models, &mode),
         SidecarCommand::Live { models } => live::run_live(&models),
         SidecarCommand::Transcribe {
             audio,
@@ -79,14 +77,7 @@ fn run() -> Result<()> {
 /// remain opaque here; existence and bundle completeness are validated by the
 /// model-specific modules that understand those layouts.
 enum SidecarCommand {
-    Notes {
-        transcript: PathBuf,
-        models: PathBuf,
-        /// Merge mode (issue #123): `--transcript` is the delta since these
-        /// notes were written, not the whole transcript. Merge mode is
-        /// preview-only, so it emits an empty title and skips the title pass.
-        previous_notes: Option<PathBuf>,
-    },
+    Notes { models: PathBuf, mode: NotesMode },
     /// Long-running: pieces of audio on stdin, one JSON line each on stdout.
     Live {
         models: PathBuf,
@@ -98,15 +89,51 @@ enum SidecarCommand {
     },
 }
 
+/// What one `notes` run produces. The two preview modes serve live notes
+/// during a recording (issue #123): the host summarizes each new part of the
+/// transcript once, keeps those summaries, and combines them into notes after
+/// every checkpoint. Both emit an empty title; the host titles a recording once,
+/// from the full notes, after it stops.
+#[derive(Debug, PartialEq)]
+enum NotesMode {
+    /// Notes and a title for a whole transcript.
+    Full { transcript: PathBuf },
+    /// A short summary of one part of a meeting still in progress.
+    Summarize { transcript: PathBuf },
+    /// Notes from a JSON array of part summaries, in meeting order.
+    Combine { summaries: PathBuf },
+}
+
 /// Preserves the argv shape already used by the macOS sidecar and Rust caller.
 /// This is intentionally not a shell parser, which keeps paths as argv values
 /// and avoids platform-specific quoting behavior.
 fn parse_args(args: &[String]) -> Result<SidecarCommand> {
     if args.first().is_some_and(|arg| arg == "notes") {
+        let rest = &args[1..];
+        let has = |flag: &str| rest.iter().any(|arg| arg == flag);
+        // The merge mode it names was retired: the notes model could not
+        // update notes in place. Fail rather than quietly write fresh notes.
+        if has("--previous-notes") {
+            bail!("--previous-notes is no longer supported");
+        }
+        let mode = match (has("--summaries"), has("--summarize")) {
+            (true, _) if has("--transcript") => {
+                bail!("--summaries and --transcript cannot be combined")
+            }
+            (true, true) => bail!("--summaries and --summarize cannot be combined"),
+            (true, false) => NotesMode::Combine {
+                summaries: required_path_arg(rest, "--summaries")?,
+            },
+            (false, true) => NotesMode::Summarize {
+                transcript: required_path_arg(rest, "--transcript")?,
+            },
+            (false, false) => NotesMode::Full {
+                transcript: required_path_arg(rest, "--transcript")?,
+            },
+        };
         return Ok(SidecarCommand::Notes {
-            transcript: required_path_arg(&args[1..], "--transcript")?,
-            models: required_path_arg(&args[1..], "--models")?,
-            previous_notes: optional_path_arg(&args[1..], "--previous-notes")?,
+            models: required_path_arg(rest, "--models")?,
+            mode,
         });
     }
 
@@ -132,16 +159,6 @@ fn parse_args(args: &[String]) -> Result<SidecarCommand> {
 /// relative in tests even though production callers send absolute paths.
 fn required_path_arg(args: &[String], flag: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(required_string_arg(args, flag)?))
-}
-
-/// Like `required_path_arg`, but `Ok(None)` when the flag is absent. A flag that
-/// is present with no value is still an error — silently ignoring it would make
-/// a merge run degrade into a from-scratch one.
-fn optional_path_arg(args: &[String], flag: &str) -> Result<Option<PathBuf>> {
-    if !args.iter().any(|arg| arg == flag) {
-        return Ok(None);
-    }
-    Ok(Some(required_path_arg(args, flag)?))
 }
 
 /// Centralizes required-value validation so both commands fail in the same
@@ -192,62 +209,68 @@ mod tests {
         );
     }
 
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| arg.to_string()).collect()
+    }
+
     #[test]
     fn parses_notes_contract() {
-        let args = vec![
-            "notes".to_string(),
-            "--transcript".to_string(),
-            "transcript.md".to_string(),
-            "--models".to_string(),
-            "models".to_string(),
-        ];
+        let args = args(&["notes", "--transcript", "transcript.md", "--models", "models"]);
         assert_eq!(
             parse_args(&args).unwrap(),
             SidecarCommand::Notes {
-                transcript: PathBuf::from("transcript.md"),
                 models: PathBuf::from("models"),
-                previous_notes: None,
+                mode: NotesMode::Full {
+                    transcript: PathBuf::from("transcript.md"),
+                },
             }
         );
     }
 
     #[test]
-    fn parses_the_merge_mode_contract() {
-        let args = vec![
-            "notes".to_string(),
-            "--transcript".to_string(),
-            "delta.md".to_string(),
-            "--models".to_string(),
-            "models".to_string(),
-            "--previous-notes".to_string(),
-            "prior.md".to_string(),
-        ];
+    fn parses_the_summarize_contract() {
+        let args = args(&[
+            "notes", "--summarize", "--transcript", "part.md", "--models", "models",
+        ]);
         assert_eq!(
             parse_args(&args).unwrap(),
             SidecarCommand::Notes {
-                transcript: PathBuf::from("delta.md"),
                 models: PathBuf::from("models"),
-                previous_notes: Some(PathBuf::from("prior.md")),
+                mode: NotesMode::Summarize {
+                    transcript: PathBuf::from("part.md"),
+                },
             }
         );
     }
 
     #[test]
-    fn notes_without_previous_notes_stays_one_shot() {
-        let args = vec![
-            "notes".to_string(),
-            "--transcript".to_string(),
-            "transcript.md".to_string(),
-            "--models".to_string(),
-            "models".to_string(),
-        ];
+    fn parses_the_combine_contract() {
+        let args = args(&["notes", "--summaries", "summaries.json", "--models", "models"]);
         assert_eq!(
             parse_args(&args).unwrap(),
             SidecarCommand::Notes {
-                transcript: PathBuf::from("transcript.md"),
                 models: PathBuf::from("models"),
-                previous_notes: None,
+                mode: NotesMode::Combine {
+                    summaries: PathBuf::from("summaries.json"),
+                },
             }
         );
+    }
+
+    #[test]
+    fn summaries_and_a_transcript_together_are_rejected() {
+        // Ambiguous input must fail, not silently pick one mode.
+        let args = args(&[
+            "notes", "--summaries", "s.json", "--transcript", "t.md", "--models", "models",
+        ]);
+        assert!(parse_args(&args).is_err());
+    }
+
+    #[test]
+    fn the_retired_merge_flag_is_rejected() {
+        let args = args(&[
+            "notes", "--transcript", "t.md", "--models", "models", "--previous-notes", "p.md",
+        ]);
+        assert!(parse_args(&args).is_err());
     }
 }

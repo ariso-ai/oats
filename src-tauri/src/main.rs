@@ -16,6 +16,7 @@ mod translation;
 mod meeting_notifications;
 mod mic_monitor;
 mod platform;
+mod preview_notes;
 mod raw_ipc;
 mod recorder_pill;
 mod settings_store;

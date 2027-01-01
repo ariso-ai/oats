@@ -12,11 +12,20 @@ same argv-based commands:
 ```text
 ariso-stt --audio <path> --models <dir> --format json [--asr-model <id>]
 ariso-stt notes --transcript <path> --models <dir>
+ariso-stt notes --summarize --transcript <path> --models <dir>
+ariso-stt notes --summaries <path> --models <dir>
 ```
 
 Transcription writes one JSON object matching `transcript.schema.json` to
-stdout. Notes writes Markdown to stdout. Diagnostics go to stderr. Model
-downloads belong to the Tauri host, so sidecar inference remains offline.
+stdout. Notes writes `{"title": ..., "notes": ...}` to stdout. Diagnostics go to
+stderr. Model downloads belong to the Tauri host, so sidecar inference remains
+offline.
+
+The two other `notes` modes produce live notes while a recording is still going.
+`--summarize` summarizes one part of the transcript, and `--summaries` writes
+notes from a JSON array of those part summaries, in meeting order. Both leave
+`title` empty: the host titles a recording once, from its full notes, after it
+stops.
 
 `--asr-model` defaults to `parakeet-tdt-0.6b-v3`. The macOS sidecar also accepts
 `qwen3-asr-0.6b-4bit` (Qwen3-ASR + Qwen3-ForcedAligner, loaded from

@@ -1085,13 +1085,12 @@ watch(progress.stage, (next, prev) => {
 // status chip owns the row's right slot while generating/failed). Clicking
 // reuses the notes-retry path, which re-runs generation from transcript.md.
 //
-// Also gated on `!isCapturing`: no note exists yet during capture today, so this
-// is currently a no-op guard, but the moment preview notes land mid-recording,
-// clicking Regenerate would delete the vault note and set `notes_in_progress`
-// while checkpoints keep rewriting transcript.md underneath it — `process_notes`
-// then bails on its `transcript_changed` check without ever clearing the flag,
-// and no checkpoint supersedes it, so the recording shows "Generating AI Notes"
-// forever until Stop. See issue #123.
+// Also gated on `!isCapturing`: live notes (issue #123) put a note here during
+// capture, and clicking Regenerate then would delete it and set
+// `notes_in_progress` while checkpoints keep rewriting transcript.md underneath
+// it — `process_notes` then bails on its `transcript_changed` check without ever
+// clearing the flag, so the recording would show "Generating AI Notes" until
+// Stop.
 const showRegenerate = computed(
   () =>
     !!detail.value?.isLocal &&
