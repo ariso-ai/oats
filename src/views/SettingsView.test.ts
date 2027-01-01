@@ -2103,7 +2103,8 @@ describe('SettingsView model size and removal', () => {
   it('offers a Delete icon for an installed model and a download icon for a missing one', async () => {
     const installed = await mountInstalled();
     const remove = rowNamed(installed, GEMMA).get('[data-test="remove-model"]');
-    expect(remove.attributes('aria-label')).toBe('Delete');
+    // The accessible name says which model; the hover tip stays short.
+    expect(remove.attributes('aria-label')).toBe(`Delete ${GEMMA}`);
     expect(remove.attributes('title')).toBe('Delete');
     expect(remove.text()).toBe('');
     expect(remove.find('svg').exists()).toBe(true);
@@ -2120,7 +2121,7 @@ describe('SettingsView model size and removal', () => {
     expect(install.text()).toBe('');
     expect(install.find('svg').exists()).toBe(true);
     expect(install.attributes('title')).toBe('Install');
-    expect(install.attributes('aria-label')).toBe('Install');
+    expect(install.attributes('aria-label')).toBe(`Install ${GEMMA}`);
     expect(missing.text()).not.toContain('Install');
   });
 
@@ -2137,7 +2138,7 @@ describe('SettingsView model size and removal', () => {
 
     const install = rowNamed(wrapper, PARAKEET).get('[data-test="install-model"]');
     expect(install.attributes('title')).toBe('Downloading');
-    expect(install.attributes('aria-label')).toBe('Downloading');
+    expect(install.attributes('aria-label')).toBe(`Downloading ${PARAKEET}`);
     expect(install.text()).toBe('');
 
     // The size is only ever the "—" placeholder mid-download, so it is dropped
