@@ -296,7 +296,7 @@
                     class="icon-btn"
                     data-test="remove-model"
                     title="Delete"
-                    aria-label="Delete"
+                    :aria-label="`Delete ${row.name}`"
                     :disabled="recordingActive || anyDownloading"
                     @click.stop="onRemoveRow(row)"
                   >
@@ -312,7 +312,7 @@
                     class="icon-btn icon-btn--install"
                     data-test="install-model"
                     :title="rowBusy(row) === 'downloading' ? 'Downloading' : 'Install'"
-                    :aria-label="rowBusy(row) === 'downloading' ? 'Downloading' : 'Install'"
+                    :aria-label="`${rowBusy(row) === 'downloading' ? 'Downloading' : 'Install'} ${row.name}`"
                     :disabled="anyDownloading"
                     @click.stop="onInstallRow(row)"
                   >
