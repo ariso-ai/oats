@@ -7,8 +7,8 @@ description: Use when changing oats code that touches auth/OAuth, session tokens
 
 oats records meetings (highly sensitive audio + transcripts), holds an auth session, and
 runs a native sidecar — so changes near the surfaces below deserve a deliberate security
-pass. Use this alongside superpowers' `requesting-code-review` and the built-in
-`/security-review` command. **Default to suspicion**: if a change touches a surface here,
+pass. Use this alongside the built-in `/code-review` and `/security-review`
+commands. **Default to suspicion**: if a change touches a surface here,
 walk its checklist before opening the PR.
 
 ## The attack surfaces (where they live)

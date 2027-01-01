@@ -40,7 +40,8 @@ either against the Ariso cloud backend or fully offline on-device.
   allowlist).
 - `src-tauri/ariso-stt/` — the speech-to-text sidecar (Swift on macOS, Rust on
   Windows).
-- `docs/superpowers/specs/` — design specs.
+- `docs/features/` — shaped feature briefs. `docs/superpowers/specs/` holds
+  older design specs, kept for reference.
 
 Read `CLAUDE.md` and the `.agents/skills/` directory if you need more context
 on architecture before deciding.

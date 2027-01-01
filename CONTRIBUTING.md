@@ -4,7 +4,7 @@ Thanks for your interest in contributing to **oats**! <img src="src/assets/oats-
 
 oats is a [Tauri v2](https://v2.tauri.app/) desktop app built with [Vite](https://vite.dev/) and [Vue 3](https://vuejs.org/) on the frontend and Rust on the backend. It is part of the Ariso monorepo and is excluded from the monorepo's Turbo `build`/`lint`/`test` pipeline.
 
-Much of oats was built with [Claude Code](https://claude.com/claude-code) and the [Superpowers](https://github.com/obra/superpowers) plugin, and we lean on the same tooling day to day — contributions developed with it are very welcome.
+Much of oats was built with [Claude Code](https://claude.com/claude-code), and we lean on the same tooling day to day — contributions developed with it are very welcome.
 
 ## Table of contents
 
@@ -36,7 +36,7 @@ Be kind, be constructive, and assume good intent. We want oats to be a welcoming
 ## Working with Claude Code
 
 This repo is set up for [Claude Code](https://claude.com/claude-code). On clone, trust
-the folder and you get the **superpowers** plugin plus five repo-specific skills
+the folder and you get five repo-specific skills
 (`oats-architecture`, `oats-vue`, `oats-tauri`, `oats-security`, `oats-debugging`) that
 encode our conventions. See [`CLAUDE.md`](CLAUDE.md) for the full guide. Plugin/skill
 config lives in `.claude/` and `.claude-plugin/`.
