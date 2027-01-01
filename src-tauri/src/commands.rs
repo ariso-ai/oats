@@ -126,11 +126,15 @@ const SESSION_KEY: &str = "session_token";
 const SESSION_ORG_KEY: &str = "organization_id";
 const SETTINGS_PATH: &str = "settings.json";
 
-/// Read the active runtime backend ("ariso" | "local"); defaults to "ariso".
+/// Read the active runtime backend ("ariso" | "local"); unset means "ariso". A
+/// store that can't be opened means "local": not knowing the user's choice is
+/// no permission to upload.
 pub(crate) fn active_backend(app: &tauri::AppHandle) -> String {
-    app.store(SETTINGS_PATH)
-        .ok()
-        .and_then(|s| s.get("backend"))
+    let Ok(store) = app.store(SETTINGS_PATH) else {
+        return "local".to_string();
+    };
+    store
+        .get("backend")
         .and_then(|v| v.as_str().map(String::from))
         .unwrap_or_else(|| "ariso".to_string())
 }

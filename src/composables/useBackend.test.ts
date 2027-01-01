@@ -604,9 +604,9 @@ describe('getActiveBackend', () => {
     expect((await getActiveBackend()).id).toBe('ariso');
   });
 
-  it('defaults to Ariso when the setting read throws', async () => {
+  it('uses Local, never the cloud, when the setting read throws', async () => {
     getBackendSetting.mockRejectedValue(new Error('store unavailable'));
-    expect((await getActiveBackend()).id).toBe('ariso');
+    expect((await getActiveBackend()).id).toBe('local');
   });
 });
 
