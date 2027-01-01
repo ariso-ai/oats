@@ -168,7 +168,7 @@ summary of what failed.
 ## Step 4 — Commit & reply
 
 If you applied at least one fix, the workflow will handle the commit
-and push using `github-actions[bot]` identity. Write your commit
+and push as `ari-agent`. Write your commit
 message to `/tmp/commit-message.txt` with this structure:
 
 ```

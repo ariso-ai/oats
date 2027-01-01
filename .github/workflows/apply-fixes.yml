@@ -4,7 +4,7 @@ name: Apply review fixes
 # major/critical and minor findings, runs Claude with edit tools to apply
 # them (minors only when triage confirms a true positive), verifies the
 # Tauri + Rust builds, then commits + pushes as
-# github-actions[bot]. It replies on every finding's thread and resolves
+# ari-agent (AUTOFIX_TOKEN). It replies on every finding's thread and resolves
 # the CodeRabbit threads it fixed or ruled false positives; findings that
 # need a human stay open. CodeRabbit re-reviews the new commit and posts
 # the merge verdict (configured by .coderabbit.yaml). This workflow does
@@ -97,8 +97,8 @@ jobs:
 
       - name: Configure git identity
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name  "ari-agent"
+          git config user.email "228951789+ari-agent@users.noreply.github.com"
 
       - name: Fetch actionable findings
         id: findings
@@ -254,8 +254,17 @@ jobs:
             git status --short
           fi
 
+      # Pushes with AUTOFIX_TOKEN (the ari-agent account) when it is set: a
+      # push made with the default GITHUB_TOKEN does not trigger other
+      # workflows, so desktop.yaml CI would never run on the fix commit. The
+      # token is scoped to this step only, so the agent step above never sees
+      # it. checkout persisted the default token as an http extraheader, which
+      # git would send instead of the URL's credentials, so it is cleared
+      # (an empty value resets the list) for this push.
       - name: Commit + push fixes
         if: steps.findings.outputs.total != '0' && steps.changes.outputs.no_changes == 'false'
+        env:
+          PUSH_TOKEN: ${{ secrets.AUTOFIX_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if [ ! -s /tmp/commit-message.txt ]; then
@@ -264,7 +273,9 @@ jobs:
           fi
           git add -A
           git commit -F /tmp/commit-message.txt
-          git push origin "HEAD:$HEAD_REF"
+          git -c http.https://github.com/.extraheader= push \
+            "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" \
+            "HEAD:$HEAD_REF"
 
       # Reply on each thread, then resolve the CodeRabbit threads Claude
       # fixed, found already fixed, or ruled a false positive. needs-human

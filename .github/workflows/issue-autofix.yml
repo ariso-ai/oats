@@ -4,7 +4,7 @@ name: Autofix approved bug
 # any type except Task, which the `route` job below declines.
 # Branches from main, runs Claude with edit tools to produce a fix, verifies the
 # frontend tests + both builds, then commits, pushes, and opens a non-draft PR
-# as github-actions[bot]. The PR then flows into the existing review loop:
+# as ari-agent. The PR then flows into the existing review loop:
 # CodeRabbit reviews it and apply-fixes.yml applies the findings. Merging stays
 # human.
 #
@@ -135,8 +135,8 @@ jobs:
 
       - name: Configure git identity
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name  "ari-agent"
+          git config user.email "228951789+ari-agent@users.noreply.github.com"
 
       # NEVER check out an existing remote branch here. This job is privileged
       # — contents: write, and a token in scope — and checking out branch
