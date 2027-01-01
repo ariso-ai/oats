@@ -453,7 +453,7 @@ fn should_record(outcome: PromptOutcome, current: bool) -> bool {
     }
 }
 
-/// Whether auto-record is enabled (defaults to true). It doesn't gate the
+/// Whether auto-record is enabled (unset means true, unreadable false). It doesn't gate the
 /// monitor — on detection it always prompts — so this only decides the
 /// no-response default (and the prompt's primary button): enabled → start
 /// recording when the prompt times out; disabled → skip. Read fresh per
@@ -462,7 +462,7 @@ fn enabled(app: &AppHandle) -> bool {
     use tauri_plugin_store::StoreExt;
     match app.store(SETTINGS_PATH) {
         Ok(store) => !matches!(store.get(ENABLED_KEY), Some(serde_json::Value::Bool(false))),
-        Err(_) => true,
+        Err(_) => false,
     }
 }
 
@@ -473,11 +473,14 @@ fn monitor_desired(supported: bool, mic_setting: Option<&serde_json::Value>) -> 
     supported && !matches!(mic_setting, Some(serde_json::Value::Bool(false)))
 }
 
-/// The raw Settings → Microphone value, or `None` if unset / the store is
-/// unreadable (both treated as on).
+/// The raw Settings → Microphone value, or `None` if unset (treated as on). An
+/// unreadable store reports off, since it may be hiding an opt-out.
 fn mic_setting(app: &AppHandle) -> Option<serde_json::Value> {
     use tauri_plugin_store::StoreExt;
-    app.store(SETTINGS_PATH).ok().and_then(|store| store.get(MIC_KEY))
+    match app.store(SETTINGS_PATH) {
+        Ok(store) => store.get(MIC_KEY),
+        Err(_) => Some(serde_json::Value::Bool(false)),
+    }
 }
 
 /// Start the monitor when `monitor_desired` holds; otherwise stop it. The

@@ -18,6 +18,7 @@ mod mic_monitor;
 mod platform;
 mod raw_ipc;
 mod recorder_pill;
+mod settings_store;
 mod storage;
 mod transcribe;
 mod transcript_normalization;
@@ -320,6 +321,25 @@ fn main() {
         ])
         .setup(|app| {
             use tauri::{Manager, WebviewWindowBuilder, WebviewUrl};
+
+            // Before anything reads a setting: see `settings_store::open`.
+            match settings_store::open(app.handle()) {
+                Ok(settings_store::Opened::Reset) => {
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    app.dialog()
+                        .message(
+                            "Your settings file was damaged and couldn't be restored. To protect \
+                             your privacy, oats switched to Local and turned recording sources \
+                             off.\n\nReview Settings before you record. If you used a custom \
+                             vault folder, choose it again.",
+                        )
+                        .title("oats settings were reset")
+                        .kind(MessageDialogKind::Warning)
+                        .show(|_| {});
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("open settings: {e}"),
+            }
 
             // Seed the configured vault directory from the persisted setting so
             // the free `vault_root()` (called deep in the transcription

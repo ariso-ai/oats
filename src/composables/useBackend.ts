@@ -874,12 +874,12 @@ export function arisoMeetingWindow(now: Date): { startDate: string; endDate: str
 
 export async function getActiveBackend(): Promise<Backend> {
   // Never reject: a failed settings read must not break the recording window.
-  // Fall back to the default (Ariso) backend.
-  let id: BackendId = 'ariso';
+  // Fall back to Local: the user may have chosen it to keep audio on-device.
+  let id: BackendId = 'local';
   try {
     id = await getBackendSetting();
   } catch (e) {
-    console.error('Failed to read backend setting; defaulting to Ariso', e);
+    console.error('Failed to read backend setting; using Local', e);
   }
   return id === 'local' ? new LocalBackend() : new ArisoBackend();
 }
