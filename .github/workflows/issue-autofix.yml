@@ -136,7 +136,7 @@ jobs:
       - name: Configure git identity
         run: |
           git config user.name  "ari-agent"
-          git config user.email "ari@ariso.ai"
+          git config user.email "228951789+ari-agent@users.noreply.github.com"
 
       # NEVER check out an existing remote branch here. This job is privileged
       # — contents: write, and a token in scope — and checking out branch

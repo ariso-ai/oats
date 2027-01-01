@@ -98,7 +98,7 @@ jobs:
       - name: Configure git identity
         run: |
           git config user.name  "ari-agent"
-          git config user.email "ari@ariso.ai"
+          git config user.email "228951789+ari-agent@users.noreply.github.com"
 
       - name: Fetch actionable findings
         id: findings
