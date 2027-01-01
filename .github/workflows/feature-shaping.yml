@@ -64,8 +64,8 @@ jobs:
 
       - name: Configure git identity
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name  "ari-agent"
+          git config user.email "ari@ariso.ai"
 
       # Shaping a Bug or a Task into a feature brief is almost always a
       # misfire — verify the type rather than trusting the trigger.
