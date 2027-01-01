@@ -34,8 +34,14 @@ name: Nightly refactor
 #   5. Diff size cap, so a PR stays reviewable.
 #   6. Build gate, re-run by the workflow.
 #   7. Sidecar cache is restore-only (release.yaml restores the same key).
-#   8. The self-hosted runner's git config and hooks are regenerated after
-#      agent code runs, so nothing planted there reaches a later job.
+#   8. The self-hosted runner's git state is put back after agent code runs:
+#      the repo's .git/config and hooks are regenerated, and the global and
+#      system git config (~/.gitconfig, ~/.config/git/config, Homebrew's
+#      etc/gitconfig), which every later job on this runner reads, are
+#      restored from a snapshot taken before the agent started. A change to
+#      any of them fails the run. Other $HOME state is not reset; the agent's
+#      own writes there are denied by claude-agent-settings.json, but the
+#      processes its build starts are not bound by that.
 
 on:
   schedule:
@@ -174,6 +180,33 @@ jobs:
           cp .xcode/Build/Products/Release/ariso-stt ../../binaries/ariso-stt-aarch64-apple-darwin
           cp -R .xcode/Build/Products/Release/mlx-swift_Cmlx.bundle ../../binaries/
 
+      # Global and system git config live outside the checkout and are read
+      # by every later job on this runner, credentialed ones included. Kept
+      # as a step output, which nothing the agent runs can change, so the
+      # restore below never trusts a file the agent could have edited.
+      - name: Snapshot global git config
+        id: gitcfg
+        run: |
+          set -euo pipefail
+          paths=()
+          while IFS= read -r p; do [ -n "$p" ] && paths+=("$p"); done < <(
+            git var GIT_CONFIG_GLOBAL 2>/dev/null || {
+              echo "$HOME/.gitconfig"
+              echo "${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
+            }
+            git var GIT_CONFIG_SYSTEM 2>/dev/null || true
+          )
+          snap='[]'
+          for p in "${paths[@]}"; do
+            if [ -f "$p" ]; then
+              snap=$(jq -c --arg p "$p" --rawfile c "$p" '. + [{path: $p, content: $c}]' <<<"$snap")
+            else
+              snap=$(jq -c --arg p "$p" '. + [{path: $p, content: null}]' <<<"$snap")
+            fi
+          done
+          jq -r '.[] | "\(.path): \(if .content == null then "absent" else "present" end)"' <<<"$snap"
+          echo "snapshot=$snap" >> "$GITHUB_OUTPUT"
+
       - name: Run Claude to refactor
         run: |
           set -euo pipefail
@@ -205,15 +238,41 @@ jobs:
           echo "::$fence::"
 
       # The agent's npm test / cargo build ran code with write access to
-      # .git, which this runner reuses for every later job. A planted
-      # core.fsmonitor runs on the next git call, and a hook inside it.
-      # Regenerate the config from known values (never restore a snapshot the
-      # agent could have edited) before this job's own git commands, and on
-      # every outcome. Repeated after the build check below.
+      # .git and $HOME, which this runner reuses for every later job. A
+      # planted core.fsmonitor runs on the next git call, and a hook inside
+      # it. Put the global and system config back from the snapshot first,
+      # then regenerate the repo config from known values (never restore a
+      # snapshot the agent could have edited), before this job's own git
+      # commands and on every outcome. Repeated after the build check below.
       - name: Rebuild git config and hooks
         if: always()
+        env:
+          GIT_SNAPSHOT: ${{ steps.gitcfg.outputs.snapshot }}
         run: &rebuild-git-state |
           set -euo pipefail
+          tampered=()
+          if [ -n "${GIT_SNAPSHOT:-}" ]; then
+            expected="$RUNNER_TEMP/gitcfg.expected"
+            n=$(jq length <<<"$GIT_SNAPSHOT")
+            for ((i = 0; i < n; i++)); do
+              p=$(jq -r ".[$i].path" <<<"$GIT_SNAPSHOT")
+              if [ "$(jq ".[$i].content == null" <<<"$GIT_SNAPSHOT")" = true ]; then
+                if [ -e "$p" ] || [ -L "$p" ]; then
+                  rm -rf "$p"
+                  tampered+=("$p (created)")
+                fi
+              else
+                jq -j ".[$i].content" <<<"$GIT_SNAPSHOT" > "$expected"
+                if [ ! -f "$p" ] || ! cmp -s "$p" "$expected"; then
+                  rm -rf "$p"
+                  mkdir -p "$(dirname "$p")"
+                  cp "$expected" "$p"
+                  tampered+=("$p (changed)")
+                fi
+              fi
+            done
+            rm -f "$expected"
+          fi
           {
             printf '[core]\n'
             printf '\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n'
@@ -228,6 +287,12 @@ jobs:
           } > .git/config
           rm -rf .git/hooks && mkdir .git/hooks
           git config --list --local
+          # Restored above either way; fail so a human looks at the run.
+          if [ "${#tampered[@]}" -gt 0 ]; then
+            echo "::error::Global git config changed while agent code ran; restored it:"
+            printf '  %s\n' "${tampered[@]}"
+            exit 1
+          fi
 
       # `cargo build` regenerates the tracked gen/schemas files; restore them
       # so a build alone doesn't look like a refactor.
@@ -256,6 +321,8 @@ jobs:
 
       - name: Rebuild git config and hooks (after build check)
         if: always()
+        env:
+          GIT_SNAPSHOT: ${{ steps.gitcfg.outputs.snapshot }}
         run: *rebuild-git-state
 
       # Hooks are already off (core.hooksPath=/dev/null above); --no-verify
