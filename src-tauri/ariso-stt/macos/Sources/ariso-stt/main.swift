@@ -390,6 +390,48 @@ func generateNotesAndTitle(transcript: String, modelsURL: URL) async throws -> N
     return NotesResult(title: title, notes: notes)
 }
 
+/// Summarize one part of a meeting still in progress (issue #123). The host
+/// keeps each part's summary and combines them into live notes after every
+/// checkpoint, so each part is summarized exactly once.
+func generateSummary(container: ModelContainer, part: String) async throws -> String {
+    // Same wording as the Windows sidecar's `chunk_summary_prompt`, so a live
+    // note reads the same on both platforms.
+    let instructions = """
+        You are preserving evidence from one chunk of a longer meeting transcript. Summarize only facts stated in this chunk. Retain decisions, commitments, action items, unresolved questions, and generic speaker labels. Be concise and do not add a preamble.
+        """
+    let session = ChatSession(
+        container,
+        instructions: instructions,
+        generateParameters: GenerateParameters(
+            maxTokens: 512, temperature: 0.3,
+            repetitionPenalty: 1.15, repetitionContextSize: 64))
+    let raw = try await session.respond(to: "Transcript chunk:\n\(part)")
+    return stripCodeFence(raw)
+}
+
+/// Live notes from part summaries, in meeting order. Gemma 3 1B's 32K context
+/// holds an hour of summaries at once, so this is one notes pass over them,
+/// labelled the way the Windows sidecar labels its partial summaries.
+func generateNotesFromSummaries(container: ModelContainer, summaries: [String]) async throws -> String {
+    let joined = summaries.enumerated()
+        .map { "Partial summary \($0.offset + 1):\n\($0.element)" }
+        .joined(separator: "\n\n")
+    return try await generateNotes(container: container, transcript: joined)
+}
+
+/// The host's summaries file: a JSON array of non-blank strings.
+func readSummaries(_ path: String) throws -> [String] {
+    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+    let summaries = try JSONDecoder().decode([String].self, from: data)
+    if summaries.isEmpty {
+        throw SidecarError(description: "no summaries to combine")
+    }
+    if summaries.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+        throw SidecarError(description: "summaries must not be blank")
+    }
+    return summaries
+}
+
 /// The small notes model often wraps its whole answer in a ```markdown … ```
 /// fence despite the prompt. Strip fence markers so `note.md` is raw Markdown:
 /// if the content is fully wrapped, unwrap it; otherwise drop any stray fence
@@ -498,12 +540,54 @@ let diarizerDir = modelsURL.appendingPathComponent("speaker-diarization")
 let isNotes = arguments.count > 1 && arguments[1] == "notes"
 
 if isNotes {
+    // The merge mode this named was retired: the notes model could not update
+    // notes in place. Fail rather than quietly write fresh notes.
+    if arguments.contains("--previous-notes") { fail("--previous-notes is no longer supported") }
+    let summarize = arguments.contains("--summarize")
+
+    // Preview modes (issue #123) emit an empty title: the host titles a
+    // recording once, from its full notes, after it stops.
+    if let summariesPath = argValue("--summaries") {
+        if summarize || argValue("--transcript") != nil {
+            fail("--summaries cannot be combined with --summarize or --transcript")
+        }
+        let summaries: [String]
+        do {
+            summaries = try readSummaries(summariesPath)
+        } catch {
+            fail("notes read error: \(error)")
+        }
+        runToCompletion {
+            do {
+                let container = try await loadNotesModel(modelsURL: modelsURL)
+                let notes = try await generateNotesFromSummaries(
+                    container: container, summaries: summaries)
+                FileHandle.standardOutput.write(
+                    try JSONEncoder().encode(NotesResult(title: "", notes: notes)))
+            } catch {
+                fail("notes error: \(error)")
+            }
+        }
+    }
+
     guard let transcriptPath = argValue("--transcript") else { fail("missing --transcript") }
     let transcript: String
     do {
         transcript = try String(contentsOf: URL(fileURLWithPath: transcriptPath), encoding: .utf8)
     } catch {
         fail("notes read error: \(error)")
+    }
+    if summarize {
+        runToCompletion {
+            do {
+                let container = try await loadNotesModel(modelsURL: modelsURL)
+                let summary = try await generateSummary(container: container, part: transcript)
+                FileHandle.standardOutput.write(
+                    try JSONEncoder().encode(NotesResult(title: "", notes: summary)))
+            } catch {
+                fail("notes error: \(error)")
+            }
+        }
     }
     runToCompletion {
         do {

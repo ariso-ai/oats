@@ -14,7 +14,7 @@
 //! path already produces, so everything downstream is unchanged.
 
 use crate::credentials::RemoteProvider;
-use crate::transcribe::{NotesOutput, parse_notes_payload};
+use crate::transcribe::{NotesOutput, NotesTask, parse_notes_payload};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -32,17 +32,65 @@ const ANTHROPIC_VERSION: &str = "2023-06-01";
 /// `vault::render_action_items` rewrites every bullet under "Action Items" as a
 /// dated task at any depth, so a model that groups them under category or owner
 /// bullets turns those labels into checkboxes.
-const SYSTEM_PROMPT: &str = "You are a meeting-notes assistant. You are given a meeting transcript and you write concise meeting notes in Markdown.
+/// The note shape every notes prompt asks for, whole-meeting or live.
+macro_rules! note_shape_rules {
+    () => {
+        "- Use these level-2 (##) sections, in this order: Summary, Key Points, Decisions, Action Items. Use no other headings, and no sub-headings.
+- \"Summary\" is 2-3 sentences describing what the meeting was about. The other sections are flat bullet lists: every bullet starts at the left margin, and no bullet is nested under another.
+"
+    };
+}
+
+const SYSTEM_PROMPT: &str = concat!(
+    "You are a meeting-notes assistant. You are given a meeting transcript and you write concise meeting notes in Markdown.
 
 Rules:
 - Use only facts stated in the transcript. Never invent details, names, or speakers.
 - The transcript labels speakers generically (e.g. \"Speaker 1\", \"Speaker 2\"). Do not invent any speaker or person who does not appear in the transcript.
-- Use these level-2 (##) sections, in this order: Summary, Key Points, Decisions, Action Items. Use no other headings, and no sub-headings.
-- \"Summary\" is 2-3 sentences describing what the meeting was about. The other sections are flat bullet lists: every bullet starts at the left margin, and no bullet is nested under another.
-- Write one action item per bullet, stating the task. Never add bullets that group action items by theme or owner. Only attribute a task to a speaker if that exact speaker explicitly committed to it in the transcript; otherwise give the task with no owner.
+",
+    note_shape_rules!(),
+    "- Write one action item per bullet, stating the task. Never add bullets that group action items by theme or owner. Only attribute a task to a speaker if that exact speaker explicitly committed to it in the transcript; otherwise give the task with no owner.
 - Omit any section that has no real content in the transcript (for example, if no decisions were made, leave out the Decisions section entirely). Never write placeholder text under a heading.
 
-Reply with a single JSON object and nothing else: {\"title\": a short specific title for the meeting, \"notes\": the Markdown notes described above}. Do not wrap the JSON in a code fence.";
+Reply with a single JSON object and nothing else: {\"title\": a short specific title for the meeting, \"notes\": the Markdown notes described above}. Do not wrap the JSON in a code fence."
+);
+
+/// Live notes, step one (issue #123): one part of a meeting still in progress,
+/// summarized once and kept for every later combine.
+const SUMMARIZE_PROMPT: &str = "You are a meeting-notes assistant. You are given one part of the transcript of a meeting that is still in progress, and you summarize only that part.
+
+Rules:
+- Use only facts stated in this part. Never invent details, names, or speakers.
+- Keep the transcript's generic speaker labels (e.g. \"Speaker 1\"). Do not invent any speaker or person who does not appear in it.
+- Write a flat Markdown bullet list of what was discussed, decided, committed to, and left open. No headings.
+
+Reply with a single JSON object and nothing else: {\"notes\": the bullet list}. Do not wrap the JSON in a code fence.";
+
+/// Live notes, step two: notes for the meeting so far, from the summaries of
+/// its parts in order.
+const COMBINE_PROMPT: &str = concat!(
+    "You are a meeting-notes assistant. You are given summaries of consecutive parts of one meeting that is still in progress, in order, and you write concise meeting notes in Markdown for the meeting so far.
+
+Rules:
+- Use only facts stated in the summaries. Never invent details, names, or speakers.
+- The summaries label speakers generically (e.g. \"Speaker 1\", \"Speaker 2\"). Do not invent any speaker or person who does not appear in them.
+- When several parts mention the same point, write it once.
+",
+    note_shape_rules!(),
+    "- Write one action item per bullet, stating the task. Never add bullets that group action items by theme or owner. Only attribute a task to a speaker if the summaries say that exact speaker committed to it; otherwise give the task with no owner.
+- Omit any section that has no real content in the summaries. Never write placeholder text under a heading.
+
+Reply with a single JSON object and nothing else: {\"notes\": the Markdown notes described above}. Do not wrap the JSON in a code fence."
+);
+
+/// The system prompt for one notes step.
+fn system_prompt(task: NotesTask) -> &'static str {
+    match task {
+        NotesTask::Full => SYSTEM_PROMPT,
+        NotesTask::Summarize => SUMMARIZE_PROMPT,
+        NotesTask::Combine => COMBINE_PROMPT,
+    }
+}
 
 fn provider_base_url(provider: RemoteProvider) -> String {
     // Tests point this at a local stub. Deliberately `cfg(test)`: a release
@@ -74,12 +122,28 @@ fn client() -> Result<reqwest::Client, String> {
 ///
 /// `api_key` comes from the OS keychain at the call site, so this function
 /// stays testable without touching the credential store.
+#[cfg(test)]
 pub async fn run_remote_notes(
     transcript: &str,
     provider: RemoteProvider,
     model_id: &str,
     api_key: &str,
 ) -> Result<NotesOutput, String> {
+    run_remote_notes_task(NotesTask::Full, transcript, provider, model_id, api_key).await
+}
+
+/// One notes step with a provider's model: whole-meeting notes, or one of the
+/// live-notes steps. `input` is the transcript, a transcript part, or the
+/// joined part summaries, as the step needs.
+pub async fn run_remote_notes_task(
+    task: NotesTask,
+    input: &str,
+    provider: RemoteProvider,
+    model_id: &str,
+    api_key: &str,
+) -> Result<NotesOutput, String> {
+    let transcript = input;
+    let system = system_prompt(task);
     let base = provider_base_url(provider);
     let client = client()?;
     let request = match provider {
@@ -89,7 +153,7 @@ pub async fn run_remote_notes(
             .json(&json!({
                 "model": model_id,
                 "messages": [
-                    { "role": "system", "content": SYSTEM_PROMPT },
+                    { "role": "system", "content": system },
                     { "role": "user", "content": transcript },
                 ],
                 "response_format": { "type": "json_object" },
@@ -101,14 +165,14 @@ pub async fn run_remote_notes(
             .json(&json!({
                 "model": model_id,
                 "max_tokens": 8192,
-                "system": SYSTEM_PROMPT,
+                "system": system,
                 "messages": [{ "role": "user", "content": transcript }],
             })),
         RemoteProvider::Gemini => client
             .post(format!("{base}/v1beta/models/{model_id}:generateContent"))
             .header("x-goog-api-key", api_key)
             .json(&json!({
-                "systemInstruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
+                "systemInstruction": { "parts": [{ "text": system }] },
                 "contents": [{ "role": "user", "parts": [{ "text": transcript }] }],
                 "generationConfig": { "responseMimeType": "application/json" },
             })),
@@ -297,13 +361,25 @@ fn ensure_trailing_slash(base_url: &str) -> String {
 /// Generate notes for `transcript` against a user-configured OpenAI-compatible
 /// endpoint. `api_key` is `None` when the user configured no key — many
 /// self-hosted servers (`vllm serve`, bare `ollama`) run with no auth at all.
+#[cfg(test)]
 pub async fn run_custom_notes(
     transcript: &str,
     base_url: &str,
     model_id: &str,
     api_key: Option<&str>,
 ) -> Result<NotesOutput, String> {
-    chat_completion(base_url, model_id, api_key, transcript, SYSTEM_PROMPT).await
+    run_custom_notes_task(NotesTask::Full, transcript, base_url, model_id, api_key).await
+}
+
+/// [`run_remote_notes_task`] against a user-configured endpoint.
+pub async fn run_custom_notes_task(
+    task: NotesTask,
+    input: &str,
+    base_url: &str,
+    model_id: &str,
+    api_key: Option<&str>,
+) -> Result<NotesOutput, String> {
+    chat_completion(base_url, model_id, api_key, input, system_prompt(task)).await
 }
 
 /// A short fixed prompt for "Test connection" — cheap, and never the real
@@ -1132,5 +1208,86 @@ mod tests {
 
         let err = result.unwrap_err();
         assert!(err.to_lowercase().contains("could not reach"), "{err}");
+    }
+
+    /// The system prompt a provider actually received, whatever its request
+    /// shape.
+    fn system_prompt_sent(provider: RemoteProvider, body: &serde_json::Value) -> String {
+        match provider {
+            RemoteProvider::OpenAi => body["messages"][0]["content"].as_str(),
+            RemoteProvider::Anthropic => body["system"].as_str(),
+            RemoteProvider::Gemini => body["systemInstruction"]["parts"][0]["text"].as_str(),
+        }
+        .unwrap()
+        .to_string()
+    }
+
+    fn canned_answer(provider: RemoteProvider, content: &str) -> String {
+        let content = serde_json::to_string(content).unwrap();
+        match provider {
+            RemoteProvider::OpenAi => format!(r#"{{"choices":[{{"message":{{"content":{content}}}}}]}}"#),
+            RemoteProvider::Anthropic => format!(r#"{{"content":[{{"type":"text","text":{content}}}]}}"#),
+            RemoteProvider::Gemini => {
+                format!(r#"{{"candidates":[{{"content":{{"parts":[{{"text":{content}}}]}}}}]}}"#)
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn each_live_notes_step_sends_its_own_prompt_to_every_provider() {
+        // Live notes (issue #123) summarize each part once, then combine the
+        // summaries. Each step needs its own instructions; sending the
+        // full-notes prompt would ask for a title and a whole-meeting note.
+        let _guard = lock().lock().await;
+        install_crypto_provider();
+        for provider in [RemoteProvider::OpenAi, RemoteProvider::Anthropic, RemoteProvider::Gemini] {
+            for task in [NotesTask::Summarize, NotesTask::Combine] {
+                let answer = canned_answer(provider, r#"{"notes":"- done"}"#);
+                let (base, server) = stub_provider(200, &answer).await;
+                set_base_url(&base);
+                let result =
+                    run_remote_notes_task(task, "Speaker 1: ship it.", provider, "m", "sk-secret").await;
+                let seen = server.await.unwrap();
+                clear_base_url();
+
+                let out = result.unwrap();
+                assert_eq!(out.notes, "- done", "{provider:?} {task:?}");
+                assert_eq!(out.title, None, "{provider:?} {task:?}: live notes carry no title");
+                let system = system_prompt_sent(provider, &seen.body);
+                assert_eq!(system, system_prompt(task), "{provider:?} {task:?}");
+                let sent = serde_json::to_string(&seen.body).unwrap();
+                assert!(sent.contains("Speaker 1: ship it."), "{provider:?} {task:?}: input not sent");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_custom_endpoint_also_gets_each_live_notes_steps_prompt() {
+        install_crypto_provider();
+        for task in [NotesTask::Summarize, NotesTask::Combine] {
+            let answer = canned_answer(RemoteProvider::OpenAi, r#"{"notes":"- done"}"#);
+            let (base, server) = stub_provider(200, &answer).await;
+            let result = run_custom_notes_task(task, "Speaker 1: ship it.", &base, "m", None).await;
+            let seen = server.await.unwrap();
+
+            assert_eq!(result.unwrap().notes, "- done");
+            assert_eq!(seen.body["messages"][0]["content"], system_prompt(task));
+        }
+    }
+
+    #[test]
+    fn the_live_notes_prompts_fit_their_step() {
+        let summarize = system_prompt(NotesTask::Summarize);
+        assert!(summarize.contains("one part"), "{summarize}");
+        assert!(!summarize.contains("title"), "a part summary has no title: {summarize}");
+
+        let combine = system_prompt(NotesTask::Combine);
+        assert!(combine.contains("summaries"), "{combine}");
+        assert!(!combine.contains("title"), "live notes have no title: {combine}");
+        // The vault renders the same note shape however it was produced.
+        assert!(combine.contains("Summary, Key Points, Decisions, Action Items"), "{combine}");
+        assert!(combine.contains("flat bullet lists"), "{combine}");
+
+        assert_eq!(system_prompt(NotesTask::Full), SYSTEM_PROMPT);
     }
 }

@@ -136,6 +136,7 @@ The sidecar contract (stdout carries only transcript JSON or notes Markdown; all
 
 - `ariso-stt --audio <path> --models <dir> --format json` → one `{language, durationSeconds, segments[]}` object whose segment `speaker` values are raw strings. The Tauri host sorts segments and creates numeric speaker IDs and participants for storage.
 - `ariso-stt notes --transcript <path> --models <dir>` → meeting-notes Markdown on stdout. Loads the platform-native Gemma model from `<dir>` with no network access.
+- `ariso-stt notes --summarize --transcript <path> --models <dir>` and `ariso-stt notes --summaries <path> --models <dir>` → live notes during a recording: a summary of one part of the transcript, and notes from a JSON array of those summaries. See `src-tauri/ariso-stt/shared/README.md`.
 
 Storage layout under `~/.ariso/`:
 

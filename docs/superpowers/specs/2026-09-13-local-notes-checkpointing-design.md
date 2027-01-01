@@ -272,14 +272,15 @@ only if `title_is_default` is still true.
 
 ### 4. Sidecar merge mode (both platforms)
 
-> **NOT YET ADOPTED.** This section describes the originally designed merge
-> mode. Testing against the real macOS MLX sidecar found that Gemma 3 1B
-> cannot merge notes in place — see the resolved "Merge-prompt quality"
-> finding under [Open questions](#open-questions). Task 9 (macOS merge mode)
-> and Task 10 (host-side preview notes) are paused pending a decision on the
-> documented fallback. The Windows sidecar's `--previous-notes` mode (Task 8)
-> has landed but currently has no host caller. The prose below is kept as a
-> record of what was attempted.
+> **NOT ADOPTED — replaced by summarize-and-combine.** This section describes
+> the originally designed merge mode. Testing against the real macOS MLX sidecar
+> found that Gemma 3 1B cannot merge notes in place — see the resolved
+> "Merge-prompt quality" finding under [Open questions](#open-questions). The
+> documented fallback shipped instead: `src-tauri/src/preview_notes.rs`
+> summarizes each new part once (`notes --summarize`), keeps the summaries in
+> the recording directory, and combines them into the note after every
+> checkpoint (`notes --summaries`). The Windows `--previous-notes` mode was
+> removed. The prose below is kept as a record of what was attempted.
 
 `notes` gains an optional `--previous-notes <path>`. When it is present,
 `--transcript` is the delta, not the whole transcript. The output keeps the
