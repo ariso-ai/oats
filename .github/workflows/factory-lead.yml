@@ -75,12 +75,8 @@ jobs:
       HEAD_REF: ${{ github.event.pull_request.head.ref }}
       MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
     steps:
-      - name: Checkout the merged brief
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
-          persist-credentials: false
-
+      # No checkout: the one file this needs is read through the API at the
+      # merge commit, so no repository content ever lands on the runner.
       - name: File the tasks
         run: |
           set -euo pipefail
@@ -102,6 +98,9 @@ jobs:
             exit 0
           fi
           brief="${tasks%.tasks.json}.md"
+          gh api "repos/$REPO/contents/$tasks?ref=$MERGE_SHA" --jq '.content' \
+            | base64 -d > "$RUNNER_TEMP/tasks.json"
+          tasks_file="$RUNNER_TEMP/tasks.json"
 
           # Same schema feature-shaping.yml enforced before the merge.
           jq -e '
@@ -113,7 +112,7 @@ jobs:
               (.body | type == "string" and length > 0) and
               (.done_when | type == "array" and length >= 1 and
                  all(.[]; type == "string" and length > 0)))
-          ' "$tasks" >/dev/null || { echo "::error::$tasks is malformed"; exit 1; }
+          ' "$tasks_file" >/dev/null || { echo "::error::$tasks is malformed"; exit 1; }
 
           # Idempotent per brief PR: a re-run files only this brief's tasks
           # not already filed, and a re-shaped brief files its own set.
@@ -123,24 +122,24 @@ jobs:
                        | (.body // "") | capture("(?m)^<!-- oats-factory feature=(?<f>[0-9]+) task=(?<t>[0-9]+) pr=(?<p>[0-9]+) -->$")?
                        | select(.f == $f and .p == $p) | .t] | join(" ")')
 
-          n=$(jq length "$tasks")
+          n=$(jq length "$tasks_file")
           filed=""
           for i in $(seq 1 "$n"); do
             if printf ' %s ' "$have" | grep -q " $i "; then
               echo "Task $i already filed."
               continue
             fi
-            title=$(jq -r ".[$((i-1))].title" "$tasks")
+            title=$(jq -r ".[$((i-1))].title" "$tasks_file")
             body="$RUNNER_TEMP/task-$i.md"
             {
               echo "<!-- oats-factory feature=$feature task=$i pr=$PR -->"
               echo "**Task $i of $n** for #$feature. Brief: [\`$brief\`]($GITHUB_SERVER_URL/$REPO/blob/$MERGE_SHA/$brief) (merged in #$PR). Read the brief before starting; tasks 1..$((i-1)) are already merged on \`main\`."
               echo
-              jq -r ".[$((i-1))].body" "$tasks"
+              jq -r ".[$((i-1))].body" "$tasks_file"
               echo
               echo "## Done when"
               echo
-              jq -r ".[$((i-1))].done_when[] | \"- [ ] \" + (gsub(\"\\n\"; \" \"))" "$tasks"
+              jq -r ".[$((i-1))].done_when[] | \"- [ ] \" + (gsub(\"\\n\"; \" \"))" "$tasks_file"
               echo
               echo "---"
               echo "🤖 Filed by \`factory-lead.yml\`. Approved by the merge of #$PR: autopilot starts this automatically once the tasks before it have merged, and its PR auto-merges once CodeRabbit approves and \`Factory verify\` passes. Close #$feature to stop the factory on this feature."
