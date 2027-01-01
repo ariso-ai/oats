@@ -66,7 +66,8 @@ jobs:
         uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
         if: runner.os == 'Windows'
 
-      # Same key as desktop.yaml so both workflows share one registry cache.
+      # Registry-only cache. desktop.yaml caches compiled dependencies through
+      # rust-cache (saved from main only); this workflow keeps its own entry.
       # `src-tauri/target` is deliberately not cached: the debug tree runs to
       # several GB, which alone would blow the repo's cache quota and evict the
       # sidecar entries that are actually worth minutes.

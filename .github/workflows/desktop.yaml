@@ -126,6 +126,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
+    env:
+      # CI never attaches a debugger, so keep only line tables (panic
+      # backtraces still name file:line). Full debug info roughly doubles
+      # what the debug build writes, links, and caches.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -146,15 +151,34 @@ jobs:
         uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
         if: runner.os == 'Windows'
 
-      - name: Cache Rust dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      # Cache compiled dependencies, not just downloaded sources: compiling the
+      # dependency graph from scratch was most of the host build's minutes.
+      # rust-cache keeps only dependency artifacts (it prunes the workspace
+      # crates and incremental data), so an entry stays a fraction of a full
+      # `target`. Only pushes to main save; pull requests restore main's entry
+      # but never write their own, which keeps this within the repo cache quota
+      # (see e2e-smoke.yaml). The key covers the lockfiles, toolchain, and the
+      # CARGO_* env above.
+      - name: Cache Rust build
+        if: runner.os == 'macOS'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: rust-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: |
-            rust-${{ runner.os }}-
+          key: ${{ runner.os }}
+          workspaces: src-tauri -> target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      # Windows also builds the ariso-stt sidecar crate with cargo; cache its
+      # dependencies so a pull request that touches the sidecar doesn't pay
+      # for a cold build of that crate too.
+      - name: Cache Rust build
+        if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          key: ${{ runner.os }}
+          workspaces: |
+            src-tauri -> target
+            src-tauri/ariso-stt/windows -> target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Install dependencies
         run: npm ci --prefer-offline
@@ -205,6 +229,29 @@ jobs:
             src-tauri/binaries/mlx-swift_Cmlx.bundle
           key: ariso-stt-aarch64-${{ steps.toolchain.outputs.fp }}-${{ hashFiles('src-tauri/ariso-stt/macos/Package.resolved', 'src-tauri/ariso-stt/macos/Sources/**') }}
 
+      # A change to Sources/ misses the artifact cache above, and a cold
+      # xcodebuild spends nearly all of its ~25 min compiling the MLX package
+      # tree, which Sources/ doesn't affect. Restore xcodebuild's DerivedData
+      # (resolved packages plus their intermediates) so only the ariso-stt
+      # target itself recompiles. Unlike the artifacts, a partial match is
+      # safe here: xcodebuild's own dependency tracking rebuilds whatever is
+      # out of date. Keyed on the toolchain and Package.resolved, not Sources/,
+      # so one entry serves every Sources/ edit.
+      - name: Restore ariso-stt DerivedData
+        if: runner.os == 'macOS' && steps.sidecar-cache.outputs.cache-hit != 'true'
+        id: sidecar-derived-data
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          # Keep this path list identical to the save step's: the cache
+          # version hashes it, and a mismatch never restores.
+          path: |
+            src-tauri/ariso-stt/macos/.xcode
+            !src-tauri/ariso-stt/macos/.xcode/Logs
+            !src-tauri/ariso-stt/macos/.xcode/Index.noindex
+          key: ariso-stt-deriveddata-${{ steps.toolchain.outputs.fp }}-${{ hashFiles('src-tauri/ariso-stt/macos/Package.resolved') }}
+          restore-keys: |
+            ariso-stt-deriveddata-${{ steps.toolchain.outputs.fp }}-
+
       # On a cache miss, build once with xcodebuild. It emits both the
       # executable and the MLX metallib bundle (mlx-swift_Cmlx.bundle, referenced
       # by tauri.conf.json's bundle.resources) into Build/Products/Release. A
@@ -221,6 +268,23 @@ jobs:
             -derivedDataPath .xcode -skipMacroValidation
           cp .xcode/Build/Products/Release/ariso-stt ../../binaries/ariso-stt-aarch64-apple-darwin
           cp -R .xcode/Build/Products/Release/mlx-swift_Cmlx.bundle ../../binaries/
+
+      # Save on main only, and only when no entry for this exact key exists
+      # yet: entries are immutable, and a pull request's entry would be
+      # scoped to its own ref while still counting against the cache quota.
+      - name: Save ariso-stt DerivedData
+        if: >-
+          runner.os == 'macOS'
+          && github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && steps.sidecar-cache.outputs.cache-hit != 'true'
+          && steps.sidecar-derived-data.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            src-tauri/ariso-stt/macos/.xcode
+            !src-tauri/ariso-stt/macos/.xcode/Logs
+            !src-tauri/ariso-stt/macos/.xcode/Index.noindex
+          key: ${{ steps.sidecar-derived-data.outputs.cache-primary-key }}
 
       - name: Fingerprint Windows Rust toolchain
         if: runner.os == 'Windows'
