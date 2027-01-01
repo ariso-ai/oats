@@ -1,9 +1,11 @@
 name: Shape feature request
 
 # Triggered when shawnzhu comments `/shape` on a Feature issue. Reads the issue
-# and its whole discussion, writes a short feature brief into
-# docs/features/, and opens a PR with it. Review and merge are human;
-# implementing a merged brief is not automated.
+# and its whole discussion, writes a short feature brief plus an ordered task
+# breakdown (`<topic>.tasks.json`) into docs/features/, and opens a PR with
+# them. Review and merge are human. MERGING THE BRIEF APPROVES EVERY TASK IN
+# IT: factory-lead.yml then files the tasks as sub-issues and starts
+# autopilot on them one at a time, with no further approval.
 #
 # SECURITY: the discussion is public. Only shawnzhu can trigger this (the
 # comment author check below), and within the run only shawnzhu's comments are
@@ -191,6 +193,32 @@ jobs:
             echo "::error::Brief does not exist or is empty: $brief_path"
             exit 1
           fi
+          case "$brief_path" in
+            docs/features/*.md) ;;
+            *) echo "::error::Brief must be docs/features/<topic>.md, got: $brief_path"; exit 1 ;;
+          esac
+
+          # factory-lead.yml files these as Task issues once the brief merges,
+          # so the shape is checked here, where a human still reviews it.
+          tasks_path="${brief_path%.md}.tasks.json"
+          if [ ! -s "$tasks_path" ]; then
+            echo "::error::No task breakdown at $tasks_path"
+            exit 1
+          fi
+          if ! jq -e '
+                type == "array" and length >= 1 and length <= 6 and
+                all(.[];
+                  type == "object" and
+                  (.title | type == "string" and length > 0 and length <= 100
+                           and (test("[\\n\\r]") | not)) and
+                  (.body | type == "string" and length > 0) and
+                  (.done_when | type == "array" and length >= 1 and
+                     all(.[]; type == "string" and length > 0)))
+              ' "$tasks_path" >/dev/null; then
+            echo "::error::$tasks_path must be a JSON array of 1-6 {title, body, done_when[]} objects (title one line, <=100 chars)."
+            exit 1
+          fi
+          echo "Tasks: $(jq length "$tasks_path")"
 
           # -uall lists untracked files individually; plain --porcelain
           # collapses a wholly-untracked directory to `?? docs/`, which would
@@ -246,7 +274,7 @@ jobs:
           {
             echo
             echo "---"
-            echo "🤖 Shaped from #$ISSUE by \`feature-shaping.yml\`. Merging this lands the brief only — the issue stays open to track implementation."
+            echo "🤖 Shaped from #$ISSUE by \`feature-shaping.yml\`. **Merging this approves every task in \`$(basename "$(head -1 "$RUNNER_TEMP/brief-path.txt")" .md).tasks.json\`**: \`factory-lead.yml\` files them as sub-issues of #$ISSUE and builds them one at a time, auto-merging each PR once CodeRabbit approves and verification passes. Close this PR instead to stop it."
           } >> "$RUNNER_TEMP/pr-body.md"
 
           existing=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // ""')

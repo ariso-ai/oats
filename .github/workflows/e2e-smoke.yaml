@@ -15,13 +15,16 @@ name: E2E Smoke
 # so the two platforms share one implementation instead of a bash copy and a
 # PowerShell copy, and so `npm run e2e:smoke` reproduces a red build locally.
 #
-# Manual only. Two full `tauri dev` builds on hosted macOS and Windows runners is
-# too expensive to spend on every pull request and every push to main, so this
-# never fires on its own — anyone with write access runs it from the Actions tab
+# Not on every pull request. Two full `tauri dev` builds on hosted macOS and
+# Windows runners is too expensive to spend on every pull request and every
+# push to main. It runs in two places: factory-verify.yml calls it on the
+# software factory's agent PRs (it is the regression gate for unattended
+# merges), and anyone with write access can run it from the Actions tab
 # (Actions -> E2E Smoke -> Run workflow) against whichever branch they want.
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

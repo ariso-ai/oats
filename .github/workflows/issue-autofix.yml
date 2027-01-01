@@ -6,8 +6,9 @@ name: Autofix approved bug
 # Branches from main, runs Claude with edit tools to produce a fix, verifies the
 # frontend tests + both builds, then commits, pushes, and opens a non-draft PR
 # as ari-agent. The PR then flows into the existing review loop:
-# CodeRabbit reviews it and apply-fixes.yml applies the findings. Merging stays
-# human.
+# CodeRabbit reviews it and apply-fixes.yml applies the findings.
+# factory-verify.yml checks it against the bug report, and
+# factory-automerge.yml merges it once CodeRabbit approves.
 #
 # SECURITY: the issue body and its comments are public, attacker-controlled
 # text, and this job has edit tools and push access. Layered defenses, in the

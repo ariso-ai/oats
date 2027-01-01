@@ -1,0 +1,275 @@
+name: Factory lead
+
+# The software factory's LEAD. It writes no code and runs no model: it reads
+# the backlog and moves work from one agent to the next.
+#
+#   1. File tasks — when shawnzhu MERGES a `shape/issue-N` brief PR (that merge
+#      is the approval of every task in it), file each task in the brief's
+#      `docs/features/<topic>.tasks.json` as a Task sub-issue of Feature #N.
+#   2. Advance — for each open Feature with factory tasks, start its next open
+#      task (lowest number first) by applying `autofix:approved` as ari-agent.
+#      issue-autopilot.yml accepts that label from ari-agent only after
+#      re-checking the chain (factory-filed task → open Feature → brief merged
+#      by shawnzhu). A task runs only after every task before it has closed,
+#      i.e. its PR merged; at most MAX_RUNNING tasks build at once, because
+#      they share the one self-hosted runner.
+#   3. Report — when a task is blocked (autopilot stopped or failed, or its PR
+#      failed Factory verify) or a feature's tasks are all done, say so once on
+#      the Feature issue and leave it for a human.
+#
+# Stop switches: close the Feature issue (nothing more of it starts), close a
+# task issue (it is skipped), or disable this workflow.
+#
+# Bugs are not advanced here: a bug still needs shawnzhu's own
+# `autofix:approved`. Merging is factory-automerge.yml's job.
+#
+# SECURITY: runs only on hosted runners and never executes repository code
+# beyond this file. The default token files issues and posts comments, so the
+# tasks are authored by github-actions[bot] — which issue-autopilot.yml checks.
+# AUTOFIX_TOKEN (ari-agent) is used for exactly one call: applying the label,
+# because a label applied with the default token would not trigger autopilot.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  issues:
+    types: [closed, reopened]
+  workflow_run:
+    workflows: ["Autopilot approved task", "Factory verify"]
+    types: [completed]
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One lead at a time, so two triggers never start the same task twice.
+concurrency:
+  group: factory-lead
+  cancel-in-progress: false
+
+env:
+  REPO: ${{ github.repository }}
+  MAX_RUNNING: "1"
+
+jobs:
+  file-tasks:
+    name: File tasks from a merged brief
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.merged_by.login == 'shawnzhu' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'shape/issue-')
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - name: Checkout the merged brief
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: File the tasks
+        run: |
+          set -euo pipefail
+          feature="${HEAD_REF#shape/issue-}"
+          case "$feature" in ''|*[!0-9]*) echo "::error::Bad brief branch $HEAD_REF"; exit 1 ;; esac
+
+          kind=$(gh api "repos/$REPO/issues/$feature" --jq '.state + " " + (.type.name // "")')
+          if [ "$kind" != "open Feature" ]; then
+            echo "::notice::#$feature is not an open Feature ($kind) — filing nothing."
+            exit 0
+          fi
+
+          tasks=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | select(.status != "removed") | .filename' \
+            | grep -E '^docs/features/[^/]+\.tasks\.json$' || true)
+          if [ "$(printf '%s' "$tasks" | grep -c . || true)" != "1" ]; then
+            gh issue comment "$feature" --repo "$REPO" \
+              --body "🤖 The brief in #$PR merged, but it carries no single \`docs/features/<topic>.tasks.json\`, so the factory filed no tasks. Comment \`/shape\` to regenerate the brief with a task breakdown."
+            exit 0
+          fi
+          brief="${tasks%.tasks.json}.md"
+
+          # Same schema feature-shaping.yml enforced before the merge.
+          jq -e '
+            type == "array" and length >= 1 and length <= 6 and
+            all(.[];
+              type == "object" and
+              (.title | type == "string" and length > 0 and length <= 100
+                       and (test("[\\n\\r]") | not)) and
+              (.body | type == "string" and length > 0) and
+              (.done_when | type == "array" and length >= 1 and
+                 all(.[]; type == "string" and length > 0)))
+          ' "$tasks" >/dev/null || { echo "::error::$tasks is malformed"; exit 1; }
+
+          # Idempotent per brief PR: a re-run files only this brief's tasks
+          # not already filed, and a re-shaped brief files its own set.
+          have=$(gh api --paginate "repos/$REPO/issues/$feature/sub_issues" \
+            | jq -s -r --arg f "$feature" --arg p "$PR" '
+                [.[][] | select(.user.login == "github-actions[bot]")
+                       | (.body // "") | capture("(?m)^<!-- oats-factory feature=(?<f>[0-9]+) task=(?<t>[0-9]+) pr=(?<p>[0-9]+) -->$")?
+                       | select(.f == $f and .p == $p) | .t] | join(" ")')
+
+          n=$(jq length "$tasks")
+          filed=""
+          for i in $(seq 1 "$n"); do
+            if printf ' %s ' "$have" | grep -q " $i "; then
+              echo "Task $i already filed."
+              continue
+            fi
+            title=$(jq -r ".[$((i-1))].title" "$tasks")
+            body="$RUNNER_TEMP/task-$i.md"
+            {
+              echo "<!-- oats-factory feature=$feature task=$i pr=$PR -->"
+              echo "**Task $i of $n** for #$feature. Brief: [\`$brief\`]($GITHUB_SERVER_URL/$REPO/blob/$MERGE_SHA/$brief) (merged in #$PR). Read the brief before starting; tasks 1..$((i-1)) are already merged on \`main\`."
+              echo
+              jq -r ".[$((i-1))].body" "$tasks"
+              echo
+              echo "## Done when"
+              echo
+              jq -r ".[$((i-1))].done_when[] | \"- [ ] \" + (gsub(\"\\n\"; \" \"))" "$tasks"
+              echo
+              echo "---"
+              echo "🤖 Filed by \`factory-lead.yml\`. Approved by the merge of #$PR: autopilot starts this automatically once the tasks before it have merged, and its PR auto-merges once CodeRabbit approves and \`Factory verify\` passes. Close #$feature to stop the factory on this feature."
+            } > "$body"
+            created=$(gh api "repos/$REPO/issues" \
+              -f title="$title" -F body=@"$body" -f type=Task \
+              --jq '"\(.id) \(.number)"')
+            id="${created% *}"; num="${created#* }"
+            gh api -X POST "repos/$REPO/issues/$feature/sub_issues" -F sub_issue_id="$id" >/dev/null
+            echo "Filed task $i as #$num."
+            filed="$filed #$num"
+          done
+
+          if [ -n "$filed" ]; then
+            gh issue comment "$feature" --repo "$REPO" --body-file - <<EOF
+          🤖 The brief merged in #$PR, which approves its tasks. Filed as sub-issues:$filed
+
+          The factory builds them one at a time, in order: autopilot opens a PR, \`Factory verify\` checks it against the task, and it merges once CodeRabbit approves. A blocked task is reported here. Close this issue to stop the factory on this feature.
+          EOF
+          fi
+
+  advance:
+    name: Start the next task
+    needs: file-tasks
+    # On pull_request events only right after filing (issue closes cover the
+    # rest), so a fork PR closing never runs this without secrets.
+    if: >-
+      always() &&
+      (needs.file-tasks.result == 'success' ||
+       (needs.file-tasks.result == 'skipped' && github.event_name != 'pull_request'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APPROVE_TOKEN: ${{ secrets.AUTOFIX_TOKEN }}
+    steps:
+      - name: Advance every open feature
+        run: |
+          set -euo pipefail
+          if [ -z "$APPROVE_TOKEN" ]; then
+            echo "::error::AUTOFIX_TOKEN is not set; a label applied with the default token would not start autopilot."
+            exit 1
+          fi
+
+          note_once() {  # feature, marker, text
+            local f="$1" marker="<!-- oats-factory $2 -->" text="$3"
+            if gh api --paginate "repos/$REPO/issues/$f/comments" \
+                 | jq -s -e --arg m "$marker" 'any(.[][]; .user.login == "github-actions[bot]" and ((.body // "") | contains($m)))' >/dev/null; then
+              return 0
+            fi
+            printf '%s\n%s\n' "$marker" "$text" | gh issue comment "$f" --repo "$REPO" --body-file -
+          }
+
+          features=$(gh api --paginate "repos/$REPO/issues?state=open&per_page=100" \
+            | jq -s -r '.[][] | select(.pull_request == null and (.type.name // "") == "Feature") | .number')
+
+          running=0
+          ready=""   # "feature:task-number:index" entries, oldest feature first
+          for f in $features; do
+            # Factory tasks of this feature, ordered by their task index.
+            rows=$(gh api --paginate "repos/$REPO/issues/$f/sub_issues" \
+              | jq -s -r --arg f "$f" '
+                  [.[][] | select(.user.login == "github-actions[bot]")
+                         | . as $i
+                         | ((.body // "") | capture("(?m)^<!-- oats-factory feature=(?<f>[0-9]+) task=(?<t>[0-9]+) pr=(?<p>[0-9]+) -->$")?) as $m
+                         | select($m != null and $m.f == $f)
+                         | {n: $i.number, t: ($m.t | tonumber), p: ($m.p | tonumber), state: $i.state,
+                            labels: ([$i.labels[].name] | join(",") | if . == "" then "-" else . end)}]
+                  | sort_by([.p, .t]) | .[] | "\(.n)\t\(.t)\t\(.state)\t\(.labels)\t\(.p)"')
+            [ -n "$rows" ] || continue
+
+            total=$(printf '%s\n' "$rows" | grep -c .)
+            latest=$(printf '%s\n' "$rows" | awk -F'\t' '{print $5}' | sort -n | tail -1)
+            next=$(printf '%s\n' "$rows" | awk -F'\t' '$3 == "open"' | head -1)
+            if [ -z "$next" ]; then
+              note_once "$f" "done pr=$latest" "🤖 All $total factory tasks of this feature are closed. Check the result and close this issue when you're satisfied."
+              continue
+            fi
+            IFS=$'\t' read -r num idx _ labels _ <<< "$next"
+
+            case ",$labels," in
+              *,autofix:approved,*|*,autofix:working,*)
+                echo "#$f: task $idx (#$num) is running."; running=$((running + 1)); continue ;;
+              *,ai-failed,*|*,needs-acceptance-criteria,*)
+                note_once "$f" "blocked task=$num" "🤖 The factory is paused on this feature: task $idx (#$num) failed or was declined. See #$num, then re-apply \`autofix:approved\` there (or close it to skip it)."
+                continue ;;
+            esac
+
+            pr=$(gh pr list --repo "$REPO" --head "autopilot/issue-$num" --state open --json number,labels \
+                   --jq '.[0] | if . == null then "" else "\(.number) \([.labels[].name] | join(","))" end')
+            if [ -n "$pr" ]; then
+              prnum="${pr%% *}"
+              case ",${pr#* }," in
+                *,ai-failed,*)
+                  note_once "$f" "blocked pr=$prnum" "🤖 The factory is paused on this feature: PR #$prnum (task $idx, #$num) failed \`Factory verify\`, so it won't auto-merge. Fix or close it." ;;
+                *) echo "#$f: task $idx (#$num) is in review in PR #$prnum." ;;
+              esac
+              continue
+            fi
+
+            # A PR closed without merging is a human's rejection: never retry
+            # it on our own (each attempt holds the self-hosted runner for hours).
+            rejected=$(gh pr list --repo "$REPO" --head "autopilot/issue-$num" --state closed --json number,mergedAt \
+                         --jq '[.[] | select(.mergedAt == null) | .number] | first // ""')
+            if [ -n "$rejected" ]; then
+              note_once "$f" "blocked rejected=$rejected" "🤖 The factory is paused on this feature: PR #$rejected (task $idx, #$num) was closed without merging. Re-apply \`autofix:approved\` on #$num for a fresh attempt, or close #$num to skip it."
+              continue
+            fi
+
+            # An autopilot stop or decline is a comment, not a label.
+            if gh api --paginate "repos/$REPO/issues/$num/comments" \
+                 | jq -s -e 'any(.[][]; .user.login == "github-actions[bot]" and
+                              ((.body // "") | test("Autopilot (stopped|didn.t start)|^## Where it stopped")))' >/dev/null; then
+              note_once "$f" "blocked task=$num" "🤖 The factory is paused on this feature: autopilot stopped on task $idx (#$num) and needs an answer there. Reply on #$num, then re-apply \`autofix:approved\` on it."
+              continue
+            fi
+
+            ready="$ready $f:$num:$idx"
+          done
+
+          echo "Running: $running (max $MAX_RUNNING). Ready:${ready:- none}"
+          for entry in $ready; do
+            [ "$running" -lt "$MAX_RUNNING" ] || break
+            f="${entry%%:*}"; rest="${entry#*:}"; num="${rest%%:*}"; idx="${rest#*:}"
+            echo "Starting #$f task $idx: #$num"
+            GH_TOKEN="$APPROVE_TOKEN" gh issue edit "$num" --repo "$REPO" --add-label "autofix:approved"
+            running=$((running + 1))
+          done
