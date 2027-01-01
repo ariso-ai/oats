@@ -44,9 +44,9 @@ not retry one that was closed without merging: a human already said no.
    `e2e:smoke` script are the regression gate for this refactor; changing them
    would weaken the gate. The workflow rejects the diff if you do.
 4. **Off-limits paths** (the workflow rejects the diff): `.github/`, `.claude/`,
-   `.agents/`, `.coderabbit.yaml`, `src-tauri/src/capabilities/`,
-   `src-tauri/tauri.conf.json`, `Info.plist`, `*.entitlements`,
-   `package.json`, `package-lock.json`, `src-tauri/Cargo.lock`, and anything
+   `.agents/`, `.coderabbit.yaml`, `src-tauri/capabilities/`,
+   `src-tauri/tauri.conf.json`, `Info.plist`, `src-tauri/entitlements.plist`,
+   `*.entitlements`, `package.json`, `package-lock.json`, `src-tauri/Cargo.lock`, and anything
    under `docs/`.
 5. **Tests.** Keep existing tests passing without weakening them. Change a test
    only where the refactor moved or renamed what it imports; never delete an

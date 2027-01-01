@@ -205,12 +205,24 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       LABEL: nightly-e2e
     steps:
-      - name: Download diagnostics
+      # One download per platform, into its own folder. A `pattern` download
+      # that matches a single artifact extracts it straight into `path`,
+      # which would lose the platform name when only one platform uploaded.
+      - name: Download macOS diagnostics
         if: needs.smoke.result == 'failure'
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: e2e-smoke-diagnostics-*
-          path: diagnostics
+          name: e2e-smoke-diagnostics-macos-26
+          path: diagnostics/e2e-smoke-diagnostics-macos-26
+
+      - name: Download Windows diagnostics
+        if: needs.smoke.result == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: e2e-smoke-diagnostics-windows-latest
+          path: diagnostics/e2e-smoke-diagnostics-windows-latest
 
       - name: File or update the regression issue
         run: |
@@ -276,7 +288,7 @@ jobs:
             echo
             echo "## Reproduce"
             echo
-            echo "On the failing platform, at $SHA:"
+            echo "On the failing platform, at $SHA. \`npm run e2e:smoke\` launches \`tauri dev\`, which needs the gitignored \`ariso-stt\` sidecar: build it first as in [CONTRIBUTING.md › Local backend](https://github.com/$REPO/blob/$SHA/CONTRIBUTING.md#local-backend-on-device-transcription)."
             echo
             echo '```'
             echo "git checkout $SHA"

@@ -23,9 +23,9 @@ name: Nightly refactor
 #   1. No tokens in the agent's or the verification step's environment, and
 #      checkout leaves no credential in .git/config.
 #   2. Credential denial via .github/claude-agent-settings.json.
-#   3. Diff denylist, enforced before commit: agent and pipeline inputs,
-#      signing config, lockfiles, docs/ (the agent's own criteria), and the
-#      E2E smoke test (the gate this refactor is judged by).
+#   3. Diff denylist, checked on the staged diff after the build: agent and
+#      pipeline inputs, signing config, lockfiles, docs/ (the agent's own
+#      criteria), and the E2E smoke test (the gate this refactor is judged by).
 #   4. Diff size cap, so a PR stays reviewable.
 #   5. Build gate, re-run by the workflow.
 #   6. Sidecar cache is restore-only (release.yaml restores the same key).
@@ -202,43 +202,9 @@ jobs:
             git status --short -uall
           fi
 
-      # Same list as issue-autofix.yml, plus docs/ (the criteria this run is
-      # judged against) and the E2E smoke test (the regression gate).
-      - name: Enforce diff denylist and size cap
-        if: steps.changes.outputs.no_changes == 'false'
-        run: |
-          set -euo pipefail
-          blocked=$(git status --porcelain -uall | awk '{print $NF}' | grep -E \
-            -e '^\.github/' \
-            -e '^\.claude/' \
-            -e '^\.agents/' \
-            -e '^\.coderabbit\.yaml$' \
-            -e '^src-tauri/src/capabilities/' \
-            -e '^src-tauri/tauri\.conf\.json$' \
-            -e '(^|/)Info\.plist$' \
-            -e '\.entitlements$' \
-            -e '^package\.json$' \
-            -e '^package-lock\.json$' \
-            -e '^src-tauri/Cargo\.lock$' \
-            -e '^docs/' \
-            -e '^scripts/e2e-smoke\.mjs$' \
-            || true)
-          if [ -n "$blocked" ]; then
-            echo "::error::The refactor touched paths that automation may not change:"
-            echo "$blocked"
-            exit 1
-          fi
-          git add -A
-          changed=$(git diff --cached --numstat | awk '{a += $1; d += $2} END {print a + d + 0}')
-          git reset -q
-          echo "Changed lines: $changed (limit $MAX_CHANGED_LINES)"
-          if [ "$changed" -gt "$MAX_CHANGED_LINES" ]; then
-            echo "::error::The refactor changed $changed lines; the limit is $MAX_CHANGED_LINES so the PR stays reviewable."
-            exit 1
-          fi
-
       # Re-run the gate rather than trusting the model. This executes
-      # agent-authored code, so the tokens are blanked here too.
+      # agent-authored code, so the tokens are blanked here too. It runs
+      # before the denylist so the check sees anything the build changed.
       - name: Verify the refactor builds
         if: steps.changes.outputs.no_changes == 'false'
         env:
@@ -249,6 +215,34 @@ jobs:
           npm test
           npm run vite:build
           cargo build --locked --manifest-path src-tauri/Cargo.toml
+
+      # Same list as issue-autofix.yml, plus docs/ (the criteria this run is
+      # judged against) and the E2E smoke test (the regression gate). Checked
+      # on the staged diff that gets committed, after the build, with
+      # NUL-delimited paths (no quoting or whitespace tricks) and renames split
+      # so both sides are checked. Nothing runs agent code after this.
+      - name: Stage and enforce diff denylist and size cap
+        if: steps.changes.outputs.no_changes == 'false'
+        run: |
+          set -euo pipefail
+          git restore -- src-tauri/gen/schemas
+          git add -A
+          denied='^(\.github/|\.claude/|\.agents/|\.coderabbit\.yaml$|src-tauri/capabilities/|src-tauri/tauri\.conf\.json$|src-tauri/entitlements\.plist$|package\.json$|package-lock\.json$|src-tauri/Cargo\.lock$|docs/|scripts/e2e-smoke\.mjs$)|(^|/)Info\.plist$|\.entitlements$'
+          blocked=()
+          while IFS= read -r -d '' path; do
+            if [[ "$path" =~ $denied ]]; then blocked+=("$path"); fi
+          done < <(git diff --cached --name-only --no-renames -z)
+          if [ "${#blocked[@]}" -gt 0 ]; then
+            echo "::error::The refactor touched paths that automation may not change:"
+            printf '%q\n' "${blocked[@]}"
+            exit 1
+          fi
+          changed=$(git diff --cached --no-renames --numstat | awk '{a += $1; d += $2} END {print a + d + 0}')
+          echo "Changed lines: $changed (limit $MAX_CHANGED_LINES)"
+          if [ "$changed" -gt "$MAX_CHANGED_LINES" ]; then
+            echo "::error::The refactor changed $changed lines; the limit is $MAX_CHANGED_LINES so the PR stays reviewable."
+            exit 1
+          fi
 
       # release-please reads PR titles, so hold them to Conventional Commits,
       # and to `refactor`, which never cuts a user-facing release.
@@ -263,21 +257,21 @@ jobs:
             fi
           done
           title=$(head -1 "$RUNNER_TEMP/pr-title.txt")
-          if ! printf '%s' "$title" | grep -Eq '^refactor(\([a-z0-9._-]+\))?: .+'; then
+          if ! printf '%s' "$title" | grep -Eq '^refactor\([a-z0-9._-]+\): .+'; then
             echo "::error::PR title must be 'refactor(<scope>): ...', got: $title"
             exit 1
           fi
           echo "PR title: $title"
 
+      # Commits exactly what the denylist step staged: no `git add` here, and
+      # --no-verify so no hook the build might have written runs.
       - name: Commit and push
         if: steps.changes.outputs.no_changes == 'false'
         env:
           BRANCH: ${{ steps.gate.outputs.branch }}
         run: |
           set -euo pipefail
-          git restore -- src-tauri/gen/schemas
-          git add -A
-          git commit -F "$RUNNER_TEMP/commit-message.txt"
+          git commit --no-verify -F "$RUNNER_TEMP/commit-message.txt"
           # --force: a same-day rerun (workflow_dispatch) replaces that day's
           # branch. An open PR on it would have counted toward MAX_OPEN_PRS and
           # still receives the new head.
@@ -302,7 +296,12 @@ jobs:
           } >> "$RUNNER_TEMP/pr-body.md"
           existing=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
           if [ -n "$existing" ]; then
-            echo "PR #$existing already tracks $BRANCH; it now has the new head."
+            # A same-day rerun replaced the branch's refactor, so replace the
+            # PR's description of it too.
+            gh pr edit "$existing" --repo "$REPO" \
+              --title "$(head -1 "$RUNNER_TEMP/pr-title.txt")" \
+              --body-file "$RUNNER_TEMP/pr-body.md"
+            echo "PR #$existing already tracks $BRANCH; updated it for the new head."
             exit 0
           fi
           # PR opened with the PAT so desktop.yaml CI runs on it. Its body is

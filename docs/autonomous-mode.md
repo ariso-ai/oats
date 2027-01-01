@@ -227,16 +227,18 @@ are UTC. In US Eastern that is 2:30 and 4 AM in winter, an hour later in summer.
 Windows and checks that it starts, answers a backend call, and renders the
 Meetings window. On failure it opens an issue labelled `nightly-e2e` and typed
 `Bug`. The issue lists the failed checks, the commits since the last green
-night, how to reproduce it, and the dev log. It is written so you can add
-`autofix:approved` straight away, as in Path 1. While that issue is open, later
-nights add a comment to it (still failing, or passing again) instead of opening
+night, how to reproduce it, and the dev log. It is filed with the default
+token, so triage doesn't run on it and there is no triage comment to read: check
+the issue's own evidence, then add `autofix:approved` as in Path 1. While that
+issue is open, later nights add a comment to it (still failing, or passing again) instead of opening
 another.
 
 **09:00 UTC — nightly refactor** (`nightly-refactor.yml`). It makes one small,
 behaviour-preserving refactor, using what the documents under `docs/` say should
 improve: reports, specs and briefs. The result must pass `npm test`,
 `vite:build` and `cargo build`. Then it opens a PR labelled `nightly-refactor`
-and starts the E2E test on that branch. Don't merge one whose E2E run is red. A
+and starts the E2E test on that branch. Merge only once that E2E run is green
+on the PR's current commit; a pending, cancelled or red run doesn't count. A
 night with nothing worth doing opens nothing; the run summary says why. It stops
 opening PRs while three are open, so review or close them to keep it going. It
 can't change `docs/`, the E2E test, or anything on the denylist below.
