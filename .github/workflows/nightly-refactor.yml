@@ -1,0 +1,506 @@
+name: Nightly refactor
+
+# Once a night (09:00 UTC, 4 AM EST / 5 AM EDT), branches from main and runs
+# Claude to make ONE small, behaviour-preserving refactor, using the documents
+# under docs/ (reports, specs, briefs) as the criteria for what "better" means.
+# See .github/nightly-refactor-prompt.md. The result has to pass `npm test`,
+# `npm run vite:build` and `cargo build`, which this workflow re-runs itself. It
+# then pushes and opens a PR as ari-agent (AUTOFIX_TOKEN), so desktop.yaml CI,
+# CodeRabbit and apply-fixes.yml pick it up, and dispatches the E2E smoke test
+# on the branch as the regression gate. Merging stays human. Nothing is
+# produced on a night with nothing worth doing.
+#
+# Not gated on the nightly E2E run (e2e-smoke.yaml, 07:30 UTC): a red main
+# still gets a refactor attempt, and that PR's own E2E run shows whether it
+# made things worse.
+#
+# SECURITY: unlike the issue workflows, no untrusted text reaches the agent.
+# Its inputs are main's tree (merged, reviewed content) and the titles and
+# states of earlier nightly PRs, which this workflow opened. It still gets
+# edit tools and its output runs (tests, builds), and that code can write
+# anything in the checkout, .git included (hooks, core.fsmonitor). So the
+# work is split the same way as issue-autopilot.yml:
+#
+#   1. `refactor` runs the agent and the build with no token at all and
+#      contents: read. It hands over only a git bundle and the PR text.
+#      --no-verify is not enough on its own: it skips pre-commit and
+#      commit-msg, but prepare-commit-msg, post-commit and pre-push still run.
+#   2. `publish`, on a fresh hosted runner that never ran agent code, holds
+#      the write tokens. It re-checks the diff, pushes and opens the PR.
+#   3. Credential denial via .github/claude-agent-settings.json.
+#   4. Diff denylist, checked in `publish`: agent and pipeline inputs, signing
+#      config, lockfiles, docs/ (the agent's own criteria), and the E2E smoke
+#      test (the gate this refactor is judged by).
+#   5. Diff size cap, so a PR stays reviewable.
+#   6. Build gate, re-run by the workflow.
+#   7. Sidecar cache is restore-only (release.yaml restores the same key).
+#   8. The self-hosted runner's git state is put back after agent code runs:
+#      the repo's .git/config and hooks are regenerated, and the global and
+#      system git config (~/.gitconfig, ~/.config/git/config, Homebrew's
+#      etc/gitconfig), which every later job on this runner reads, are
+#      restored from a snapshot taken before the agent started. A change to
+#      any of them fails the run. Other $HOME state is not reset; the agent's
+#      own writes there are denied by claude-agent-settings.json, but the
+#      processes its build starts are not bound by that.
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  REPO: ${{ github.repository }}
+  LABEL: nightly-refactor
+
+jobs:
+  gate:
+    name: Decide whether to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Creating the nightly-refactor label.
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Open nightly PRs allowed before a night is skipped, so unreviewed
+      # refactors don't pile up.
+      MAX_OPEN_PRS: 3
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+      branch: ${{ steps.gate.outputs.branch }}
+      recent_prs: ${{ steps.gate.outputs.recent_prs }}
+    steps:
+      # recent_prs: earlier nightly PRs, so the agent neither repeats an open
+      # or merged refactor nor retries one a human closed. Titles and states
+      # only: this workflow wrote them, and nothing else reaches the agent
+      # from GitHub.
+      - name: Decide whether to run
+        id: gate
+        run: |
+          set -euo pipefail
+          gh label create "$LABEL" --repo "$REPO" --color 1D76DB \
+            --description "Opened by the nightly refactor workflow" 2>/dev/null || true
+          open=$(gh pr list --repo "$REPO" --label "$LABEL" --state open --json number --jq 'length')
+          if [ "$open" -ge "$MAX_OPEN_PRS" ]; then
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$open nightly refactor PRs are open (limit $MAX_OPEN_PRS). Skipping tonight; review or close some."
+            exit 0
+          fi
+          recent=$(gh pr list --repo "$REPO" --label "$LABEL" --state all --limit 40 \
+            --json number,title,state \
+            --jq '[.[] | {number, title, state}]' | jq -c .)
+          echo "Recent nightly PRs: $(printf '%s' "$recent" | jq length)"
+          {
+            echo "proceed=true"
+            echo "branch=refactor/nightly-$(date -u +%Y%m%d)"
+            echo "recent_prs=$recent"
+          } >> "$GITHUB_OUTPUT"
+
+  # Runs agent-authored code. No token, no write permission: everything it
+  # produces leaves through the uploaded artifact, which `publish` re-checks.
+  refactor:
+    name: Refactor
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      BRANCH: ${{ needs.gate.outputs.branch }}
+    outputs:
+      changed: ${{ steps.changes.outputs.no_changes == 'false' }}
+      base: ${{ steps.branch.outputs.base }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          # The agent runs inside this checkout, so no credential may be left
+          # in .git/config for it to read.
+          persist-credentials: false
+
+      - name: Create branch
+        id: branch
+        run: |
+          set -euo pipefail
+          git checkout -B "$BRANCH"
+          base=$(git rev-parse HEAD)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "OUT=$RUNNER_TEMP/refactor-result" >> "$GITHUB_ENV"
+          echo "Branched $BRANCH from main at ${base:0:7}."
+
+      - name: Stage recent nightly PRs
+        env:
+          RECENT_PRS: ${{ needs.gate.outputs.recent_prs }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$RECENT_PRS" | jq . > "$RUNNER_TEMP/recent-prs.json"
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline
+
+      - name: Select Xcode 26.4+
+        uses: ./.github/actions/select-xcode
+
+      # The sidecar is a gitignored build artifact that `cargo build` needs
+      # before it will link. RESTORE-ONLY, for the same reason as
+      # issue-autofix.yml: release.yaml restores this key, and a save after
+      # agent-authored code has run could put a tampered binary in a release.
+      - name: Fingerprint Xcode toolchain
+        id: toolchain
+        run: echo "fp=$(xcodebuild -version | tr '\n ' '-_')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ariso-stt sidecar artifacts
+        id: sidecar-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            src-tauri/binaries/ariso-stt-aarch64-apple-darwin
+            src-tauri/binaries/mlx-swift_Cmlx.bundle
+          key: ariso-stt-aarch64-${{ steps.toolchain.outputs.fp }}-${{ hashFiles('src-tauri/ariso-stt/macos/Package.resolved', 'src-tauri/ariso-stt/macos/Sources/**') }}
+
+      - name: Build ariso-stt sidecar
+        if: steps.sidecar-cache.outputs.cache-hit != 'true'
+        working-directory: src-tauri/ariso-stt/macos
+        run: |
+          mkdir -p ../../binaries
+          xcodebuild build -scheme ariso-stt -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath .xcode -skipMacroValidation
+          cp .xcode/Build/Products/Release/ariso-stt ../../binaries/ariso-stt-aarch64-apple-darwin
+          cp -R .xcode/Build/Products/Release/mlx-swift_Cmlx.bundle ../../binaries/
+
+      # Global and system git config live outside the checkout and are read
+      # by every later job on this runner, credentialed ones included. Kept
+      # as a step output, which nothing the agent runs can change, so the
+      # restore below never trusts a file the agent could have edited.
+      - name: Snapshot global git config
+        id: gitcfg
+        run: |
+          set -euo pipefail
+          paths=()
+          while IFS= read -r p; do [ -n "$p" ] && paths+=("$p"); done < <(
+            git var GIT_CONFIG_GLOBAL 2>/dev/null || {
+              echo "$HOME/.gitconfig"
+              echo "${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
+            }
+            git var GIT_CONFIG_SYSTEM 2>/dev/null || true
+          )
+          snap='[]'
+          for p in "${paths[@]}"; do
+            if [ -f "$p" ]; then
+              snap=$(jq -c --arg p "$p" --rawfile c "$p" '. + [{path: $p, content: $c}]' <<<"$snap")
+            else
+              snap=$(jq -c --arg p "$p" '. + [{path: $p, content: null}]' <<<"$snap")
+            fi
+          done
+          jq -r '.[] | "\(.path): \(if .content == null then "absent" else "present" end)"' <<<"$snap"
+          echo "snapshot=$snap" >> "$GITHUB_OUTPUT"
+
+      - name: Run Claude to refactor
+        run: |
+          set -euo pipefail
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+          prompt="$(cat .github/nightly-refactor-prompt.md)
+
+          Recent nightly refactor PRs file (absolute path): $RUNNER_TEMP/recent-prs.json
+
+          Write your output files to:
+            $OUT/commit-message.txt
+            $OUT/pr-title.txt
+            $OUT/pr-body.md
+            $OUT/no-refactor-report.md"
+          # Exact build commands, not Bash(npm:*) / Bash(cargo:*): a prefix
+          # rule plus Edit is arbitrary code execution. The denylist and the
+          # build gate below are what actually constrain the result.
+          claude -p "$prompt" \
+            --model opus \
+            --output-format json \
+            --settings .github/claude-agent-settings.json \
+            --allowed-tools "Read Edit Write Grep Glob Bash(git log:*) Bash(git status:*) Bash(git diff:*) Bash(npm test) Bash(npm run vite:build) Bash(cargo build --locked --manifest-path src-tauri/Cargo.toml)" \
+            --permission-mode acceptEdits \
+            > "$RUNNER_TEMP/claude-output.json"
+          fence="stop-$(uuidgen)"
+          echo "Claude finished. Result:"
+          echo "::stop-commands::$fence"
+          jq -r '.result // "(no result field)"' "$RUNNER_TEMP/claude-output.json"
+          echo "::$fence::"
+
+      # The agent's npm test / cargo build ran code with write access to
+      # .git and $HOME, which this runner reuses for every later job. A
+      # planted core.fsmonitor runs on the next git call, and a hook inside
+      # it. Put the global and system config back from the snapshot first,
+      # then regenerate the repo config from known values (never restore a
+      # snapshot the agent could have edited), before this job's own git
+      # commands and on every outcome. Repeated after the build check below.
+      - name: Rebuild git config and hooks
+        if: always()
+        env:
+          GIT_SNAPSHOT: ${{ steps.gitcfg.outputs.snapshot }}
+        run: &rebuild-git-state |
+          set -euo pipefail
+          tampered=()
+          if [ -n "${GIT_SNAPSHOT:-}" ]; then
+            n=$(jq length <<<"$GIT_SNAPSHOT")
+            for ((i = 0; i < n; i++)); do
+              p=$(jq -r ".[$i].path" <<<"$GIT_SNAPSHOT")
+              if [ "$(jq ".[$i].content == null" <<<"$GIT_SNAPSHOT")" = true ]; then
+                if [ -e "$p" ] || [ -L "$p" ]; then
+                  rm -rf "$p"
+                  tampered+=("$p (created)")
+                fi
+              else
+                # Compared through a pipe, not a temp file: agent code could
+                # pre-create a known path as a symlink to $p and hide a change.
+                if [ ! -f "$p" ] || ! cmp -s "$p" <(jq -j ".[$i].content" <<<"$GIT_SNAPSHOT"); then
+                  rm -rf "$p"
+                  mkdir -p "$(dirname "$p")"
+                  jq -j ".[$i].content" <<<"$GIT_SNAPSHOT" > "$p"
+                  tampered+=("$p (changed)")
+                fi
+              fi
+            done
+          fi
+          {
+            printf '[core]\n'
+            printf '\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n'
+            printf '\tlogallrefupdates = true\n\tignorecase = true\n\tprecomposeunicode = true\n'
+            printf '\thooksPath = /dev/null\n'
+            printf '[remote "origin"]\n'
+            printf '\turl = https://github.com/%s\n' "$REPO"
+            printf '\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+            printf '[gc]\n\tauto = 0\n'
+            printf '[user]\n\tname = ari-agent\n'
+            printf '\temail = 228951789+ari-agent@users.noreply.github.com\n'
+          } > .git/config
+          rm -rf .git/hooks && mkdir .git/hooks
+          git config --list --local
+          # Restored above either way; fail so a human looks at the run.
+          if [ "${#tampered[@]}" -gt 0 ]; then
+            echo "::error::Global git config changed while agent code ran; restored it:"
+            printf '  %s\n' "${tampered[@]}"
+            exit 1
+          fi
+
+      # `cargo build` regenerates the tracked gen/schemas files; restore them
+      # so a build alone doesn't look like a refactor.
+      - name: Detect changes
+        id: changes
+        run: |
+          set -euo pipefail
+          git restore -- src-tauri/gen/schemas
+          if [ -z "$(git status --porcelain -uall)" ]; then
+            echo "no_changes=true" >> "$GITHUB_OUTPUT"
+            echo "Claude made no file changes."
+          else
+            echo "no_changes=false" >> "$GITHUB_OUTPUT"
+            git status --short -uall
+          fi
+
+      # Re-run the gate rather than trusting the model. This executes
+      # agent-authored code, which is why the job holds no token.
+      - name: Verify the refactor builds
+        if: steps.changes.outputs.no_changes == 'false'
+        run: |
+          set -euo pipefail
+          npm test
+          npm run vite:build
+          cargo build --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Rebuild git config and hooks (after build check)
+        if: always()
+        env:
+          GIT_SNAPSHOT: ${{ steps.gitcfg.outputs.snapshot }}
+        run: *rebuild-git-state
+
+      # Hooks are already off (core.hooksPath=/dev/null above); --no-verify
+      # is belt and braces. No token exists in this job either way. The
+      # denylist and size cap run in `publish`, on the bundled commit.
+      - name: Commit and bundle
+        if: steps.changes.outputs.no_changes == 'false'
+        env:
+          BASE: ${{ steps.branch.outputs.base }}
+        run: |
+          set -euo pipefail
+          git restore -- src-tauri/gen/schemas
+          git add -A
+          if [ ! -s "$OUT/commit-message.txt" ]; then
+            echo "::error::Claude changed files but wrote no commit-message.txt"
+            exit 1
+          fi
+          git commit --no-verify -F "$OUT/commit-message.txt"
+          git bundle create "$OUT/branch.bundle" "refs/heads/$BRANCH" "^$BASE"
+
+      - name: Upload result
+        if: steps.changes.outputs.no_changes == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: refactor-result
+          if-no-files-found: error
+          retention-days: 3
+          path: ${{ runner.temp }}/refactor-result/
+
+      # A quiet night is fine, but it has to say why.
+      - name: Report a night with no refactor
+        if: steps.changes.outputs.no_changes == 'true'
+        run: |
+          set -euo pipefail
+          if [ ! -s "$OUT/no-refactor-report.md" ]; then
+            echo "::error::Claude made no changes and wrote no no-refactor-report.md — treating this as a failed run."
+            exit 1
+          fi
+          cat "$OUT/no-refactor-report.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "No refactor tonight; see the job summary."
+
+      - name: Cleanup
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/{refactor-result,claude-output.json,recent-prs.json}
+
+  # Every GitHub write, on a clean hosted runner that never ran agent code.
+  # It gets only the bundle and the PR text, and trusts neither.
+  publish:
+    name: Publish PR
+    needs: [gate, refactor]
+    if: needs.refactor.result == 'success' && needs.refactor.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Dispatching e2e-smoke.yaml on the new branch. A workflow_dispatch made
+      # with the default token does start a run.
+      actions: write
+      # Fallbacks for when AUTOFIX_TOKEN is not set; with it, pushes and the
+      # PR use the PAT.
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PUSH_TOKEN: ${{ secrets.AUTOFIX_TOKEN || github.token }}
+      BRANCH: ${{ needs.gate.outputs.branch }}
+      BASE: ${{ needs.refactor.outputs.base }}
+      MAX_CHANGED_LINES: 400
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Locate result
+        run: echo "IN=$RUNNER_TEMP/refactor-result" >> "$GITHUB_ENV"
+
+      - name: Download result
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: refactor-result
+          path: ${{ runner.temp }}/refactor-result
+
+      # Exactly one commit on top of the recorded base, nothing else.
+      - name: Import the branch
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "$IN/branch.bundle" "refs/heads/$BRANCH:refs/heads/$BRANCH"
+          if [ "$(git rev-parse "$BRANCH^")" != "$BASE" ] || \
+             [ "$(git rev-list --count "$BASE..$BRANCH")" != "1" ]; then
+            echo "::error::$BRANCH is not a single commit on top of main at $BASE."
+            exit 1
+          fi
+          git log --oneline "$BASE..$BRANCH"
+
+      # Same list as issue-autofix.yml, plus docs/ (the criteria this run is
+      # judged against) and the E2E smoke test (the regression gate). A tree
+      # diff against the base with NUL-delimited paths (no quoting or
+      # whitespace tricks) and renames split so both sides are checked.
+      - name: Enforce diff denylist and size cap
+        run: |
+          set -euo pipefail
+          denied='^(\.github/|\.claude/|\.agents/|\.coderabbit\.yaml$|src-tauri/capabilities/|src-tauri/tauri\.conf\.json$|src-tauri/entitlements\.plist$|package\.json$|package-lock\.json$|src-tauri/Cargo\.lock$|docs/|scripts/e2e-smoke\.mjs$)|(^|/)Info\.plist$|\.entitlements$'
+          blocked=()
+          while IFS= read -r -d '' path; do
+            if [[ "$path" =~ $denied ]]; then blocked+=("$path"); fi
+          done < <(git diff --name-only --no-renames -z "$BASE" "$BRANCH")
+          if [ "${#blocked[@]}" -gt 0 ]; then
+            echo "::error::The refactor touched paths that automation may not change:"
+            printf '%q\n' "${blocked[@]}"
+            exit 1
+          fi
+          changed=$(git diff --no-renames --numstat "$BASE" "$BRANCH" | awk '{a += $1; d += $2} END {print a + d + 0}')
+          echo "Changed lines: $changed (limit $MAX_CHANGED_LINES)"
+          if [ "$changed" -gt "$MAX_CHANGED_LINES" ]; then
+            echo "::error::The refactor changed $changed lines; the limit is $MAX_CHANGED_LINES so the PR stays reviewable."
+            exit 1
+          fi
+
+      # release-please reads PR titles, so hold them to Conventional Commits,
+      # and to `refactor`, which never cuts a user-facing release.
+      - name: Validate PR text
+        run: |
+          set -euo pipefail
+          for f in pr-title.txt pr-body.md; do
+            if [ ! -s "$IN/$f" ]; then
+              echo "::error::Claude changed files but wrote no $f"
+              exit 1
+            fi
+          done
+          title=$(head -1 "$IN/pr-title.txt")
+          if ! printf '%s' "$title" | grep -Eq '^refactor\([a-z0-9._-]+\): .+'; then
+            echo "::error::PR title must be 'refactor(<scope>): ...', got: $title"
+            exit 1
+          fi
+          echo "PR title: $title"
+
+      # Explicit authenticated URL because checkout ran with
+      # persist-credentials: false. --force: a same-day rerun
+      # (workflow_dispatch) replaces that day's branch. An open PR on it would
+      # have counted toward MAX_OPEN_PRS and still receives the new head.
+      - name: Push branch
+        run: |
+          set -euo pipefail
+          git push --force \
+            "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" \
+            "refs/heads/$BRANCH:refs/heads/$BRANCH"
+
+      - name: Open pull request and dispatch E2E
+        run: |
+          set -euo pipefail
+          # The E2E smoke test is the regression gate for a refactor. It is
+          # dispatched with the default token, which workflow_dispatch allows.
+          gh workflow run e2e-smoke.yaml --repo "$REPO" --ref "$BRANCH"
+          {
+            echo
+            echo "---"
+            echo "🤖 Opened by \`nightly-refactor.yml\` ([run]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID))."
+            echo "The E2E smoke test was dispatched on \`$BRANCH\`: see [E2E Smoke runs]($GITHUB_SERVER_URL/$REPO/actions/workflows/e2e-smoke.yaml?query=branch%3A$BRANCH). Don't merge unless it is green."
+          } >> "$IN/pr-body.md"
+          existing=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            # A same-day rerun replaced the branch's refactor, so replace the
+            # PR's description of it too.
+            gh pr edit "$existing" --repo "$REPO" \
+              --title "$(head -1 "$IN/pr-title.txt")" \
+              --body-file "$IN/pr-body.md"
+            echo "PR #$existing already tracks $BRANCH; updated it for the new head."
+            exit 0
+          fi
+          # PR opened with the PAT so desktop.yaml CI runs on it. Its body is
+          # model-written, but a PR body can't satisfy any trigger gate (those
+          # key on comments, labels and reviews).
+          GH_TOKEN="$PUSH_TOKEN" gh pr create --repo "$REPO" \
+            --base main \
+            --head "$BRANCH" \
+            --title "$(head -1 "$IN/pr-title.txt")" \
+            --body-file "$IN/pr-body.md"
+          number=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number')
+          gh pr edit "$number" --repo "$REPO" --add-label "$LABEL"

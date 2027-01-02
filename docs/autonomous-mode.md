@@ -218,6 +218,34 @@ If something lands as `Task` that you think is really a bug or a feature,
 change the issue type by hand — the type is what routes it, so a `Bug` sends
 `autofix:approved` to the bug-fix workflow and a `Feature` accepts `/shape`.
 
+## Overnight — no lever needed
+
+Two scheduled workflows run against `main` every night, on their own. Times
+are UTC. In US Eastern that is 2:30 and 4 AM in winter, an hour later in summer.
+
+**07:30 UTC — nightly E2E** (`e2e-smoke.yaml`). It boots the app on macOS and
+Windows and checks that it starts, answers a backend call, and renders the
+Meetings window. On failure it opens an issue labelled `nightly-e2e` and typed
+`Bug`. The issue lists the failed checks, the commits since the last green
+night, how to reproduce it, and the dev log. It is filed with the default
+token, so triage doesn't run on it and there is no triage comment to read: check
+the issue's own evidence, then add `autofix:approved` as in Path 1. While that
+issue is open, later nights add a comment to it (still failing, or passing again) instead of opening
+another.
+
+**09:00 UTC — nightly refactor** (`nightly-refactor.yml`). It makes one small,
+behaviour-preserving refactor, using what the documents under `docs/` say should
+improve: reports, specs and briefs. The result must pass `npm test`,
+`vite:build` and `cargo build`. Then it opens a PR labelled `nightly-refactor`
+and starts the E2E test on that branch. Merge only once that E2E run is green
+on the PR's current commit; a pending, cancelled or red run doesn't count. A
+night with nothing worth doing opens nothing; the run summary says why. It stops
+opening PRs while three are open, so review or close them to keep it going. It
+can't change `docs/`, the E2E test, or anything on the denylist below.
+
+It does not wait for the nightly E2E run to pass. To steer it, write the
+cleanup you want into a report under `docs/superpowers/reports/` and merge it.
+
 ## Writing issues the agent can act on
 
 Triage reads whatever it's given and investigates the real codebase, so the
@@ -253,6 +281,8 @@ ceiling — the free-text fields are what get read most closely.
 | `autofix:approved` | **You set this.** Starts a fix attempt on a Bug, autopilot on a Task. Cleared automatically after every run, so re-applying is always a clean retry. |
 | `autofix:working` | Set by the workflow while a run is in flight. Cleared on every outcome, including a crash. Purely informational. |
 | `needs-acceptance-criteria` | Autopilot declined a Task that had no checklist or `Done when:` section. Cleared automatically on the next run that finds criteria. |
+| `nightly-e2e` | Opened by the nightly E2E run when `main` fails. Add `autofix:approved` to attempt a fix. |
+| `nightly-refactor` | A PR from the nightly refactor run. |
 | `skip-ai-triage` | Set it *before* filing, or on an issue you don't want touched, to opt out of automatic triage entirely. |
 | `ai-failed` | The machinery broke. Comes with a comment linking the run log. Remove it once handled. |
 
@@ -298,6 +328,7 @@ Worth knowing so you don't wait for something that isn't coming:
 - `docs/superpowers/specs/2026-08-03-issue-automation-design.md` — the design
   behind these workflows, including the trust model and its residual risks.
 - `.github/workflows/issue-triage.yml`, `issue-autofix.yml`,
-  `issue-autopilot.yml`, `feature-shaping.yml` — the implementations.
+  `issue-autopilot.yml`, `feature-shaping.yml`, `e2e-smoke.yaml`,
+  `nightly-refactor.yml` — the implementations.
 - `.github/*-prompt.md` — what each agent is actually told to do. Worth reading
   if the output is consistently off in some way; these are the knobs.
