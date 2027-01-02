@@ -1,0 +1,259 @@
+name: Factory automerge
+
+# Merges the software factory's own PRs without a human once they are proven.
+# A PR merges only when ALL of these hold on its current head commit:
+#
+#   - opened by ari-agent from this repo, on an `autopilot/issue-N` or
+#     `autofix/issue-N` branch, and not a draft (convert a PR to draft to
+#     hold it);
+#   - CodeRabbit's latest verdict is APPROVED, on exactly this commit, and no
+#     human's latest review requests changes;
+#   - `Validate (frontend + cargo build)` and `Factory verdict` passed, and no
+#     other check or status failed or is still running (so an in-flight
+#     apply-fixes run is waited out);
+#   - no unresolved review thread (apply-fixes leaves the ones that need a
+#     human open);
+#   - the diff stays out of the HOLD list below: pipeline inputs, signing and
+#     permission config, dependency manifests, the sidecar, and auth/updater
+#     code always wait for a human, whoever wrote them;
+#   - it targets `main`, and its issue is still open (for a factory task, its
+#     Feature too): closing either is a stop switch.
+#
+# Anything that holds a PR is said once on the PR; the PR then waits for a
+# human. Nothing here edits code.
+#
+# The merge uses AUTOFIX_TOKEN (ari-agent), so the push to main triggers the
+# usual workflows and closes the linked issue, which wakes factory-lead.yml.
+# ari-agent must be allowed to bypass the "require dev-reviewers approval"
+# ruleset (via the `agents` team); the other rules and the required status
+# check still apply to it.
+#
+# SECURITY: workflow_run and schedule always run this file as it is on main,
+# so a PR can't change the rules it is merged under.
+
+on:
+  workflow_run:
+    workflows: ["Apply review fixes", "Desktop App", "Factory verify"]
+    types: [completed]
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-automerge
+  cancel-in-progress: false
+
+env:
+  REPO: ${{ github.repository }}
+  CODERABBIT: "coderabbitai[bot]"
+  # Logins whose `@coderabbitai` commands are trusted.
+  TRUSTED_JSON: '["shawnzhu","ari-agent","github-actions[bot]","coderabbitai[bot]"]'
+  REQUIRED_CHECKS: |
+    Validate (frontend + cargo build)
+    Factory verdict
+
+jobs:
+  merge:
+    name: Merge proven agent PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MERGE_TOKEN: ${{ secrets.AUTOFIX_TOKEN }}
+    steps:
+      - name: Merge what is ready
+        run: |
+          set -euo pipefail
+          if [ -z "$MERGE_TOKEN" ]; then
+            echo "::error::AUTOFIX_TOKEN is not set."
+            exit 1
+          fi
+
+          note_once() {  # pr, key, text — one comment per PR, head and reason
+            local pr="$1" marker="<!-- oats-factory-automerge $2 -->" text="$3"
+            if gh api --paginate "repos/$REPO/issues/$pr/comments" \
+                 | jq -s -e --arg m "$marker" 'any(.[][]; .user.login == "github-actions[bot]" and ((.body // "") | contains($m)))' >/dev/null; then
+              return 0
+            fi
+            printf '%s\n%s\n' "$marker" "$text" | gh pr comment "$pr" --repo "$REPO" --body-file -
+          }
+
+          prs=$(gh pr list --repo "$REPO" --state open --author ari-agent --base main --limit 100 \
+                  --json number,headRefName,headRefOid,isDraft,headRepositoryOwner \
+                  --jq '.[] | select(.isDraft == false and .headRepositoryOwner.login == "'"${REPO%%/*}"'")
+                              | select(.headRefName | test("^(autopilot|autofix)/issue-[0-9]+$"))
+                              | "\(.number) \(.headRefOid) \(.headRefName)"')
+          [ -n "$prs" ] || { echo "No candidate PRs."; exit 0; }
+
+          # fd 3, so nothing in the loop body can swallow the PR list.
+          while read -r pr head ref <&3; do
+            short="${head:0:7}"
+            echo "::group::PR #$pr at $short"
+
+            # 1. Reviews. CodeRabbit's latest APPROVED / CHANGES_REQUESTED
+            # decides, and it must be on this exact commit.
+            reviews=$(gh api --paginate "repos/$REPO/pulls/$pr/reviews" | jq -s '[.[][]]')
+            cr=$(jq -r --arg b "$CODERABBIT" '
+                  [.[] | select(.user.login == $b and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))]
+                  | last | if . == null then "none" else "\(.state) \(.commit_id)" end' <<< "$reviews")
+            if [ "$cr" != "APPROVED $head" ]; then
+              echo "Waiting: CodeRabbit verdict on $short is '${cr%% *}'."; echo "::endgroup::"; continue
+            fi
+            blocked_by=$(jq -r --arg b "$CODERABBIT" '
+                  [.[] | select(.user.type != "Bot" and .user.login != $b
+                                and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))]
+                  | group_by(.user.login) | map(last) | map(select(.state == "CHANGES_REQUESTED") | .user.login) | join(", ")' <<< "$reviews")
+            if [ -n "$blocked_by" ]; then
+              note_once "$pr" "changes $head" "🤖 Not auto-merging \`$short\`: changes were requested by $blocked_by. A human needs to resolve them."
+              echo "Held: changes requested by $blocked_by."; echo "::endgroup::"; continue
+            fi
+
+            # CodeRabbit obeys chat commands from anyone on a public repo
+            # (`@coderabbitai resolve` resolves every thread and lets it
+            # approve). An approval is only worth something if nobody outside
+            # the trusted set has talked to it on this PR.
+            # Fetched one by one so a failed request holds the PR (fail
+            # closed) instead of silently dropping its comments.
+            if ! issue_comments=$(gh api --paginate "repos/$REPO/issues/$pr/comments") ||
+               ! review_comments=$(gh api --paginate "repos/$REPO/pulls/$pr/comments"); then
+              echo "Held: could not read the PR's comments this run."; echo "::endgroup::"; continue
+            fi
+            outsiders=$(printf '%s\n%s\n%s\n' "$issue_comments" "$review_comments" "$reviews" \
+              | jq -s -r --argjson ok "$TRUSTED_JSON" '
+                  [.[] | if type == "array" then .[] else . end
+                       | select((.body // "") | test("@coderabbit"; "i"))
+                       | .user.login | select(. as $l | $ok | index($l) | not)]
+                  | unique | join(", ")')
+            if [ -n "$outsiders" ]; then
+              note_once "$pr" "outsider" "🤖 Not auto-merging: $outsiders addressed CodeRabbit on this PR, so its approval can't be trusted. A maintainer needs to review and merge this one."
+              echo "::endgroup::"; continue
+            fi
+
+            # 2. Checks and statuses on this commit: required ones passed,
+            # nothing failed, nothing still running.
+            runs=$(gh api --paginate "repos/$REPO/commits/$head/check-runs?per_page=100" \
+                   | jq -s '[.[].check_runs[]] | group_by(.name) | map(max_by(.id))')
+            pending=$(jq -r '[.[] | select(.status != "completed") | .name] | join(", ")' <<< "$runs")
+            if [ -n "$pending" ]; then
+              echo "Waiting: still running: $pending"; echo "::endgroup::"; continue
+            fi
+            failed=$(jq -r '[.[] | select(.conclusion as $c | ["success","skipped","neutral"] | index($c) | not) | "\(.name) (\(.conclusion))"] | join(", ")' <<< "$runs")
+            if [ -n "$failed" ]; then
+              note_once "$pr" "checks $head" "🤖 Not auto-merging \`$short\`: failed checks: $failed. Fix them, re-run them, or push a new commit."
+              echo "Held: failed checks: $failed"; echo "::endgroup::"; continue
+            fi
+            # desktop.yaml skips Validate on docs-only changes, after its
+            # `Detect code changes` job succeeded; that skip counts as a pass.
+            missing=""
+            while IFS= read -r name; do
+              [ -n "$name" ] || continue
+              ok=$(jq -r --arg n "$name" '
+                    any(.[]; .name == $n and .conclusion == "success") or
+                    ($n | startswith("Validate")) and
+                      any(.[]; .name == $n and .conclusion == "skipped") and
+                      any(.[]; .name == "Detect code changes" and .conclusion == "success")' <<< "$runs")
+              [ "$ok" = "true" ] || missing="$missing [$name]"
+            done <<< "$REQUIRED_CHECKS"
+            if [ -n "$missing" ]; then
+              # Everything has finished, so these are not coming on their own.
+              note_once "$pr" "missing $head" "🤖 Not auto-merging \`$short\`: required check(s)$missing never passed on this commit. Re-run them, or push a new commit."
+              echo "::endgroup::"; continue
+            fi
+            status=$(gh api "repos/$REPO/commits/$head/status" --jq '"\(.state) \(.total_count)"')
+            case "$status" in
+              failure*|error*)
+                note_once "$pr" "status $head" "🤖 Not auto-merging \`$short\`: commit status is ${status%% *}. Fix it, or push a new commit."
+                echo "Held: commit status $status"; echo "::endgroup::"; continue ;;
+              "pending 0") ;;
+              pending*) echo "Waiting: commit status pending"; echo "::endgroup::"; continue ;;
+            esac
+
+            # 3. Unresolved review threads, every page of them.
+            unresolved=$(gh api graphql --paginate -F owner="${REPO%%/*}" -F name="${REPO##*/}" -F number="$pr" -f query='
+                query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+                  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+                    reviewThreads(first: 100, after: $endCursor) {
+                      nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }' \
+              | jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')
+            if [ "$unresolved" != "0" ]; then
+              note_once "$pr" "threads $head" "🤖 Not auto-merging \`$short\`: $unresolved review thread(s) still open. Those need a human; resolve them and this merges on its own."
+              echo "::endgroup::"; continue
+            fi
+
+            # 4. The hold list — always a human's call.
+            files=$(gh api --paginate "repos/$REPO/pulls/$pr/files" --jq '.[] | .filename, (.previous_filename // empty)')
+            held=$(printf '%s\n' "$files" | grep -E \
+              -e '^\.github/' \
+              -e '^\.claude/' \
+              -e '^\.agents/' \
+              -e '^CLAUDE\.md$' \
+              -e '^AGENTS\.md$' \
+              -e '^\.coderabbit\.yaml$' \
+              -e '^src-tauri/capabilities/' \
+              -e '^src-tauri/src/capabilities/' \
+              -e '^src-tauri/tauri[^/]*\.conf\.json$' \
+              -e '(^|/)Info\.plist$' \
+              -e '\.entitlements$' \
+              -e '^package\.json$' \
+              -e '^package-lock\.json$' \
+              -e '^src-tauri/Cargo\.(toml|lock)$' \
+              -e '^src-tauri/ariso-stt/' \
+              -e '^src-tauri/src/.*(auth|oauth|updater)[^/]*$' \
+              -e '^scripts/' \
+              || true)
+            if [ -n "$held" ]; then
+              note_once "$pr" "hold $head" "🤖 Not auto-merging: this PR touches paths the factory never merges on its own, so it needs a human:
+          $(printf '%s\n' "$held" | sed 's/^/- `/; s/$/`/')"
+              echo "::endgroup::"; continue
+            fi
+
+            # 5. Stop switches: the PR's issue (and a task's Feature) must
+            # still be open, and the PR must still target main.
+            issue="${ref##*/issue-}"
+            issue_json=$(gh api "repos/$REPO/issues/$issue")
+            feature=$(jq -r '
+                if .user.login == "github-actions[bot]" then
+                  (.body // "" | gsub("\r"; "")
+                   | capture("(?m)^<!-- oats-factory feature=(?<f>[0-9]+) task=[0-9]+ pr=[0-9]+ -->$")? | .f) // ""
+                else "" end' <<< "$issue_json")
+            closed=""
+            [ "$(jq -r .state <<< "$issue_json")" = "open" ] || closed="#$issue"
+            if [ -n "$feature" ] && [ "$(gh api "repos/$REPO/issues/$feature" --jq .state)" != "open" ]; then
+              closed="${closed:+$closed and }Feature #$feature"
+            fi
+            if [ -n "$closed" ]; then
+              note_once "$pr" "closed $head" "🤖 Not auto-merging \`$short\`: $closed is closed, which stops the factory here. Reopen it, or merge or close this PR yourself."
+              echo "::endgroup::"; continue
+            fi
+
+            # 6. Mergeable, and still aimed at main? Read last, right before
+            # the merge.
+            read -r state base < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.mergeable_state) \(.base.ref)"')
+            if [ "$base" != "main" ]; then
+              echo "Held: PR now targets $base."; echo "::endgroup::"; continue
+            fi
+            if [ "$state" = "dirty" ]; then
+              note_once "$pr" "conflict $head" "🤖 Not auto-merging \`$short\`: it conflicts with \`main\`. It needs a rebase by a human."
+              echo "::endgroup::"; continue
+            fi
+
+            # 7. Merge exactly the commit that was proven.
+            echo "Merging #$pr at $short."
+            if err=$(GH_TOKEN="$MERGE_TOKEN" gh api -X PUT "repos/$REPO/pulls/$pr/merge" \
+                       -f merge_method=merge -f sha="$head" 2>&1); then
+              echo "Merged #$pr."
+            else
+              echo "::warning::GitHub refused to merge #$pr: $err"
+              note_once "$pr" "refused $head" "🤖 Everything passed on \`$short\` (CodeRabbit approved, \`Factory verify\` and CI green), but GitHub refused the merge: \`$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-300)\`. If this is the review rule, ari-agent needs the ruleset bypass described in \`factory-automerge.yml\`."
+            fi
+            echo "::endgroup::"
+          done 3<<< "$prs"

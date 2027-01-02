@@ -64,6 +64,17 @@ repo's real conventions — use `oats-architecture` to orient, and `oats-vue`,
 `oats-tauri`, and `oats-security` for the areas the task touches. Tell
 implementer subagents which of these to read.
 
+**Factory tasks.** If the issue body begins with an
+`<!-- oats-factory feature=N task=K pr=P -->` line, the task was filed by
+`factory-lead.yml` from a feature brief shawnzhu reviewed and merged; merging
+it approved this task. Read that brief (linked in the body, under
+`docs/features/` on `main`) before Clarify: it is the trusted statement of the
+feature's scope, and the earlier tasks it lists are already merged. Build only
+this task. Your PR will be checked by an independent verifier against this
+issue's `Done when` list and merged **without a human reading it** once
+CodeRabbit approves, so every criterion must be visibly met by code and tests
+in the diff, and anything you cannot meet is a stop, not a guess.
+
 The verification contract — the baseline, the per-task checks, and the final
 check — is these three commands, the same ones CI runs:
 

@@ -1,14 +1,17 @@
 name: Autopilot approved task
 
 # Triggered when shawnzhu applies the `autofix:approved` label to an issue typed
-# Task. (The same label on any other type belongs to issue-autofix.yml; each
+# Task — or when factory-lead.yml applies it as ari-agent to a task it filed
+# from a feature brief shawnzhu merged (merging the brief approved its tasks;
+# see "Verify factory provenance"). (The same label on any other type belongs to issue-autofix.yml; each
 # workflow resolves the type first and only one of them acts.) A task with no
 # acceptance criteria is declined up front, on the hosted runner. Runs the
 # `autopilot` skill headlessly in a worktree under .worktrees/ — spec → plan →
 # subagent-driven implementation with per-task and final-branch review — then
 # enforces the path denylist and the build gate, pushes, and opens a non-draft
 # PR as ari-agent (AUTOFIX_TOKEN), which hands it to the CodeRabbit →
-# apply-fixes.yml loop. Merging stays human.
+# apply-fixes.yml loop. factory-verify.yml then checks it against the issue,
+# and factory-automerge.yml merges it once CodeRabbit approves.
 #
 # SECURITY: the issue body and its comments are public, attacker-controlled
 # text. Unlike issue-autofix.yml, this agent gets an UNRESTRICTED shell:
@@ -16,7 +19,11 @@ name: Autopilot approved task
 # dispatches subagents, none of which a narrow allowlist can express. So the
 # defenses that matter here are structural, not the tool list:
 #
-#   1. Trigger gate — the label must be applied BY shawnzhu (`sender.login`).
+#   1. Trigger gate — the label must be applied BY shawnzhu (`sender.login`),
+#      or by ari-agent on a factory task whose provenance checks out: filed by
+#      github-actions[bot], carrying the factory marker, for an OPEN Feature
+#      whose `shape/issue-N` brief PR shawnzhu merged. Closing the Feature
+#      stops the factory from starting any more of its tasks.
 #   2. Author partitioning — shawnzhu's comments are requirements, everyone
 #      else's are untrusted context.
 #   3. No token on the machine the agent runs on. The self-hosted `autopilot`
@@ -81,7 +88,8 @@ jobs:
     # issue author, is the authorization we care about.
     if: >-
       github.event.label.name == 'autofix:approved' &&
-      github.event.sender.login == 'shawnzhu' &&
+      (github.event.sender.login == 'shawnzhu' ||
+       github.event.sender.login == 'ari-agent') &&
       github.event.issue.state == 'open'
     outputs:
       type: ${{ steps.type.outputs.type }}
@@ -102,13 +110,54 @@ jobs:
             echo "Not a Task — issue-autofix.yml owns this label on other types."
           fi
 
+      # shawnzhu's own label is the approval. ari-agent's is only valid for a
+      # task the factory filed from a brief shawnzhu merged: check every link
+      # of that chain from GitHub's own records, never from text the agent
+      # could have written.
+      - name: Verify factory provenance
+        id: provenance
+        if: steps.type.outputs.type == 'Task'
+        env:
+          SENDER: ${{ github.event.sender.login }}
+        run: |
+          set -euo pipefail
+          if [ "$SENDER" = "shawnzhu" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          reject() {
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Rejected ari-agent start: $1"
+            gh issue edit "$ISSUE" --repo "$REPO" --remove-label "autofix:approved" 2>/dev/null || true
+            gh issue comment "$ISSUE" --repo "$REPO" \
+              --body "🤖 Autopilot didn't start: the factory's approval didn't check out ($1). A maintainer can still apply \`autofix:approved\` by hand." \
+              2>/dev/null || true
+            exit 0
+          }
+          author=$(jq -r '.issue.user.login' "$GITHUB_EVENT_PATH")
+          [ "$author" = "github-actions[bot]" ] || reject "issue was not filed by the factory"
+          marker=$(jq -r '.issue.body // ""' "$GITHUB_EVENT_PATH" | tr -d '\r' \
+            | sed -nE 's/^<!-- oats-factory feature=([0-9]+) task=[0-9]+ pr=([0-9]+) -->$/\1 \2/p' | head -1)
+          [ -n "$marker" ] || reject "no factory marker"
+          feature="${marker% *}"; brief_pr="${marker#* }"
+          state=$(gh api "repos/$REPO/issues/$feature" --jq '.state + " " + (.type.name // "")')
+          [ "$state" = "open Feature" ] || reject "feature #$feature is not an open Feature"
+          # That exact brief PR: this feature's shape branch, from this repo,
+          # into main, merged by shawnzhu.
+          brief=$(gh api "repos/$REPO/pulls/$brief_pr" \
+            --jq '"\(.merged_at != null) \(.merged_by.login // "-") \(.head.repo.full_name // "-") \(.head.ref) \(.base.ref)"')
+          [ "$brief" = "true shawnzhu $REPO shape/issue-$feature main" ] \
+            || reject "#$brief_pr is not a brief for #$feature merged by shawnzhu"
+          echo "Factory task of #$feature; brief #$brief_pr merged by shawnzhu."
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
       # Never start a second attempt over an open PR: iterating on it is what
       # CodeRabbit + apply-fixes.yml are for, and a fresh run would clobber
       # the fixes they have already pushed. `publish` does not run on this
       # path, so the approval label is cleared here to keep it re-appliable.
       - name: Check for an open PR
         id: pr
-        if: steps.type.outputs.type == 'Task'
+        if: steps.type.outputs.type == 'Task' && steps.provenance.outputs.ok == 'true'
         run: |
           set -euo pipefail
           existing=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // ""')

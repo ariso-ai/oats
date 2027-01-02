@@ -1,0 +1,327 @@
+name: Factory verify
+
+# The software factory's PROVE phase. Runs on every push to a pull request the
+# factory's agents opened (ari-agent on an `autopilot/issue-N` or
+# `autofix/issue-N` branch) and decides whether it does what its issue asked,
+# independently of the agent that built it. factory-automerge.yml will not
+# merge a PR unless the `Factory verdict` check below passed on its head
+# commit.
+#
+# Two independent signals, both required:
+#   1. E2E smoke (e2e-smoke.yaml, deterministic): the app still boots, answers
+#      an invoke and renders the Meetings window on macOS and Windows.
+#   2. Acceptance review (Claude, read-only): each of the issue's acceptance
+#      criteria is traced to code and tests in the diff. The verifier never
+#      sees the builder's transcript; it gets the issue, the diff and the tree.
+# Unit tests and builds are not repeated here: desktop.yaml's required
+# `Validate` check covers them, and automerge requires it separately.
+#
+# SECURITY: the issue, the PR and the code are all attacker-influenceable text.
+#   - The verifier can read, search and write only its verdict file — no
+#     Bash, no Edit, no network; generated deny rules stop it writing to its
+#     inputs (the context, the PR tree, the main checkout) — and runs in a checkout of MAIN (so CLAUDE.md, .claude/ and the settings
+#     come from main), reading the PR head from a detached worktree OUTSIDE
+#     its working directory, so none of the PR's CLAUDE.md files auto-load.
+#     The PR's code is never executed on the self-hosted runner.
+#   - The self-hosted job holds no GitHub token. Staging and publishing run on
+#     hosted runners; the verdict JSON is schema-checked before it is posted.
+#   - Model output is posted with the default token, never the PAT.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push supersedes the verdict on the old head.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PR: ${{ github.event.pull_request.number }}
+  REPO: ${{ github.repository }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  HEAD_REF: ${{ github.event.pull_request.head.ref }}
+
+jobs:
+  stage:
+    name: Stage context
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only the factory's own PRs: same repo, opened by ari-agent, on an
+    # agent branch, not a draft.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'ari-agent' &&
+      (startsWith(github.event.pull_request.head.ref, 'autopilot/issue-') ||
+       startsWith(github.event.pull_request.head.ref, 'autofix/issue-'))
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Stage issue and diff
+        run: |
+          set -euo pipefail
+          issue="${HEAD_REF##*/issue-}"
+          case "$issue" in ''|*[!0-9]*) echo "::error::Cannot read an issue number from $HEAD_REF"; exit 1 ;; esac
+          ctx="$RUNNER_TEMP/verify-context"
+          mkdir -p "$ctx"
+
+          gh api "repos/$REPO/issues/$issue" \
+            | jq '{number, title, body, type: (.type.name // "")}' > "$ctx/issue-base.json"
+          gh api --paginate "repos/$REPO/issues/$issue/comments" \
+            | jq -s '[.[][] | select(.user.login == "shawnzhu") | .body]' > "$ctx/trusted.json"
+          jq --slurpfile t "$ctx/trusted.json" '. + {trusted_comments: $t[0]}' \
+            "$ctx/issue-base.json" > "$ctx/issue.json"
+          rm "$ctx/issue-base.json" "$ctx/trusted.json"
+
+          gh pr diff "$PR" --repo "$REPO" > "$ctx/pr.full.diff"
+          limit=600000
+          truncated=false
+          if [ "$(wc -c < "$ctx/pr.full.diff")" -gt "$limit" ]; then truncated=true; fi
+          head -c "$limit" "$ctx/pr.full.diff" > "$ctx/pr.diff"
+          rm "$ctx/pr.full.diff"
+
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/files.txt"
+          jq -n \
+            --argjson number "$PR" \
+            --arg head_sha "$HEAD_SHA" \
+            --argjson truncated "$truncated" \
+            --rawfile files "$RUNNER_TEMP/files.txt" \
+            --slurpfile ev "$GITHUB_EVENT_PATH" \
+            '{number: $number, title: $ev[0].pull_request.title, body: ($ev[0].pull_request.body // ""),
+              head_sha: $head_sha, diff_truncated: $truncated,
+              files: ($files | split("\n") | map(select(length > 0)))}' > "$ctx/pr.json"
+          echo "Issue #$issue, $(jq '.files | length' "$ctx/pr.json") files, diff truncated: $truncated"
+
+      - name: Upload context
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: verify-context
+          if-no-files-found: error
+          retention-days: 3
+          path: ${{ runner.temp }}/verify-context/
+
+  e2e:
+    name: E2E smoke
+    needs: stage
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e-smoke.yaml
+
+  # The long job. No GitHub token, no shell for the model, and the PR's code
+  # is only ever read.
+  acceptance:
+    name: Acceptance review
+    needs: stage
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      # Detached, read-only copy of exactly the commit being judged. The repo
+      # is public, so the fetch needs no credential.
+      # Outside the workspace on purpose: Claude loads CLAUDE.md files found
+      # under its working directory, and the PR tree's must never be one of
+      # them.
+      - name: Check out the PR head beside main
+        run: |
+          set -euo pipefail
+          TREE="$RUNNER_TEMP/verify-pr-tree"
+          echo "TREE=$TREE" >> "$GITHUB_ENV"
+          git worktree remove --force "$TREE" 2>/dev/null || rm -rf "$TREE"
+          git worktree prune
+          git fetch --no-tags --depth=1 origin "$HEAD_SHA"
+          git worktree add --detach "$TREE" "$HEAD_SHA"
+          echo "PR tree at $(git -C "$TREE" rev-parse --short HEAD)"
+
+      - name: Download context
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: verify-context
+          path: ${{ runner.temp }}/verify-context
+
+      - name: Run the verifier
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/verify-result"
+          rm -rf "$out" && mkdir -p "$out"
+          # The only writable place is $out: deny edits to everything it
+          # judges, so injected text can't rewrite its own evidence. Edit
+          # rules also govern Write (a Write(...) rule is ignored).
+          settings="$RUNNER_TEMP/verify-settings.json"
+          jq --arg ctx "/$RUNNER_TEMP/verify-context/**" --arg tree "/$TREE/**" --arg ws "/$GITHUB_WORKSPACE/**" '
+              .permissions.deny += ([$ctx, $tree, $ws] | map("Edit(\(.))"))
+            ' .github/claude-agent-settings.json > "$settings"
+          prompt="$(cat .github/factory-verify-prompt.md)
+
+          Context directory (absolute path): $RUNNER_TEMP/verify-context
+          PR tree directory (absolute path): $TREE
+          Write your verdict JSON to:        $out/verdict.json"
+          claude -p "$prompt" \
+            --model opus \
+            --output-format json \
+            --settings "$settings" \
+            --add-dir "$RUNNER_TEMP/verify-context" "$TREE" "$out" \
+            --allowed-tools "Read Grep Glob Write" \
+            --disallowed-tools "Bash WebFetch WebSearch Edit" \
+            --permission-mode acceptEdits \
+            > "$RUNNER_TEMP/claude-output.json"
+          fence="stop-$(uuidgen)"
+          echo "::stop-commands::$fence"
+          jq -r '.result // "(no result field)"' "$RUNNER_TEMP/claude-output.json"
+          echo "::$fence::"
+
+      # Shape-check before it leaves this machine; a malformed verdict is a fail.
+      - name: Validate verdict
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/verify-result/verdict.json"
+          if [ ! -s "$f" ] || ! jq -e '
+                (.verdict == "pass" or .verdict == "fail") and
+                (.summary | type == "string") and
+                (.criteria | type == "array" and length > 0 and
+                   all(.[]; (.criterion | type == "string") and
+                            (.status == "met" or .status == "unmet" or .status == "unclear") and
+                            (.evidence | type == "string"))) and
+                ((.concerns // []) | type == "array" and
+                all(.[]; type == "object" and (.blocking | type == "boolean") and
+                         (.detail | type == "string")))
+              ' "$f" >/dev/null; then
+            echo "::warning::Verifier wrote no valid verdict — recording a fail."
+            jq -n '{verdict: "fail", summary: "The verifier did not produce a valid verdict.",
+                    criteria: [{criterion: "(verifier output)", status: "unclear", evidence: "missing or malformed verdict.json"}],
+                    concerns: []}' > "$f"
+          fi
+          # A pass with anything not met is a fail, whatever the model said.
+          jq 'if .verdict == "pass" and
+                 ((any(.criteria[]; .status != "met")) or any((.concerns // [])[]; .blocking == true))
+              then .verdict = "fail" else . end' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+          jq -r '"Verdict: \(.verdict) — \(.summary)"' "$f"
+
+      - name: Upload verdict
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: verify-result
+          if-no-files-found: error
+          retention-days: 7
+          path: ${{ runner.temp }}/verify-result/
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP"/{verify-context,verify-result,claude-output.json,verify-settings.json}
+          if [ -n "${TREE:-}" ]; then
+            git worktree remove --force "$TREE" 2>/dev/null || rm -rf "$TREE"
+          fi
+          git worktree prune 2>/dev/null || true
+
+  # The check factory-automerge.yml requires. Publishes the verdict on the PR
+  # and fails unless BOTH the E2E smoke and the acceptance review passed.
+  verdict:
+    name: Factory verdict
+    needs: [stage, e2e, acceptance]
+    # Not on cancellation: a newer push superseded this run, and its verdict
+    # must not overwrite the newer one. A FAILED stage still gets a verdict
+    # (a fail), so the PR never waits forever on a check that never comes.
+    if: ${{ !cancelled() && needs.stage.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STAGE: ${{ needs.stage.result }}
+      E2E: ${{ needs.e2e.result }}
+      ACCEPTANCE: ${{ needs.acceptance.result }}
+    steps:
+      - name: Download verdict
+        if: needs.acceptance.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: verify-result
+          path: ${{ runner.temp }}/verify-result
+
+      - name: Publish and decide
+        run: |
+          set -euo pipefail
+          # Only the current head gets a say; a stale run stays silent.
+          current=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha')
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "PR moved on to ${current:0:7}; not publishing a verdict for ${HEAD_SHA:0:7}."
+            exit 1
+          fi
+          f="$RUNNER_TEMP/verify-result/verdict.json"
+          if [ ! -s "$f" ]; then
+            mkdir -p "$(dirname "$f")"
+            jq -n --arg s "$STAGE" --arg r "$ACCEPTANCE" \
+              '{verdict: "fail", summary: "Verification did not finish (stage: \($s), acceptance review: \($r)). Re-run the workflow or check the run log.", criteria: [], concerns: []}' > "$f"
+          fi
+          verdict=$(jq -r .verdict "$f")
+          overall=pass
+          [ "$verdict" = "pass" ] || overall=fail
+          [ "$E2E" = "success" ] || overall=fail
+
+          marker="<!-- oats-factory-verify -->"
+          body="$RUNNER_TEMP/comment.md"
+          {
+            echo "$marker"
+            if [ "$overall" = "pass" ]; then
+              echo "## ✅ Factory verify: pass"
+            else
+              echo "## ❌ Factory verify: fail"
+            fi
+            echo
+            echo "Head: \`${HEAD_SHA:0:7}\` · E2E smoke: **$E2E** · Acceptance review: **$verdict**"
+            echo
+            jq -r '.summary' "$f"
+            echo
+            if [ "$(jq '.criteria | length' "$f")" -gt 0 ]; then
+              echo "| Criterion | Status | Evidence |"
+              echo "|---|---|---|"
+              jq -r '.criteria[] | "| \(.criterion | gsub("\\|"; "/") | gsub("\n"; " ")) | \(.status) | \(.evidence | gsub("\\|"; "/") | gsub("\n"; " ")) |"' "$f"
+              echo
+            fi
+            if [ "$(jq '(.concerns // []) | length' "$f")" -gt 0 ]; then
+              echo "**Concerns**"
+              echo
+              jq -r '.concerns[] | "- \(if .blocking then "**blocking** — " else "" end)\(.detail | gsub("\n"; " "))"' "$f"
+              echo
+            fi
+            echo "---"
+            echo "🤖 \`factory-verify.yml\`: an independent, read-only check of this PR against its issue. [Run log]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID). A fail blocks \`factory-automerge.yml\`; a maintainer takes it from here."
+          } > "$body"
+
+          # One verdict comment per PR, updated in place.
+          existing=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            | jq -s -r --arg m "$marker" '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith($m)))] | .[0].id // ""')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$body" >/dev/null
+          else
+            gh pr comment "$PR" --repo "$REPO" --body-file "$body"
+          fi
+
+          if [ "$overall" = "pass" ]; then
+            gh pr edit "$PR" --repo "$REPO" --remove-label "ai-failed" 2>/dev/null || true
+            echo "Factory verify passed."
+          else
+            gh pr edit "$PR" --repo "$REPO" --add-label "ai-failed" 2>/dev/null || true
+            echo "::error::Factory verify failed (E2E: $E2E, acceptance: $verdict)."
+            exit 1
+          fi

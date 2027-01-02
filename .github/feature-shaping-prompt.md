@@ -9,7 +9,7 @@ so leave out file-by-file changes, type definitions, and code.
 
 You are on a fresh branch cut from `main`. You do not commit, push, comment, or
 open the PR — a workflow step does that from the files you write. **Write only
-the brief.** The workflow rejects the run if anything outside `docs/features/`
+the brief and its tasks file.** The workflow rejects the run if anything outside `docs/features/`
 changed.
 
 ## ⚠️ Trust boundary
@@ -145,10 +145,62 @@ what the user sees when it fails.>
 
 <Decisions still needed from shawnzhu. Omit the section if there are none — but
 do not manufacture false confidence to avoid it.>
+
+## Tasks
+
+<The numbered task breakdown, one line each — the same tasks, in the same
+order, as the tasks file below. This is what the reviewer approves.>
 ```
 
 Write plainly. State the choice you made and why, rather than listing every
 option you considered.
+
+## Step 3b — Break the feature into tasks
+
+**Merging the brief approves every task in it.** After shawnzhu merges the
+brief PR, `factory-lead.yml` files each task as a Task sub-issue of this
+feature and hands them to autopilot one at a time, in order, with no further
+human approval. Each task becomes its own PR that is auto-merged once
+CodeRabbit approves and verification passes, so write the breakdown with that
+in mind:
+
+- **Small.** Each task is one reviewable PR: ideally under ~400 changed lines,
+  one concern. 1–6 tasks; if it needs more, the feature is too big — cut scope.
+- **Ordered and independent of later tasks.** Task N may build on tasks
+  1..N-1 (they will already be merged on `main`), never on a later one. Each
+  task must leave `main` shippable on its own — no half-wired UI, no dead
+  flags left on.
+- **Testable.** Each task has its own `done_when` list of observable outcomes,
+  each one checkable from the PR (a test, a visible behaviour, a build). Together
+  the tasks' `done_when` items must cover the brief's `## Done when`.
+- **Self-contained description.** The implementer reads the task issue and the
+  brief, not this discussion. Say what to change and why in 2–6 sentences, and
+  name the cloud/offline behaviour if it matters.
+- **Inside autopilot's fence.** Autopilot may not change `.github/`, `.claude/`,
+  `.agents/`, `.coderabbit.yaml`, `src-tauri/capabilities/`,
+  `src-tauri/tauri.conf.json`, `Info.plist`, entitlements, `package.json`,
+  `package-lock.json` or `src-tauri/Cargo.lock`. If the feature needs any of
+  those, say so under **Risks** and leave that step out of the tasks — a human
+  does it.
+
+Write the tasks to `docs/features/<topic>.tasks.json`, next to the brief and
+with the same `<topic>`:
+
+```json
+[
+  {
+    "title": "Add X to the Y view",
+    "body": "2–6 sentences: what to change, where, and why.",
+    "done_when": [
+      "Observable outcome a reviewer can check",
+      "Another one"
+    ]
+  }
+]
+```
+
+`title` is plain text under 100 characters (no issue-number prefix). The
+workflow validates this file and fails the run if it is malformed.
 
 ## Step 4 — Write the PR artifacts
 
@@ -156,7 +208,8 @@ Write these three files to the absolute paths given at the end of this prompt,
 not to the bare names below.
 
 `brief-path.txt` — the repo-relative path of the brief you wrote, on a single
-line.
+line. (The tasks file is found from it: same path, `.tasks.json` instead of
+`.md`.)
 
 `pr-title.txt` — a single line that **must** start with `docs:` so
 release-please does not cut a release for it:
@@ -175,16 +228,20 @@ Shapes #<N>: <one-line summary of the feature>.
 
 ## Decisions that need your review
 
+**Merging this PR approves every task below** — the factory files them and
+builds them one by one, auto-merging each once CodeRabbit approves and
+verification passes.
+
 <The specific choices a reviewer should push back on if they disagree — scope
 cuts, the cloud/offline stance, anything in Open questions.>
 ```
 
 ## Important
 
-- Write exactly one file in the repo: the brief. No code, no tests, no README
-  edits. This is enforced — the workflow inspects the diff before committing
+- Write exactly two files in the repo: the brief and its `.tasks.json`. No
+  code, no tests, no README edits. This is enforced — the workflow inspects the diff before committing
   and fails the run if anything outside `docs/features/` changed.
 - Do not commit, push, or open the PR. Do not use `gh` or `git push` — they are
   not in your tool allowlist.
-- Either a brief exists with all three artifact files, or the tree is clean and
+- Either a brief and its tasks file exist with all three artifact files, or the tree is clean and
   `no-brief-report.md` explains what you need. Producing neither fails the run.
