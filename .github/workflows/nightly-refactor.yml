@@ -252,7 +252,6 @@ jobs:
           set -euo pipefail
           tampered=()
           if [ -n "${GIT_SNAPSHOT:-}" ]; then
-            expected="$RUNNER_TEMP/gitcfg.expected"
             n=$(jq length <<<"$GIT_SNAPSHOT")
             for ((i = 0; i < n; i++)); do
               p=$(jq -r ".[$i].path" <<<"$GIT_SNAPSHOT")
@@ -262,16 +261,16 @@ jobs:
                   tampered+=("$p (created)")
                 fi
               else
-                jq -j ".[$i].content" <<<"$GIT_SNAPSHOT" > "$expected"
-                if [ ! -f "$p" ] || ! cmp -s "$p" "$expected"; then
+                # Compared through a pipe, not a temp file: agent code could
+                # pre-create a known path as a symlink to $p and hide a change.
+                if [ ! -f "$p" ] || ! cmp -s "$p" <(jq -j ".[$i].content" <<<"$GIT_SNAPSHOT"); then
                   rm -rf "$p"
                   mkdir -p "$(dirname "$p")"
-                  cp "$expected" "$p"
+                  jq -j ".[$i].content" <<<"$GIT_SNAPSHOT" > "$p"
                   tampered+=("$p (changed)")
                 fi
               fi
             done
-            rm -f "$expected"
           fi
           {
             printf '[core]\n'
