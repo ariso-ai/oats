@@ -17,8 +17,9 @@ name: Factory verify
 # `Validate` check covers them, and automerge requires it separately.
 #
 # SECURITY: the issue, the PR and the code are all attacker-influenceable text.
-#   - The verifier has Read/Grep/Glob only — no Bash, no Write, no network —
-#     and runs in a checkout of MAIN (so CLAUDE.md, .claude/ and the settings
+#   - The verifier can read, search and write only its verdict file — no
+#     Bash, no Edit, no network; generated deny rules stop it writing to its
+#     inputs (the context, the PR tree, the main checkout) — and runs in a checkout of MAIN (so CLAUDE.md, .claude/ and the settings
 #     come from main), reading the PR head from a detached worktree OUTSIDE
 #     its working directory, so none of the PR's CLAUDE.md files auto-load.
 #     The PR's code is never executed on the self-hosted runner.
@@ -159,6 +160,13 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/verify-result"
           rm -rf "$out" && mkdir -p "$out"
+          # The only writable place is $out: deny edits to everything it
+          # judges, so injected text can't rewrite its own evidence. Edit
+          # rules also govern Write (a Write(...) rule is ignored).
+          settings="$RUNNER_TEMP/verify-settings.json"
+          jq --arg ctx "/$RUNNER_TEMP/verify-context/**" --arg tree "/$TREE/**" --arg ws "/$GITHUB_WORKSPACE/**" '
+              .permissions.deny += ([$ctx, $tree, $ws] | map("Edit(\(.))"))
+            ' .github/claude-agent-settings.json > "$settings"
           prompt="$(cat .github/factory-verify-prompt.md)
 
           Context directory (absolute path): $RUNNER_TEMP/verify-context
@@ -167,7 +175,7 @@ jobs:
           claude -p "$prompt" \
             --model opus \
             --output-format json \
-            --settings .github/claude-agent-settings.json \
+            --settings "$settings" \
             --add-dir "$RUNNER_TEMP/verify-context" "$TREE" "$out" \
             --allowed-tools "Read Grep Glob Write" \
             --disallowed-tools "Bash WebFetch WebSearch Edit" \
@@ -190,7 +198,9 @@ jobs:
                    all(.[]; (.criterion | type == "string") and
                             (.status == "met" or .status == "unmet" or .status == "unclear") and
                             (.evidence | type == "string"))) and
-                ((.concerns // []) | type == "array")
+                ((.concerns // []) | type == "array" and
+                all(.[]; type == "object" and (.blocking | type == "boolean") and
+                         (.detail | type == "string")))
               ' "$f" >/dev/null; then
             echo "::warning::Verifier wrote no valid verdict — recording a fail."
             jq -n '{verdict: "fail", summary: "The verifier did not produce a valid verdict.",
@@ -214,7 +224,7 @@ jobs:
       - name: Cleanup
         if: always()
         run: |
-          rm -rf "$RUNNER_TEMP"/{verify-context,verify-result,claude-output.json}
+          rm -rf "$RUNNER_TEMP"/{verify-context,verify-result,claude-output.json,verify-settings.json}
           if [ -n "${TREE:-}" ]; then
             git worktree remove --force "$TREE" 2>/dev/null || rm -rf "$TREE"
           fi

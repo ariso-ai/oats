@@ -15,7 +15,9 @@ name: Factory automerge
 #     human open);
 #   - the diff stays out of the HOLD list below: pipeline inputs, signing and
 #     permission config, dependency manifests, the sidecar, and auth/updater
-#     code always wait for a human, whoever wrote them.
+#     code always wait for a human, whoever wrote them;
+#   - it targets `main`, and its issue is still open (for a factory task, its
+#     Feature too): closing either is a stop switch.
 #
 # Anything that holds a PR is said once on the PR; the PR then waits for a
 # human. Nothing here edits code.
@@ -85,15 +87,15 @@ jobs:
             printf '%s\n%s\n' "$marker" "$text" | gh pr comment "$pr" --repo "$REPO" --body-file -
           }
 
-          prs=$(gh pr list --repo "$REPO" --state open --author ari-agent --limit 100 \
+          prs=$(gh pr list --repo "$REPO" --state open --author ari-agent --base main --limit 100 \
                   --json number,headRefName,headRefOid,isDraft,headRepositoryOwner \
                   --jq '.[] | select(.isDraft == false and .headRepositoryOwner.login == "'"${REPO%%/*}"'")
                               | select(.headRefName | test("^(autopilot|autofix)/issue-[0-9]+$"))
-                              | "\(.number) \(.headRefOid)"')
+                              | "\(.number) \(.headRefOid) \(.headRefName)"')
           [ -n "$prs" ] || { echo "No candidate PRs."; exit 0; }
 
           # fd 3, so nothing in the loop body can swallow the PR list.
-          while read -r pr head <&3; do
+          while read -r pr head ref <&3; do
             short="${head:0:7}"
             echo "::group::PR #$pr at $short"
 
@@ -111,6 +113,7 @@ jobs:
                                 and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))]
                   | group_by(.user.login) | map(last) | map(select(.state == "CHANGES_REQUESTED") | .user.login) | join(", ")' <<< "$reviews")
             if [ -n "$blocked_by" ]; then
+              note_once "$pr" "changes $head" "🤖 Not auto-merging \`$short\`: changes were requested by $blocked_by. A human needs to resolve them."
               echo "Held: changes requested by $blocked_by."; echo "::endgroup::"; continue
             fi
 
@@ -118,11 +121,14 @@ jobs:
             # (`@coderabbitai resolve` resolves every thread and lets it
             # approve). An approval is only worth something if nobody outside
             # the trusted set has talked to it on this PR.
-            outsiders=$( {
-                gh api --paginate "repos/$REPO/issues/$pr/comments"
-                gh api --paginate "repos/$REPO/pulls/$pr/comments"
-                printf '%s' "$reviews"
-              } | jq -s -r --argjson ok "$TRUSTED_JSON" '
+            # Fetched one by one so a failed request holds the PR (fail
+            # closed) instead of silently dropping its comments.
+            if ! issue_comments=$(gh api --paginate "repos/$REPO/issues/$pr/comments") ||
+               ! review_comments=$(gh api --paginate "repos/$REPO/pulls/$pr/comments"); then
+              echo "Held: could not read the PR's comments this run."; echo "::endgroup::"; continue
+            fi
+            outsiders=$(printf '%s\n%s\n%s\n' "$issue_comments" "$review_comments" "$reviews" \
+              | jq -s -r --argjson ok "$TRUSTED_JSON" '
                   [.[] | if type == "array" then .[] else . end
                        | select((.body // "") | test("@coderabbit"; "i"))
                        | .user.login | select(. as $l | $ok | index($l) | not)]
@@ -142,6 +148,7 @@ jobs:
             fi
             failed=$(jq -r '[.[] | select(.conclusion as $c | ["success","skipped","neutral"] | index($c) | not) | "\(.name) (\(.conclusion))"] | join(", ")' <<< "$runs")
             if [ -n "$failed" ]; then
+              note_once "$pr" "checks $head" "🤖 Not auto-merging \`$short\`: failed checks: $failed. Fix them, re-run them, or push a new commit."
               echo "Held: failed checks: $failed"; echo "::endgroup::"; continue
             fi
             # desktop.yaml skips Validate on docs-only changes, after its
@@ -163,17 +170,20 @@ jobs:
             fi
             status=$(gh api "repos/$REPO/commits/$head/status" --jq '"\(.state) \(.total_count)"')
             case "$status" in
-              failure*|error*) echo "Held: commit status $status"; echo "::endgroup::"; continue ;;
+              failure*|error*)
+                note_once "$pr" "status $head" "🤖 Not auto-merging \`$short\`: commit status is ${status%% *}. Fix it, or push a new commit."
+                echo "Held: commit status $status"; echo "::endgroup::"; continue ;;
               "pending 0") ;;
               pending*) echo "Waiting: commit status pending"; echo "::endgroup::"; continue ;;
             esac
 
-            # 3. Unresolved review threads.
-            unresolved=$(gh api graphql -F owner="${REPO%%/*}" -F name="${REPO##*/}" -F number="$pr" -f query='
-                query($owner: String!, $name: String!, $number: Int!) {
+            # 3. Unresolved review threads, every page of them.
+            unresolved=$(gh api graphql --paginate -F owner="${REPO%%/*}" -F name="${REPO##*/}" -F number="$pr" -f query='
+                query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
                   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-                    reviewThreads(first: 100) { nodes { isResolved } } } } }' \
-              --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')
+                    reviewThreads(first: 100, after: $endCursor) {
+                      nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }' \
+              | jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')
             if [ "$unresolved" != "0" ]; then
               note_once "$pr" "threads $head" "🤖 Not auto-merging \`$short\`: $unresolved review thread(s) still open. Those need a human; resolve them and this merges on its own."
               echo "::endgroup::"; continue
@@ -206,14 +216,37 @@ jobs:
               echo "::endgroup::"; continue
             fi
 
-            # 5. Mergeable at all?
-            state=$(gh api "repos/$REPO/pulls/$pr" --jq '.mergeable_state')
+            # 5. Stop switches: the PR's issue (and a task's Feature) must
+            # still be open, and the PR must still target main.
+            issue="${ref##*/issue-}"
+            issue_json=$(gh api "repos/$REPO/issues/$issue")
+            feature=$(jq -r '
+                if .user.login == "github-actions[bot]" then
+                  (.body // "" | gsub("\r"; "")
+                   | capture("(?m)^<!-- oats-factory feature=(?<f>[0-9]+) task=[0-9]+ pr=[0-9]+ -->$")? | .f) // ""
+                else "" end' <<< "$issue_json")
+            closed=""
+            [ "$(jq -r .state <<< "$issue_json")" = "open" ] || closed="#$issue"
+            if [ -n "$feature" ] && [ "$(gh api "repos/$REPO/issues/$feature" --jq .state)" != "open" ]; then
+              closed="${closed:+$closed and }Feature #$feature"
+            fi
+            if [ -n "$closed" ]; then
+              note_once "$pr" "closed $head" "🤖 Not auto-merging \`$short\`: $closed is closed, which stops the factory here. Reopen it, or merge or close this PR yourself."
+              echo "::endgroup::"; continue
+            fi
+
+            # 6. Mergeable, and still aimed at main? Read last, right before
+            # the merge.
+            read -r state base < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.mergeable_state) \(.base.ref)"')
+            if [ "$base" != "main" ]; then
+              echo "Held: PR now targets $base."; echo "::endgroup::"; continue
+            fi
             if [ "$state" = "dirty" ]; then
               note_once "$pr" "conflict $head" "🤖 Not auto-merging \`$short\`: it conflicts with \`main\`. It needs a rebase by a human."
               echo "::endgroup::"; continue
             fi
 
-            # 6. Merge exactly the commit that was proven.
+            # 7. Merge exactly the commit that was proven.
             echo "Merging #$pr at $short."
             if err=$(GH_TOKEN="$MERGE_TOKEN" gh api -X PUT "repos/$REPO/pulls/$pr/merge" \
                        -f merge_method=merge -f sha="$head" 2>&1); then
