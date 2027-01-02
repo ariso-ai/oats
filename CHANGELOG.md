@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.32.0](https://github.com/ariso-ai/oats/compare/v0.31.0...v0.32.0) (2027-01-02)
+
+
+### Features
+
+* refresh a Local recording's AI notes at every checkpoint ([b747564](https://github.com/ariso-ai/oats/commit/b7475647ab0917ec146eedfe3c03b2b559029e4b))
+* refresh a Local recording's AI notes at every checkpoint ([1de4009](https://github.com/ariso-ai/oats/commit/1de4009a9b0183a31a434596850a3d06157e45a6)), refs [#123](https://github.com/ariso-ai/oats/issues/123)
+* **settings:** switch Ariso workspace ([1905067](https://github.com/ariso-ai/oats/commit/1905067545b7077634e5147ba186e007820a9c3a))
+* **settings:** switch Ariso workspace ([5545f8b](https://github.com/ariso-ai/oats/commit/5545f8b58f2d7b9051432cf08d9d04932c3651d4)), refs [#537](https://github.com/ariso-ai/oats/issues/537)
+
+
+### Bug Fixes
+
+* **library:** limit meetings and todos to the current workspace ([2bf865b](https://github.com/ariso-ai/oats/commit/2bf865b1e45224b14ae2f20e4080dce6a9f904f5))
+* name the model in Settings Delete/Install button labels ([96ccaf9](https://github.com/ariso-ai/oats/commit/96ccaf98d7e1b24122158f79e9ed3df3493a19ff))
+* name the model in Settings Delete/Install button labels ([348421e](https://github.com/ariso-ai/oats/commit/348421ed769fa5784b0f0f0e9fd66ce0b60b650e)), refs [#584](https://github.com/ariso-ai/oats/issues/584)
+* **settings:** survive a torn settings.json write ([f86668e](https://github.com/ariso-ai/oats/commit/f86668e9440255baeacfd4572f0384be358e4aa0))
+* **settings:** survive a torn settings.json write ([e3ea5c0](https://github.com/ariso-ai/oats/commit/e3ea5c0ae45223f7e2b169a10c6c2dc3e257210c)), refs [#550](https://github.com/ariso-ai/oats/issues/550)
+* **windows:** build the loopback format with the windows crate ([2da0083](https://github.com/ariso-ai/oats/commit/2da008348a082c4c4d1ef23e4122286adfc947dd))
+
 ## [0.31.0](https://github.com/ariso-ai/oats/compare/v0.30.0...v0.31.0) (2026-12-31)
 
 
